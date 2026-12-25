@@ -9,7 +9,7 @@
             this.onTorrent = onTorrent;
             this.cleanups = [];
         }
-        text(key, fallback) { return global.PlayerLocale?.t(key, {}, fallback) || fallback; }
+        text(key, fallback, params = {}) { return global.PlayerLocale?.t(key, params, fallback) || fallback; }
 
         ensure() {
             if (this.group) return;
@@ -54,7 +54,6 @@
                 // «Смотреть онлайн» over the sources; under them the torrent as its own card.
                 this.heading = doc.createElement('div');
                 this.heading.className = 'watch-source-popover__heading';
-                this.heading.textContent = 'Смотреть онлайн';
                 popover.prepend(this.heading);
                 this.torrent.classList.add('watch-source-torrent');
                 popover.append(this.torrent);
@@ -80,14 +79,6 @@
             listen(doc, 'focusin', event => { if (!group.contains(event.target)) this.close(false); });
             listen(doc.defaultView, 'resize', () => { if (!this.popover.hidden) this.align(); });
             listen(group, 'keydown', event => {
-                if (this.popover.hidden) return;
-                if (event.key === 'Escape') {
-                    // The page's dialog stack listens further up and would close the player too.
-                    event.preventDefault();
-                    event.stopPropagation();
-                    this.close(true);
-                    return;
-                }
                 if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !this.popover.contains(event.target)) return;
                 const buttons = this.buttons();
                 if (!buttons.length) return;
@@ -106,11 +97,12 @@
         }
         /** «Скачать через торрент», or «Сменить раздачу» while a torrent plays: a card under the sources. */
         renderTorrentCard(isTorrent) {
-            const title = isTorrent ? 'Сменить раздачу' : 'Скачать через торрент';
+            const title = isTorrent ? this.text('torrent_change', 'Сменить раздачу') : this.text('torrent_get', 'Скачать через торрент');
             // The best picture the film page's background release search found («До 4K, начнётся почти сразу»).
             const best = this.doc.querySelector('.hero-download-btn')?.dataset.quality || '';
-            const hint = isTorrent ? 'Загрузка этой не пропадёт'
-                : best ? `До ${best}, начнётся почти сразу` : 'Фильм начнёт играть почти сразу';
+            const hint = isTorrent ? this.text('torrent_change_hint', 'Уже скачанное сохранится')
+                : best ? this.text('torrent_get_hint_quality', `До ${best}, начнётся почти сразу`, { quality: best })
+                    : this.text('torrent_get_hint', 'Начнёт играть почти сразу');
             if (this.torrent.dataset.title === title && this.torrent.dataset.hint === hint) return;
             this.torrent.dataset.title = title;
             this.torrent.dataset.hint = hint;
@@ -159,8 +151,10 @@
             this.torrent.hidden = !torrentEligible;
             this.watch.textContent = busy ? this.text('watch_searching', 'Поиск источников…') : this.text('watch', 'Смотреть');
             const isTorrent = value === 'mediaplayer:torrent';
-            if (this.cinema) this.renderTorrentCard(isTorrent);
-            else this.torrent.textContent = this.text('torrent', 'Торрент');
+            if (this.cinema) {
+                this.heading.textContent = this.text('watch_online', 'Смотреть онлайн');
+                this.renderTorrentCard(isTorrent);
+            } else this.torrent.textContent = this.text('torrent', 'Торрент');
             this.toggle.setAttribute('aria-label', this.text('choose_source', 'Выбрать источник'));
             this.popover.setAttribute('aria-label', this.text('video_sources', 'Источники видео'));
             this.watch.setAttribute('aria-busy', String(busy));

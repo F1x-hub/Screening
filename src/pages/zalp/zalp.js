@@ -22,6 +22,8 @@ const ERROR_KEYS = {
     APPROVAL_REQUIRED: 'approval', AUTH_REQUIRED: 'auth', NETWORK: 'network', NOT_READY: 'network',
 };
 const TOAST_MS = 1900, TOAST_MIN_MS = 1200, CURSOR_SPEED = 520, PAN_SPEED = 700;
+// a room whose pages have all gone silent leaves the list (they report every minute and a half)
+const LISTED_MS = 4 * 60 * 1000, LOBBY_REDRAW_MS = 30 * 1000;
 const OVERLAYS = ['zlMenu', 'zlRoom', 'zlPause', 'zlResult'];
 // the controls list shown in the menu and the pause card: keys (plain separators as text) and the ctl.* line
 const CONTROLS = [
@@ -91,7 +93,7 @@ const UI = {
             }).catch(() => {});
         });
         $('zlResume').addEventListener('click', () => this.setPaused(false));
-        $('zlQuit').addEventListener('click', () => { if (this.game?.online) this.online.leave(); this.toMenu(); });
+        $('zlQuit').addEventListener('click', () => this.quit());
         $('zlAgain').addEventListener('click', () => this.start(this.lastOpts));
         $('zlToMenu').addEventListener('click', () => { if (this.game?.online) this.online.close(); this.toMenu(); });
         $('zlPauseBtn').addEventListener('click', () => this.setPaused(true));
@@ -101,6 +103,10 @@ const UI = {
         this.el.chip.addEventListener('click', () => this.toggleWeapons());
         $('zlBack').addEventListener('click', (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } });
         document.addEventListener('fullscreenchange', () => this.onFullscreenChange());
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) { document.title = t('zalp.page_title'); this.pumpToast(); }
+            this.online.onVisibility();
+        });
         window.addEventListener('authStateChanged', () => this.syncAccount());
         this.onFullscreenChange();
         this.initPointer();
@@ -194,16 +200,18 @@ const UI = {
         if (this.unsubLobby) return;
         try {
             this.unsubLobby = this.service.subscribeLobby((doc) => this.renderLobby(doc ? doc.games || [] : []), () => this.renderLobby([]));
+            this.lobbyTimer = setInterval(() => this.renderLobby(), LOBBY_REDRAW_MS);
         } catch { this.renderLobby([]); }
     },
 
-    stopLobby() { this.unsubLobby?.(); this.unsubLobby = null; },
+    stopLobby() { this.unsubLobby?.(); this.unsubLobby = null; clearInterval(this.lobbyTimer); },
 
-    renderLobby(games) {
+    renderLobby(games = this.lobbyGames || []) {
+        this.lobbyGames = games;
         const box = $('zlLobby'), now = this.service.serverNow();
         const focused = box.contains(document.activeElement) ? document.activeElement.dataset.code : null;
         box.textContent = '';
-        const fresh = games.filter((g) => now - (g.touchedAtMs || 0) < 10 * 60 * 1000);
+        const fresh = games.filter((g) => now - (g.touchedAtMs || 0) < LISTED_MS);
         if (!fresh.length) {
             const p = document.createElement('p'); p.className = 'zl-lobby__empty'; p.textContent = t('zalp.no_open_games');
             box.append(p);
@@ -271,7 +279,10 @@ const UI = {
             list.append(li);
         });
         const host = doc.host === this.uid();
-        $('zlRoomNote').textContent = t(host ? 'zalp.room_note_host' : 'zalp.room_note_guest');
+        if (firstShow) this.cameAsGuest = !host;
+        $('zlRoomNote').textContent = t(!host ? 'zalp.room_note_guest' : this.cameAsGuest ? 'zalp.room_note_host_now' : 'zalp.room_note_host');
+        if (host && !firstShow && n > this.roomSize) this.call(t('zalp.room_joined', { name: doc.seats[n - 1].name }));
+        this.roomSize = n;
         const start = $('zlRoomStart');
         start.hidden = !host;
         if (!this.busy) start.disabled = n < 2;
@@ -297,7 +308,7 @@ const UI = {
         this.teamsFor = null;
         this.refresh(g);
         this.syncInert();
-        if (first) this.toast(t('zalp.online_started'), t('zalp.online_started_sub', { n: doc.seats.length }));
+        if (first) { this.toast(t('zalp.online_started'), t('zalp.online_started_sub', { n: doc.seats.length })); this.call(t('zalp.online_started')); }
     },
 
     // ---------------------------------------------------------------- full screen
@@ -356,6 +367,25 @@ const UI = {
         this.focusMenu();
     },
 
+    /** Whether leaving now gives up an online battle: the player's own fighter is still in it. */
+    givesUp() { const g = this.game; return !!(this.isPlaying() && g.online && g.mine && !g.mine.dead); },
+
+    async quit() {
+        if (this.givesUp()) {
+            this.asking = true;
+            const sure = await ConfirmDialog.confirm({
+                title: t('zalp.confirm.surrender_title'), message: t('zalp.confirm.surrender_text'),
+                confirmLabel: t('zalp.confirm.surrender'), cancelLabel: t('zalp.confirm.keep'), danger: true,
+            });
+            this.asking = false;
+            // the key that answered belongs to the question, not to the pause menu under it
+            Z.input.clear();
+            if (!sure || !this.isPlaying()) return;
+        }
+        if (this.game?.online) this.online.leave();
+        this.toMenu();
+    },
+
     setPaused(p) {
         if (!this.isPlaying()) return;
         if (!p && this.fsBeforePause) { this.fsBeforePause = false; this.enterFullscreen(); }
@@ -363,8 +393,7 @@ const UI = {
         this.paused = p && !this.game.online;
         this.menuOpen = p;
         this.cursorMode = false;
-        const g = this.game;
-        $('zlQuit').textContent = t(g.online && g.mine && !g.mine.dead ? 'zalp.surrender' : 'zalp.quit');
+        $('zlQuit').textContent = t(this.givesUp() ? 'zalp.surrender' : 'zalp.quit');
         this.el.pauseView.hidden = !p;
         Z.input.capture = !p;
         Z.input.clear();
@@ -379,7 +408,8 @@ const UI = {
         this.pumpToast();
     },
     pumpToast() {
-        if (!this.toasts.length) return;
+        // in a hidden tab nobody would see them: they wait
+        if (!this.toasts.length || document.hidden) return;
         const wait = this.toastShownAt + TOAST_MIN_MS - performance.now();
         if (this.toastTimer && wait > 0) { clearTimeout(this.pumpTimer); this.pumpTimer = setTimeout(() => this.pumpToast(), wait); return; }
         const { text, sub } = this.toasts.shift();
@@ -393,19 +423,13 @@ const UI = {
         if (this.toasts.length) { clearTimeout(this.pumpTimer); this.pumpTimer = setTimeout(() => this.pumpToast(), TOAST_MIN_MS); }
     },
 
-    /** A hidden tab does not draw, so an online turn would run out unseen: mark the tab title until it is back. */
-    notifyMyTurn() {
-        if (!document.hidden) return;
-        this.titleBefore = this.titleBefore || document.title;
-        document.title = '● ' + t('zalp.turn_you') + ' — ' + t('zalp.page_title');
-        if (!this.titleWatch) {
-            this.titleWatch = () => {
-                if (document.hidden || !this.titleBefore) return;
-                document.title = this.titleBefore;
-                this.titleBefore = null;
-            };
-            document.addEventListener('visibilitychange', this.titleWatch);
-        }
+    /** A hidden tab says in its title what waits there; the title goes back when the tab is looked at. */
+    markTitle(text) { if (document.hidden) document.title = `● ${text} — ${t('zalp.page_title')}`; },
+    call(text) { this.markTitle(text); if (document.hidden) Z.audio.play('call'); },
+
+    turnSkipped() {
+        this.toast(t('zalp.toast.skipped_you'), t('zalp.toast.skipped_you_sub'));
+        this.markTitle(t('zalp.toast.skipped_you'));
     },
 
     // ---------------------------------------------------------------- arsenal
@@ -539,7 +563,7 @@ const UI = {
         if (!g.demo) {
             const el = this.el.timer;
             let txt = '·', cls = 'zl-timer is-idle';
-            if (g.state === 'aim') { txt = Math.max(0, Math.ceil(g.timeLeft)); cls = g.timeLeft <= 10 ? 'zl-timer is-warning' : 'zl-timer'; }
+            if (g.state === 'aim') { const left = g.online ? this.online.aimLeft() : g.timeLeft; txt = Math.max(0, Math.ceil(left)); cls = left <= 10 ? 'zl-timer is-warning' : 'zl-timer'; }
             else if (g.state === 'retreat') txt = Math.ceil(g.retreatLeft);
             if (el.textContent !== String(txt)) el.textContent = txt;
             if (el.className !== cls) el.className = cls;
@@ -747,7 +771,7 @@ const UI = {
         const g = this.game, I = Z.input;
         const now = performance.now(), dt = Math.min(0.05, (now - (this.keysAt || now)) / 1000);
         this.keysAt = now;
-        if (!g || g.demo) return;
+        if (!g || g.demo || this.asking) return;
         if (this.cursorMode) { this.cursorKeys(dt); return; }
         if (this.weaponsOpen) this.arsenalKeys();
         if (I.wasHit('Escape')) { if (this.weaponsOpen) this.closeWeapons(); else this.setPaused(!this.menuOpen); }

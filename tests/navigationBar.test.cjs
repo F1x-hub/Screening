@@ -9,6 +9,7 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'src/shared/components/Navigation.js'), 'utf8');
+const utils = fs.readFileSync(path.join(root, 'src/shared/utils/Utils.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'src/shared/styles/navigation.css'), 'utf8');
 
 async function createWindow({ phone = false, store = {} } = {}) {
@@ -55,6 +56,7 @@ async function createWindow({ phone = false, store = {} } = {}) {
     window.console.error = () => {};
     // Loaded after DOMContentLoaded, so its auto-init stays out: each test makes the instances it means.
     if (window.document.readyState !== 'complete') await new Promise(resolve => window.addEventListener('load', resolve));
+    window.eval(utils);
     window.eval(source);
     return window;
 }
@@ -90,6 +92,23 @@ async function run() {
         assert.equal(menu.classList.contains('active'), false, 'and closes on the next click');
         window.document.getElementById('navMineBtn').click();
         assert.equal(window.document.getElementById('navMineMenu').classList.contains('active'), true, '«Моё» opens on one click too');
+    }
+
+    // «Сообщить об ошибке» in the account menu: the menu closes, and the window finds the focus on its button.
+    {
+        const window = await createWindow();
+        const nav = new window.Navigation('home');
+        await waitForBar(window);
+        const doc = window.document;
+        const menu = doc.getElementById('navUserDropdown');
+        let focused = null;
+        nav.openReport = () => { focused = doc.activeElement.id; };
+        doc.getElementById('navUserProfile').style.display = 'block';
+        doc.getElementById('navUserTrigger').click();
+        assert.equal(menu.classList.contains('active'), true);
+        doc.getElementById('navDropdownReport').click();
+        assert.equal(menu.classList.contains('active'), false);
+        assert.equal(focused, 'navUserTrigger');
     }
 
     // «Афиша»: always there on wider screens with «Эфир» and «Прокат», marked when one is open.
@@ -132,7 +151,16 @@ async function run() {
         assert.equal(button.hasAttribute('aria-haspopup'), false, '«Моё» holds links, not a menu');
         assert.match(button.textContent, /Моё/);
         assert.deepEqual([...menu.querySelectorAll('[data-page]')].map(row => row.dataset.page), ['bookmarks', 'calendar', 'downloads']);
-        assert.equal(doc.getElementById('navDownloadsBtn').style.display, 'none', 'downloads only once MediaPlayer is set up');
+        const downloads = () => ['navDownloadsBtn', 'navMenuDownloads'].map(id => doc.getElementById(id).style.display);
+        assert.deepEqual(downloads(), ['none', 'none'], 'downloads only once MediaPlayer is set up');
+        const setUp = enabled => {
+            window.chrome.storage.local.set({ mediaPlayerEnabled: enabled, [window.Navigation.MEDIA_PLAYER_SETUP_KEY]: { enabled, status: 'ready' } });
+            return settle();
+        };
+        await setUp(true);
+        assert.deepEqual(downloads(), ['flex', 'flex'], 'the row and its copy in the phone menu follow the setup');
+        await setUp(false);
+        assert.deepEqual(downloads(), ['none', 'none']);
         assert.equal(menu.hasAttribute('inert'), true, 'a closed menu is out of the tab order');
 
         button.click();
@@ -150,14 +178,13 @@ async function run() {
         assert.equal(menu.classList.contains('active'), false, 'opening «Афиша» closes «Моё»');
 
         assert.equal(dot.hidden, true, 'no dot while nothing is new');
-        nav.setMineCount('calendar', 2);
-        const slot = menu.querySelector('[data-mine-count="calendar"]');
-        assert.equal(slot.hidden, false);
-        assert.equal(slot.textContent, '2', 'the count sits by its row');
+        nav.setCalendarCount(2);
+        const slots = [...doc.querySelectorAll('[data-calendar-count]')];
+        assert.deepEqual(slots.map(slot => slot.closest('[data-page]').dataset.page), ['calendar', 'calendar'], 'the row and its copy in the phone menu');
+        assert.ok(slots.every(slot => !slot.hidden && slot.textContent === '2'), 'the count sits by its row');
         assert.equal(dot.hidden, false, 'one dot on the button');
-        nav.setMineCount('downloads', 5);
-        nav.setMineCount('calendar', 0);
-        assert.equal(dot.hidden, true, 'a count on the hidden downloads row shows no dot');
+        nav.setCalendarCount(0);
+        assert.ok(dot.hidden && slots.every(slot => slot.hidden));
 
         nav.setActivePage('bookmarks');
         assert.equal(button.classList.contains('active'), true, '«Моё» is marked while one of its pages is open');
@@ -201,6 +228,53 @@ async function run() {
         await window.chrome.storage.local.set({ showAnimeRadio: false });
         assert.equal(doc.getElementById('navigationLeft').style.display, 'none', 'the radio hides without a reload');
         assert.equal(doc.getElementById('navRadioPanel').classList.contains('active'), false, 'its panel closes');
+    }
+
+    // The browser opens the bar's links itself, so Ctrl+click, the middle button and a press that slides
+    // off the link do what they do everywhere; the buttons answer to a click, the keyboard's included.
+    {
+        const window = await createWindow();
+        const nav = new window.Navigation('ratings');
+        await waitForBar(window);
+        const doc = window.document;
+        const links = [...doc.querySelectorAll('.nav-header a')].filter(link => link.id !== 'navDropdownYearReview');
+        assert.ok(links.length >= 12);
+        const left = [];
+        window.addEventListener('click', event => { left.push(event.defaultPrevented); event.preventDefault(); });
+        for (const link of links) {
+            assert.match(link.getAttribute('href'), /^chrome-extension:/, 'a real address');
+            assert.equal(link.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 })), true, 'a press alone opens nothing');
+            link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+        }
+        assert.deepEqual(left, links.map(() => false), 'a click is left to the browser');
+
+        const mine = doc.getElementById('navMineMenu');
+        doc.getElementById('navMineBtn').click();
+        assert.equal(mine.classList.contains('active'), true);
+        doc.getElementById('navCalendarBtn').click();
+        assert.equal(mine.classList.contains('active'), false, 'the menu closes behind a chosen link');
+
+        let asked = 0;
+        nav.handleSignIn = () => { asked++; };
+        const signIn = doc.getElementById('navSignInBtn');
+        signIn.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+        assert.equal(asked, 0);
+        signIn.click();
+        assert.equal(asked, 1);
+
+        const play = doc.getElementById('radioPlayBtn');
+        const stop = doc.getElementById('radioStopBtn');
+        doc.getElementById('navRadioPanel').inert = false;
+        play.focus();
+        play.click();
+        assert.equal(play.style.display, 'none');
+        assert.equal(doc.activeElement, stop, 'the keyboard stays on the button that took its place');
+        stop.click();
+        assert.equal(doc.activeElement, play);
+
+        const mute = doc.getElementById('volumeIcon');
+        assert.equal(mute.tagName, 'BUTTON', 'the speaker is reached with Tab');
+        assert.ok(mute.getAttribute('aria-label'));
     }
 
     // CSS: the lines and the phone layout.

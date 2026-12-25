@@ -73,7 +73,7 @@
     border-bottom: 1px solid var(--ui-color-border);
 }
 
-.settings-section:last-child {
+.settings-section:not(:has(~ .settings-section:not([hidden]))) {
     border-bottom: 0;
 }
 
@@ -137,6 +137,20 @@
 
 .setting-select-wrap {
     flex: 0 0 220px;
+}
+
+/* The whole row of a switch answers a press: the checkbox lies over all of it. */
+:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head):has(> .toggle-switch) {
+    position: relative;
+}
+
+:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head) > .toggle-switch {
+    position: static;
+}
+
+:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head) > .toggle-switch > input {
+    inset: 0;
+    height: 100%;
 }
 
 /* ===== Choice tiles (.option-tile): a picture above the name ===== */
@@ -281,10 +295,6 @@
 .cursor-settings__body {
     display: grid;
     gap: 16px;
-}
-
-.cursor-settings__body[hidden] {
-    display: none;
 }
 
 .cursor-variant-preview,
@@ -514,6 +524,23 @@
     min-height: 1.5em;
 }
 
+/* What works only for an account, with the way to sign in beside it. */
+.settings-sign-in {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.ns-folds > .settings-sign-in {
+    padding: 12px 16px;
+}
+
+.news-settings .settings-sign-in .ns-hint {
+    margin: 0;
+}
+
 /* ===== Integrations ===== */
 .integration-status:empty {
     display: none;
@@ -523,10 +550,6 @@
 .tv-login-step {
     display: grid;
     gap: 12px;
-}
-
-.tv-login-step[hidden] {
-    display: none;
 }
 
 .settings-section .tv-login-text {
@@ -626,10 +649,6 @@
     gap: 8px;
 }
 
-.whats-new-settings-badge[hidden] {
-    display: none;
-}
-
 .extension-current-version strong,
 .component-update-info strong {
     color: var(--ui-color-content);
@@ -659,18 +678,10 @@
     margin-top: -16px;
 }
 
-.updates-install-status[hidden] {
-    display: none;
-}
-
 .updates-action-buttons {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-}
-
-.updates-action-buttons [hidden] {
-    display: none;
 }
 
 .component-updates-header {
@@ -714,11 +725,6 @@
     gap: 8px;
 }
 
-.component-update-actions [hidden],
-.component-update-note[hidden] {
-    display: none;
-}
-
 .component-auto-update {
     display: flex;
     grid-column: 1 / -1;
@@ -747,10 +753,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
-}
-
-.mediaplayer-setup-panel[hidden] {
-    display: none !important;
 }
 
 :is(.mediaplayer-setup-panel, .mediaplayer-storage) :is(.form-label, .form-hint) {
@@ -798,7 +800,7 @@
     color: var(--ui-color-content);
 }
 
-.settings-section :is(.mediaplayer-setup-status, .mediaplayer-storage-status, .mediaplayer-indexers-status)[data-state="error"] {
+.settings-section :is(.mediaplayer-setup-status, .mediaplayer-storage-status, .mediaplayer-retention-status, .mediaplayer-indexers-status, .mediaplayer-indexer-meta)[data-state="error"] {
     color: var(--ui-color-danger-text);
 }
 
@@ -841,11 +843,6 @@
     background: var(--ui-color-surface);
 }
 
-.mediaplayer-storage-draft[hidden],
-.mediaplayer-storage-actions [hidden] {
-    display: none;
-}
-
 .mediaplayer-storage-draft output {
     color: var(--ui-color-content);
     font-size: var(--font-size-md);
@@ -881,7 +878,7 @@
     flex: 1 1 220px;
 }
 
-.mediaplayer-indexers-list:empty::before {
+.mediaplayer-indexers-list[data-empty]::before {
     display: block;
     padding: 16px;
     border: 1px dashed var(--ui-color-border-hover);
@@ -889,7 +886,7 @@
     color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
     text-align: center;
-    content: 'Настроенные индексеры не найдены.';
+    content: attr(data-empty);
 }
 
 .mediaplayer-indexers-list:not(:empty) {
@@ -940,51 +937,13 @@
     gap: 6px;
 }
 
-/* ===== Save and reset ===== */
-.settings-actions-footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 8px;
-    padding-top: 20px;
-    border-top: 1px solid var(--ui-color-border);
-}
-
-/* Something is not saved yet: a small square in the button's own ink, out of the flow so the
-   button keeps its width. */
-.settings-actions-footer .btn-primary {
-    position: relative;
-    padding-inline: 24px;
-}
-
-.settings-actions-footer .btn-primary.is-dirty::before {
-    position: absolute;
-    top: 50%;
-    left: 10px;
-    width: 8px;
-    height: 8px;
-    margin-top: -4px;
-    border-radius: var(--radius-xs);
-    background: currentColor;
-    content: '';
-}
-
-/* ===== Dialogs of this page: the shared .modal, faded by the .active class ===== */
-.settings-dialog-overlay {
-    opacity: 0;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.settings-dialog-overlay.active {
-    opacity: 1;
-}
-
+/* ===== Dialogs of this page: the shared .modal ===== */
 .settings-dialog {
-    display: flex;
     flex-direction: column;
     width: min(480px, calc(100vw - 32px));
 }
+
+.settings-dialog[open] { display: flex; }
 
 .settings-dialog--catalog {
     width: min(640px, calc(100vw - 32px));
@@ -1029,20 +988,21 @@
 }
 
 .jackett-available-list {
+    overflow: clip;
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
 }
 
+/* The line is above a row and the first one left by the filters hides it under the frame. */
 .jackett-available-row {
     display: flex;
     align-items: center;
     gap: 12px;
+    margin-top: -1px;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--ui-color-border);
-}
-
-.jackett-available-row:last-child {
-    border-bottom: 0;
+    border-top: 1px solid var(--ui-color-border);
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 91px;
 }
 
 .jackett-available-row .btn {
@@ -1348,9 +1308,5 @@
         min-height: var(--ui-control-height-sm);
         padding-block: 5px;
         white-space: normal;
-    }
-
-    .settings-actions-footer .btn {
-        flex: 1 1 auto;
     }
 }

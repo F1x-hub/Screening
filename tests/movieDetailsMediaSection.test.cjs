@@ -1,23 +1,16 @@
 'use strict';
-// «Видео и кадры» on Movie Details: renderMediaSection (tabs, main trailer, the video
-// list, the stills mosaic), updateMediaFrames and renderTrailerBlock patches, tab keys,
+// «Видео и кадры» on Movie Details: renderMediaSection (tabs, the mosaic of everything, the
+// grids of videos and of stills), updateMediaFrames and renderTrailerBlock patches, tab keys,
 // clicks, image fallbacks and the lightbox getting every still.
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { loadI18n } = require('./helpers/i18n.cjs');
 const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 
 const source = readMovieDetailsFiles()
     .map(file => file.source.replace(/^import .*;\r?$/gm, ''))
     .join('\n');
-
-const EN = {
-    'movie_details.media.title': 'Videos and stills',
-    'movie_details.media.tab_videos': 'Trailers',
-    'movie_details.media.tab_frames': 'Stills',
-    'movie_details.media.official': 'Official',
-    'movie_details.media.type.trailer': 'Trailer'
-};
 
 function createHarness({ locale = 'ru' } = {}) {
     const dom = new JSDOM('<!doctype html><body><div id="details"><div class="movie-detail-description"><h3>Описание</h3><div id="userRatingsSection"></div></div></div></body>');
@@ -29,7 +22,7 @@ function createHarness({ locale = 'ru' } = {}) {
     const context = vm.createContext({
         window: windowStub, document, console, Date, Number, String, Boolean, Array, Object, Map, Set, Math,
         setTimeout, clearTimeout, URLSearchParams,
-        i18n: { currentLocale: locale, get: key => (locale === 'en' && EN[key]) || key }
+        i18n: loadI18n(locale)
     });
     vm.runInContext(source, context);
     const manager = Object.create(context.window.MovieDetailsManager.prototype);
@@ -65,7 +58,10 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
         'the poster is never passed off as a still');
 }
 
-// 2. Videos and stills: tabs, main trailer, list without the main one, monochrome meta.
+const titles = holder => [...holder.querySelectorAll('.md-media-video-title')].map(title => title.textContent);
+const words = element => element.textContent.replace(/\s+/g, ' ').trim();
+
+// 2. Videos and stills: one mosaic of both, and everything of one kind on its own tab.
 {
     const harness = createHarness();
     const { manager, document } = harness;
@@ -83,117 +79,145 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
         frames: frames(18)
     };
     manager.selectedMovie = movie;
-    const html = manager.renderMediaSection(movie);
-    assert(!/e50914|badge-official|trailer-block|movie-video-card|icon48/.test(html), 'no red, no green badge, no old classes');
-    const section = mount(harness, html);
+    const section = mount(harness, manager.renderMediaSection(movie));
     assert.equal(section.tagName, 'SECTION');
-    assert(section.classList.contains('md-media-section'));
     assert.equal(section.querySelector('#movieMediaTitle').textContent, 'Видео и кадры');
+    // The section sits inside .movie-detail-description, whose `p` rule adds a 32px margin.
+    assert.equal(section.querySelector('p'), null, 'no <p> inside the section');
 
     const tabs = [...section.querySelectorAll('[role="tab"]')];
     assert.equal(section.querySelector('[role="tablist"]').getAttribute('aria-label'), 'Видео и кадры');
-    assert.deepEqual(tabs.map(tab => tab.textContent.replace(/\s+/g, ' ').trim()), ['Трейлеры 7', 'Кадры 18']);
-    assert.deepEqual(tabs.map(tab => [tab.getAttribute('aria-selected'), tab.getAttribute('tabindex')]), [['true', '0'], ['false', '-1']]);
-    const videosPanel = section.querySelector('#movieMediaPanel-videos');
-    const framesPanel = section.querySelector('#movieMediaPanel-frames');
-    assert.equal(videosPanel.getAttribute('role'), 'tabpanel');
-    assert.equal(videosPanel.getAttribute('aria-labelledby'), 'movieMediaTab-videos');
-    assert.equal(videosPanel.hidden, false, 'trailers are open by default');
-    assert.equal(framesPanel.hidden, true);
+    assert.deepEqual(tabs.map(words), ['Всё', 'Видео 7', 'Кадры 18']);
+    assert.deepEqual(tabs.map(tab => [tab.getAttribute('aria-selected'), tab.getAttribute('tabindex')]), [['true', '0'], ['false', '-1'], ['false', '-1']]);
+    const [allPanel, videosPanel, framesPanel] = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
+    for (const [index, panel] of [allPanel, videosPanel, framesPanel].entries()) {
+        assert.equal(panel.getAttribute('role'), 'tabpanel');
+        assert.equal(panel.getAttribute('aria-labelledby'), tabs[index].id);
+        assert.equal(panel.hidden, index > 0, 'the mosaic is open by default');
+    }
 
-    const feature = section.querySelector('.md-media-feature');
-    assert.equal(feature.dataset.videoKey, 'main', 'rankVideos picks the official trailer');
-    assert.equal(feature.querySelector('.md-media-feature-title').textContent, 'Официальный трейлер');
-    assert.equal(feature.querySelector('.md-media-feature-meta').textContent, 'Трейлер · Официальный');
-    assert(feature.querySelector('.md-media-play svg[data-icon="PLAY"]'));
-    const featureImg = feature.querySelector('img.md-media-img.md-rail-img');
-    assert.equal(featureImg.getAttribute('src'), 'https://i.ytimg.com/vi/main/maxresdefault.jpg');
-    assert.equal(featureImg.getAttribute('data-media-fallbacks'), 'https://i.ytimg.com/vi/main/hqdefault.jpg');
+    // The mosaic: the main trailer first, two more videos, two stills; the last says how many more.
+    const mosaic = allPanel.querySelector('.md-media-tiles--mosaic');
+    assert.equal(mosaic.dataset.count, '5');
+    assert.deepEqual([...mosaic.children].map(tile => tile.dataset.videoKey || tile.dataset.frameUrl),
+        ['main', 'teaser', 'clip1', 'https://kp.example/original-1.jpg', 'https://kp.example/original-2.jpg'], 'rankVideos picks the official trailer');
+    const main = mosaic.children[0];
+    assert.equal(main.querySelector('.md-media-video-title').textContent, 'Официальный трейлер');
+    assert.equal(main.getAttribute('aria-label'), 'Смотреть: Официальный трейлер');
+    assert(main.querySelector('.md-media-play svg[data-icon="PLAY"]'));
+    assert.equal(main.querySelector('img').getAttribute('src'), 'https://i.ytimg.com/vi/main/maxresdefault.jpg');
+    assert.equal(main.querySelector('img').getAttribute('data-media-fallbacks'), 'https://i.ytimg.com/vi/main/hqdefault.jpg');
+    assert.equal(mosaic.children[1].querySelector('img').getAttribute('src'), 'https://i.ytimg.com/vi/teaser/mqdefault.jpg');
+    const last = mosaic.children[4];
+    assert.equal(last.querySelector('img').getAttribute('src'), 'https://kp.example/preview-2.jpg');
+    assert.equal(last.querySelector('.md-media-more-count').textContent, '+16');
+    assert.equal(last.querySelector('.md-media-more-label').textContent, 'кадров');
+    assert.equal(last.getAttribute('aria-label'), 'Все кадры, 18');
+    assert.equal(mosaic.children[3].getAttribute('aria-label'), 'Открыть кадр 1');
+    assert.equal(mosaic.querySelectorAll('.md-media-more').length, 1);
 
-    const listed = [...section.querySelectorAll('.md-media-video')];
-    assert.equal(listed.length, 6, 'every other video is listed beside the trailer');
-    assert.deepEqual(listed.slice(0, 5).map(item => item.dataset.videoKey), ['teaser', 'clip1', 'f1', 'f2', 'f3']);
-    assert.equal(section.querySelector('.md-media-side-head').textContent.replace(/\s+/g, ' ').trim(), 'Все видео 7', 'the list heading counts every video');
-    assert.equal(section.querySelector('.md-media-list').getAttribute('aria-label'), 'Все видео: 7');
-    // The section sits inside .movie-detail-description, whose `p` rule adds a 32px margin.
-    assert.equal(section.querySelector('p'), null, 'no <p> inside the section');
-    assert(!listed.some(item => item.dataset.videoKey === 'main'), 'the main trailer is not listed again');
-    assert.equal(listed[0].querySelector('.md-media-video-meta').textContent, 'Тизер · Официальный');
-    assert.equal(listed[0].querySelector('img').getAttribute('src'), 'https://i.ytimg.com/vi/teaser/mqdefault.jpg');
+    // «Видео»: each once, best first, with what it is.
+    const listed = [...videosPanel.querySelectorAll('.md-media-video')];
+    assert.deepEqual(listed.map(tile => tile.dataset.videoKey), ['main', 'teaser', 'clip1', 'f1', 'f2', 'f3', 'bts']);
+    assert.equal(listed[1].querySelector('.md-media-video-meta').textContent, 'Тизер · Официальный');
+    assert.equal(videosPanel.querySelector('[data-media-show-all]'), null);
 
-    // Mosaic: five tiles, the fifth carries «+13 все кадры», previews in tiles.
+    // «Кадры»: three rows of four, the last tile opens the rest.
     const tiles = [...framesPanel.querySelectorAll('.md-media-frame')];
-    assert.equal(framesPanel.querySelector('.md-media-mosaic').dataset.count, '5');
-    assert.equal(tiles.length, 5);
-    assert.equal(tiles[0].querySelector('img').getAttribute('src'), 'https://kp.example/preview-1.jpg');
-    assert.equal(tiles[0].dataset.frameUrl, 'https://kp.example/original-1.jpg');
-    assert.equal(tiles[0].getAttribute('aria-label'), 'Открыть кадр 1');
-    assert.equal(tiles[4].querySelector('.md-media-more-count').textContent, '+13');
-    assert.equal(tiles[4].querySelector('.md-media-more-label').textContent, 'все кадры');
-    assert.equal(tiles[4].getAttribute('aria-label'), 'Все кадры, 18');
-    assert.equal(tiles.filter(tile => tile.querySelector('.md-media-more')).length, 1);
+    assert.equal(tiles.length, 12);
+    assert.equal(tiles[11].querySelector('.md-media-more-count').textContent, '+6');
 
-    // Keyboard: → opens stills and moves focus; ← comes back.
+    // Keyboard: the arrows walk the tabs in a ring and take the focus along.
+    const press = (tab, key) => tab.dispatchEvent(new harness.dom.window.KeyboardEvent('keydown', { key, bubbles: true }));
     tabs[0].focus();
-    tabs[0].dispatchEvent(new harness.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    press(tabs[0], 'ArrowRight');
     assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
     assert.equal(tabs[1].getAttribute('tabindex'), '0');
     assert.equal(tabs[0].getAttribute('tabindex'), '-1');
     assert.equal(document.activeElement, tabs[1]);
-    assert.equal(framesPanel.hidden, false);
-    assert.equal(videosPanel.hidden, true);
-    tabs[1].dispatchEvent(new harness.dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
-    assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
-    tabs[1].click();
-    assert.equal(framesPanel.hidden, false, 'a click switches tabs too');
+    assert.deepEqual([allPanel.hidden, videosPanel.hidden, framesPanel.hidden], [true, false, true]);
+    press(tabs[1], 'Home');
+    press(tabs[0], 'ArrowLeft');
+    assert.equal(document.activeElement, tabs[2]);
+    tabs[0].click();
+    assert.equal(allPanel.hidden, false, 'a click switches tabs too');
 
-    // The lightbox gets every original, not only the five tiles.
-    tiles[4].click();
+    // The lightbox gets every original, not only the tiles.
+    last.click();
     assert.equal(harness.lightboxCalls.length, 1);
     assert.equal(harness.lightboxCalls[0].urls.length, 18);
     assert.equal(harness.lightboxCalls[0].urls[17], 'https://kp.example/original-18.jpg');
-    assert.equal(harness.lightboxCalls[0].index, 4);
+    assert.equal(harness.lightboxCalls[0].index, 1);
 
-    // Videos open the existing trailer dialog with the clicked button as the trigger.
-    feature.click();
-    listed[1].click();
+    // Videos open the trailer dialog with the clicked button as the trigger.
+    main.click();
+    listed[2].click();
     assert.deepEqual(harness.videoCalls.map(call => call.video.key), ['main', 'clip1']);
-    assert.equal(harness.videoCalls[0].trigger, feature);
+    assert.equal(harness.videoCalls[0].trigger, main);
     assert.equal(harness.videoCalls[0].video.name, 'Официальный трейлер');
 
     // A remembered tab survives a re-render of the same film.
-    const again = manager.renderMediaSection(movie);
-    assert(again.includes('id="movieMediaTab-frames" data-media-tab="frames" aria-controls="movieMediaPanel-frames" aria-selected="true"'));
+    tabs[2].click();
+    const holder = document.createElement('div');
+    holder.innerHTML = manager.renderMediaSection(movie);
+    assert.equal(holder.querySelector('[aria-selected="true"]').id, 'movieMediaTab-frames');
+    assert.equal(holder.querySelector('#movieMediaPanel-frames').hidden, false);
 }
 
 // 3. One kind only: no tabs at all; a single TMDB backdrop counts as a still.
 {
     const { manager, document } = createHarness();
-    const onlyFrames = manager.renderMediaSection({ kinopoiskId: 3, backdrop: 'https://image.tmdb.org/t/p/original/b.jpg' });
     const holder = document.createElement('div');
-    holder.innerHTML = onlyFrames;
-    assert.equal(holder.querySelector('[role="tablist"]'), null, 'one kind, no tabs');
-    assert.equal(holder.querySelector('[role="tabpanel"]'), null);
-    assert.equal(holder.querySelector('#movieMediaPanel-frames').hidden, false);
-    assert.equal(holder.querySelector('.md-media-mosaic').dataset.count, '1');
-    assert.equal(holder.querySelector('img').getAttribute('src'), 'https://image.tmdb.org/t/p/w780/b.jpg');
-    assert.equal(holder.querySelector('.md-media-frame').dataset.frameUrl, 'https://image.tmdb.org/t/p/original/b.jpg');
-    assert.equal(holder.querySelector('.md-media-more'), null);
+    const show = (movie, excludeKey) => {
+        holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 3, ...movie }, excludeKey);
+        assert.equal(holder.querySelector('[role="tablist"]'), null, 'one kind, no tabs');
+        assert.equal(holder.querySelector('[role="tabpanel"]'), null);
+        assert.equal(holder.querySelectorAll('.md-media-panel').length, 1);
+        return holder.querySelector('.md-media-tiles');
+    };
+    let tiles = show({ backdrop: 'https://image.tmdb.org/t/p/original/b.jpg' });
+    assert.equal(tiles.dataset.count, '1');
+    assert.equal(tiles.querySelector('img').getAttribute('src'), 'https://image.tmdb.org/t/p/w780/b.jpg');
+    assert.equal(tiles.querySelector('.md-media-frame').dataset.frameUrl, 'https://image.tmdb.org/t/p/original/b.jpg');
+    assert.equal(tiles.querySelector('.md-media-more'), null);
 
-    holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 3, videos: [youtube('solo', 'Trailer')] });
-    assert.equal(holder.querySelector('[role="tablist"]'), null);
-    assert.equal(holder.querySelector('#movieMediaPanel-frames'), null);
-    assert(holder.querySelector('.md-media-videos--single'), 'a lone trailer keeps the large column');
-    assert.equal(holder.querySelector('.md-media-list'), null);
+    tiles = show({ videos: [youtube('solo', 'Trailer')] });
+    assert.equal(tiles.dataset.count, '1');
+    assert.equal(tiles.querySelector('.md-media-video-meta').textContent, 'Трейлер', 'with room to spare the tile says what it is');
 
-    // Exactly five stills: no «+N» tile.
-    holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 3, frames: frames(5) });
-    assert.equal(holder.querySelectorAll('.md-media-frame').length, 5);
-    assert.equal(holder.querySelector('.md-media-more'), null);
+    // Two videos are of one size, so both ask for the large picture.
+    tiles = show({ videos: [youtube('one', 'Trailer'), youtube('two', 'Clip')] });
+    assert.deepEqual([...tiles.querySelectorAll('img')].map(img => /[^/]+$/.exec(img.src)[0]), ['maxresdefault.jpg', 'maxresdefault.jpg']);
+
+    // Exactly five stills: no «+N» tile. A sixth one adds it.
+    assert.equal(show({ frames: frames(5) }).querySelector('.md-media-more'), null);
+    assert.equal(show({ frames: frames(6) }).querySelector('.md-media-more-count').textContent, '+1');
+
+    // Videos alone beyond the mosaic are a grid; past three rows the rest wait for a button.
+    assert.equal(show({ videos: Array.from({ length: 5 }, (_, i) => youtube(`v${i}`, 'Clip')) }).classList.contains('md-media-tiles--mosaic'), true);
+    tiles = show({ videos: Array.from({ length: 14 }, (_, i) => youtube(`v${i}`, 'Clip')) });
+    assert.equal(tiles.classList.contains('md-media-tiles--mosaic'), false);
+    assert.equal(tiles.querySelectorAll('.md-media-video').length, 14);
+    assert.equal(tiles.querySelectorAll('.md-media-video:not([hidden])').length, 12);
+    assert.equal(words(holder.querySelector('[data-media-show-all]')), 'Показать все видео');
 
     // excludeKey leaves a video out of the list.
-    holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 3, videos: [youtube('a', 'Trailer', { official: true }), youtube('b', 'Clip'), youtube('c', 'Clip')] }, 'b');
-    assert.deepEqual([...holder.querySelectorAll('.md-media-video')].map(item => item.dataset.videoKey), ['c']);
+    show({ videos: [youtube('a', 'Trailer', { official: true }), youtube('b', 'Clip'), youtube('c', 'Clip')] }, 'b');
+    assert.deepEqual(titles(holder), ['Trailer a', 'Clip c']);
+}
+
+// 3a. «Показать все видео» opens the rest, goes away and puts the focus on the first of them.
+{
+    const harness = createHarness();
+    const { manager, document } = harness;
+    const movie = { kinopoiskId: 31, videos: Array.from({ length: 14 }, (_, i) => youtube(`v${i}`, 'Clip')) };
+    manager.selectedMovie = movie;
+    const section = mount(harness, manager.renderMediaSection(movie));
+    section.querySelector('[data-media-show-all]').click();
+    assert.equal(section.querySelectorAll('.md-media-video[hidden]').length, 0);
+    assert.equal(section.querySelector('[data-media-show-all]'), null);
+    assert.equal(document.activeElement.dataset.videoKey, section.querySelectorAll('.md-media-video')[12].dataset.videoKey);
+    assert.equal(harness.videoCalls.length, 0);
 }
 
 // 4. updateMediaFrames: inserts before the reviews, then patches in place.
@@ -239,13 +263,13 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
     const scraped = { videoUrl: 'https://widgets.kinopoisk.ru/discovery/trailer/1', title: 'Трейлер с Кинопоиска', duration: '2:10' };
     manager.renderTrailerBlock(scraped, 'SCRAPER');
     const section = document.getElementById('movieMediaSection');
-    const feature = section.querySelector('.md-media-feature');
+    const feature = section.querySelector('.md-media-video');
     assert.equal(feature.dataset.videoUrl, scraped.videoUrl);
-    assert.equal(feature.querySelector('.md-media-feature-title').textContent, 'Трейлер с Кинопоиска');
-    assert.equal(feature.querySelector('.md-media-feature-meta').textContent, 'Видео · 2:10');
+    assert.equal(feature.querySelector('.md-media-video-title').textContent, 'Трейлер с Кинопоиска');
+    assert.equal(section.querySelector('#movieMediaPanel-videos .md-media-video-meta').textContent, 'Видео · 2:10');
     assert.equal(feature.querySelector('img'), null, 'no picture: the neutral surface, no app icon');
-    assert.equal(section.querySelectorAll('[role="tab"]').length, 2, 'tabs appear once both kinds exist');
-    assert.equal(section.querySelector('#movieMediaPanel-videos').hidden, false);
+    assert.equal(section.querySelectorAll('[role="tab"]').length, 3, 'tabs appear once both kinds exist');
+    assert.equal(section.querySelector('#movieMediaPanel-all').hidden, false);
     feature.click();
     assert.equal(harness.videoCalls.at(-1).video.videoUrl, scraped.videoUrl);
 
@@ -260,7 +284,7 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
     other.manager.renderTrailerBlock(other.manager.resolvePrimaryTrailer(structured).trailer, 'TMDB_STRUCTURED');
     const created = other.document.getElementById('movieMediaSection');
     assert(created, 'created when the page had no section');
-    assert.equal(created.querySelector('.md-media-feature').dataset.videoKey, 'tmdb');
+    assert.equal(created.querySelector('.md-media-video').dataset.videoKey, 'tmdb');
     other.manager.renderTrailerBlock({ videoUrl: 'https://example.com/late.mp4' }, 'SCRAPER');
     assert.equal(other.document.getElementById('movieMediaSection'), created, 'structured trailer wins over a late one');
 
@@ -278,14 +302,14 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
     const { manager, document, dom } = harness;
     const movie = { kinopoiskId: 8, videos: [youtube('v1', 'Trailer')], frames: frames(1) };
     manager.selectedMovie = movie;
-    const section = mount(harness, manager.renderMediaSection(movie));
-    const img = section.querySelector('.md-media-feature img');
+    const section = mount(harness, manager.renderMediaSection(movie)).querySelector('#movieMediaPanel-all');
+    const img = section.querySelector('.md-media-video img');
     img.dispatchEvent(new dom.window.Event('error'));
     assert.equal(img.getAttribute('src'), 'https://i.ytimg.com/vi/v1/hqdefault.jpg');
     assert.equal(img.hasAttribute('data-media-fallbacks'), false);
     img.dispatchEvent(new dom.window.Event('error'));
-    assert.equal(section.querySelector('.md-media-feature img'), null, 'the broken picture goes');
-    assert(section.querySelector('.md-media-feature .md-media-thumb'), 'the neutral surface stays');
+    assert.equal(section.querySelector('.md-media-video img'), null, 'the broken picture goes');
+    assert(section.querySelector('.md-media-video .md-media-thumb'), 'the neutral surface stays');
 
     const still = section.querySelector('.md-media-frame img');
     still.dispatchEvent(new dom.window.Event('error'));
@@ -302,20 +326,8 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
     const holder = document.createElement('div');
     holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 9, videos: [youtube('e', 'Trailer', { official: true })], frames: frames(1) });
     assert.equal(holder.querySelector('#movieMediaTitle').textContent, 'Videos and stills');
-    assert.deepEqual([...holder.querySelectorAll('[role="tab"]')].map(tab => tab.firstChild.textContent.trim()), ['Trailers', 'Stills']);
-    assert.equal(holder.querySelector('.md-media-feature-meta').textContent, 'Trailer · Official');
-}
-
-// 8. Both locales define every media key.
-{
-    const localeSource = require('node:fs').readFileSync('src/shared/i18n/locales.js', 'utf8');
-    const blocks = [...localeSource.matchAll(/^ {12}media: \{([\s\S]*?)^ {12}\},/gm)].map(match => match[1]);
-    assert.equal(blocks.length, 2, 'movie_details.media exists in en and ru');
-    const keys = block => [...block.matchAll(/^\s+(\w+):/gm)].map(match => match[1]).sort();
-    assert.deepEqual(keys(blocks[0]), keys(blocks[1]));
-    for (const key of ['title', 'tab_videos', 'tab_frames', 'play', 'official', 'open_frame', 'all_frames', 'all_frames_label', 'trailer', 'behind_the_scenes']) {
-        assert(keys(blocks[0]).includes(key), `media.${key}`);
-    }
+    assert.deepEqual([...holder.querySelectorAll('[role="tab"]')].map(tab => tab.firstChild.textContent.trim()), ['All', 'Videos', 'Stills']);
+    assert.equal(holder.querySelector('.md-media-video-meta').textContent, 'Trailer · Official');
 }
 
 // 9. A click opens the still it was made from, even when selectedMovie carries another
@@ -351,19 +363,15 @@ const frames = count => Array.from({ length: count }, (_, i) => ({
     assert.deepEqual(ids, ['k1', 't1', 't2'], 'every video once, both sources');
 }
 
-// 11. Both panels share one cell, so switching tabs keeps the section's height.
+// 11. The mosaic keeps its place while another tab is open, so switching never makes the section shorter.
 {
     const { manager, document } = createHarness();
-    const holder = document.getElementById('movieMediaHolder') || document.body;
-    holder.innerHTML = manager.renderMediaSection({ kinopoiskId: 12, videos: [youtube('a1', 'Trailer')], frames: frames(6) });
-    const stack = holder.querySelector('.md-media-stack');
-    assert.ok(stack, 'the panels are wrapped in one stack');
-    assert.deepEqual(Array.from(stack.children, panel => panel.id), ['movieMediaPanel-videos', 'movieMediaPanel-frames']);
+    document.body.innerHTML = manager.renderMediaSection({ kinopoiskId: 12, videos: [youtube('a1', 'Trailer')], frames: frames(6) });
+    assert.deepEqual(Array.from(document.querySelector('.md-media-stack').children, panel => panel.id),
+        ['movieMediaPanel-all', 'movieMediaPanel-videos', 'movieMediaPanel-frames'], 'the panels are wrapped in one stack');
     const css = require('node:fs').readFileSync('src/pages/movie-details/media-block.css', 'utf8');
     assert.match(css, /\.md-media-stack > \.md-media-panel\s*\{[^}]*grid-area:\s*1 \/ 1/);
-    assert.match(css, /\.md-media-list\s*\{[^}]*overflow-y:\s*auto/, 'the video list scrolls inside the trailer height');
-    assert.doesNotMatch(css, /scrollbar-(width|color)/, 'the shared scrollbar is not restyled');
-    assert.match(css, /\.md-media-stack > \.md-media-panel\[hidden\]\s*\{[^}]*display:\s*block;[^}]*visibility:\s*hidden/, 'the closed panel keeps its size but cannot be seen or reached');
+    assert.match(css, /\.md-media-stack > \.md-media-panel--all\[hidden\]\s*\{[^}]*display:\s*block !important;[^}]*visibility:\s*hidden/, 'the closed mosaic keeps its size but cannot be seen or reached');
 }
 
-console.log('Movie Details «Видео и кадры»: tabs, trailer, list, mosaic, patches and fallbacks passed');
+console.log('Movie Details «Видео и кадры»: tabs, mosaic, grids, patches and fallbacks passed');

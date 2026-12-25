@@ -11,6 +11,9 @@
  * starts only after the pointer has moved a few pixels, so a plain click still clicks;
  * the click that ends a drag is swallowed, so dropping a poster does not open it.
  *
+ * In a row of tabs or switch options that does not fit, the one that is pressed comes fully
+ * into view: the edge of the row may have cut it.
+ *
  * Left alone: touch and pen (they scroll natively), presses with a modifier key (Shift,
  * Ctrl, Alt or Meta keep text selection), form fields and editable text, canvases, frames,
  * media, explicit `draggable="true"` elements, sliders, anything whose own cursor says it
@@ -418,6 +421,12 @@
         }, true);
         // A click that never comes (released outside the window) must not eat a later one.
         view.addEventListener('pointerdown', () => { swallowClickUntil = 0; }, true);
+
+        view.addEventListener('click', (event) => {
+            event.target.closest('.tabs > *, .segmented--scroll > *')?.scrollIntoView({
+                block: 'nearest', inline: 'nearest', container: 'nearest', behavior: reduceMotion() ? 'instant' : 'smooth',
+            });
+        });
 
         view.addEventListener('blur', () => {
             pending = null;

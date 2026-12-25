@@ -35,8 +35,7 @@ function loadScript(url) {
 /** The services a recompute needs, or null on a page that does not load them. */
 async function createService(manager) {
     // Classic scripts declare these globally; ProfileService itself is small enough to load here.
-    if (typeof RatingService === 'undefined' || typeof MovieCacheService === 'undefined'
-        || typeof WatchlistService === 'undefined' || typeof FavoriteService === 'undefined') return null;
+    if (typeof RatingService === 'undefined' || typeof MovieCacheService === 'undefined' || typeof FavoriteService === 'undefined') return null;
     if (typeof ProfileService === 'undefined') await loadScript(new URL('../services/ProfileService.js', import.meta.url));
     if (typeof ProfileService === 'undefined') return null;
     return new AchievementService({ db: manager.db, profileService: new ProfileService(manager) });

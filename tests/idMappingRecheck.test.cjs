@@ -26,7 +26,6 @@ globalThis.chrome = { storage: { local: {
 
 const IdMappingService = require(path.join(root, 'src/shared/services/IdMappingService.js'));
 const MediaAggregatorService = require(path.join(root, 'src/shared/services/MediaAggregatorService.js'));
-const RecommendationService = require(path.join(root, 'src/shared/services/RecommendationService.js'));
 const FranchiseService = require(path.join(root, 'src/shared/services/FranchiseService.js'));
 console.log = console.info = console.warn = () => {};
 
@@ -190,11 +189,11 @@ test('TMDB data is not laid over an obscure record of another year or another IM
     assert.equal(fits({ ...terminator, year: 1997 }, tmdbT2), true, 'a well-known record keeps the exact-title allowance');
 });
 
-test('recommendation cards name TMDB genres', () => {
-    assert.deepEqual(RecommendationService.genreNames([12, 14, 10751, 999999]), ['приключения', 'фэнтези', 'семейный']);
-    assert.deepEqual(RecommendationService.genreNames(undefined), []);
-    // The English interface names the same genres; any other language keeps the Russian names.
-    assert.deepEqual(RecommendationService.genreNames([12, 14, 10751, 999999], 'en'), ['Adventure', 'Fantasy', 'Family']);
-    assert.deepEqual(RecommendationService.genreNames([28, 10759], 'en-US'), ['Action']);
-    assert.deepEqual(RecommendationService.genreNames([28], 'ru'), ['боевик']);
+test('TMDB genres have Kinopoisk names', () => {
+    const TMDBService = require(path.join(root, 'src/shared/services/TMDBService.js'));
+    assert.deepEqual(TMDBService.genreNames([12, 14, 10751, 999999]), ['приключения', 'фэнтези', 'семейный']);
+    assert.deepEqual(TMDBService.genreNames(undefined), []);
+    // A title's own page names them itself: a double genre of series is one here, an unknown one keeps its name.
+    assert.deepEqual(TMDBService.genreNames([{ id: 10765, name: 'НФ и Фэнтези' }, { id: 878, name: 'фантастика' }, { id: 10766, name: 'Мыльная опера' }]),
+        ['фантастика', 'Мыльная опера']);
 });

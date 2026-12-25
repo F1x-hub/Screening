@@ -44,9 +44,10 @@ function fakeChrome({ stored = {}, tabs = [], answers = {}, radio = null } = {})
         alarms: { clear: async name => { calls.cleared.push(name); return true; } },
         storage: {
             local: {
+                getKeys: async () => Object.keys(data),
                 async get(keys) {
-                    if (keys === null) return structuredClone(data);
-                    return Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(key => key in data).map(key => [key, data[key]]));
+                    assert.ok(keys?.length, 'the worker never reads the whole storage: every page waits behind that');
+                    return Object.fromEntries([keys].flat().filter(key => key in data).map(key => [key, data[key]]));
                 },
                 async set(values) {
                     Object.assign(data, values);

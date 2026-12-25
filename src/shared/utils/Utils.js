@@ -53,16 +53,43 @@ class Utils {
             .filter(Boolean);
     }
 
+    /** How films kept from TMDB spell a genre that has another name in `genres` of locales.js. */
+    static GENRE_SPELLINGS = {
+        'боевик и приключения': 'action', 'нф и фэнтези': 'sci_fi', 'война и политика': 'war',
+        'реалити-шоу': 'reality', 'телевизионный фильм': 'tv_movie'
+    };
+
     /**
-     * Safely format genres for display.
+     * A genre's name in the language of the interface; one that is not in the table stays as it is.
+     * Only for showing: films are kept and compared by Kinopoisk's own names.
+     * @param {string|Object|number} genre
+     * @returns {string}
+     */
+    static genreName(genre) {
+        const name = Utils.extractGenreName(genre);
+        const i18n = globalThis.i18n;
+        if (!name || !i18n?.locales?.ru?.genres) return name;
+        Utils.genreKeys ||= new Map([
+            ...Object.values(i18n.locales).flatMap(({ genres }) => Object.entries(genres).map(([key, label]) => [label.toLowerCase(), key])),
+            ...Object.entries(Utils.GENRE_SPELLINGS)
+        ]);
+        const key = Utils.genreKeys.get(name.toLowerCase());
+        return key ? i18n.get(`genres.${key}`) : name;
+    }
+
+    /** The names of a film's genres in the language of the interface, each once. */
+    static genreNames(genres) {
+        return [...new Set(Utils.normalizeGenres(genres).map(Utils.genreName))];
+    }
+
+    /**
+     * The same names in one line.
      * @param {Array<string|Object|number>} genres - Array of genres
      * @param {number} [limit] - Optional max items
      * @returns {string} Comma-separated genre string
      */
     static formatGenres(genres, limit) {
-        const normalized = Utils.normalizeGenres(genres);
-        const sliced = typeof limit === 'number' ? normalized.slice(0, limit) : normalized;
-        return sliced.join(', ');
+        return Utils.genreNames(genres).slice(0, limit).join(', ');
     }
 
     /**
@@ -250,6 +277,13 @@ class Utils {
         }
     }
 
+    /** A number formatter of the interface's language, one for every set of options: making it takes longer than a hundred uses. */
+    static numberFormat(options, locale = globalThis.i18n?.currentLocale) {
+        const language = locale === 'en' ? 'en' : 'ru';
+        const key = JSON.stringify([language, options]);
+        return (Utils.numberFormats ||= {})[key] ||= new Intl.NumberFormat(language, options);
+    }
+
     /**
      * Short count for votes and other large numbers in the page language:
      * "1,2 тыс.", "582 тыс.", "1,1 млн" (ru) or "1.2K" (en). The one format for
@@ -258,15 +292,30 @@ class Utils {
      * @param {string} [locale] defaults to the current i18n locale
      * @returns {string}
      */
-    static formatCompactNumber(num, locale = globalThis.i18n?.currentLocale) {
+    static formatCompactNumber(num, locale) {
         const value = Number(num);
-        if (!Number.isFinite(value)) return '';
-        const lang = locale === 'en' ? 'en' : 'ru';
-        try {
-            return new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(value);
-        } catch {
-            return String(value);
-        }
+        return Number.isFinite(value) ? Utils.numberFormat({ notation: 'compact', maximumFractionDigits: 1 }, locale).format(value) : '';
+    }
+
+    /**
+     * A fraction the way the interface's language writes it: «8,4», “8.4”.
+     * @param {number} value
+     * @param {{ least?: number, most?: number }} [digits] - fraction digits; `least: 0` writes «8» instead of «8,0»
+     */
+    static formatDecimal(value, { least = 1, most = 1 } = {}) {
+        return Utils.numberFormat({ minimumFractionDigits: least, maximumFractionDigits: most }).format(value);
+    }
+
+    /**
+     * A sum of money: «$714 123 456», or «$714,1 млн» with `short`; '' for a missing one.
+     * @param {number|{ value: number, currency?: string }} sum - dollars unless it names a currency
+     */
+    static formatMoney(sum, { short = false } = {}) {
+        const amount = Number(sum?.value ?? sum);
+        if (!(amount > 0)) return '';
+        const sign = { USD: '$', RUB: '₽', EUR: '€' }[sum.currency || 'USD'] || sum.currency;
+        const text = short ? Utils.formatCompactNumber(amount) : Utils.numberFormat({ maximumFractionDigits: 0 }).format(amount);
+        return sign === '₽' ? `${text} ₽` : `${sign}${text}`;
     }
 
     static escapeHtml(text) {
@@ -279,6 +328,24 @@ class Utils {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#039;');
+    }
+
+    /** A picture's address from somebody's record: from the web or inline, otherwise empty. */
+    static safeImageUrl(value) {
+        const url = typeof value === 'string' ? value.trim() : '';
+        return /^(?:https?:\/\/|data:image\/(?:png|jpe?g|gif|webp);base64,)/i.test(url) ? url : '';
+    }
+
+    /**
+     * A person's photo or, without one, the first letter of the name that stands beside it.
+     * A photo that does not load gives way to the letter by itself.
+     */
+    static avatarHtml(name, photo, className, attributes = '') {
+        const url = Utils.escapeHtml(Utils.safeImageUrl(photo));
+        const letter = Utils.escapeHtml([...String(name || '').trim()][0]?.toLocaleUpperCase() || '?');
+        return url
+            ? `<img class="${className}" src="${url}" alt="" data-letter="${letter}" referrerpolicy="no-referrer" decoding="async"${attributes}>`
+            : `<span class="${className} avatar-letter" aria-hidden="true">${letter}</span>`;
     }
 
     /**
@@ -330,7 +397,7 @@ class Utils {
      */
     static truncateText(text, maxLength = 100) {
         if (!text || text.length <= maxLength) return text;
-        return text.substring(0, maxLength).trim() + '...';
+        return text.substring(0, maxLength).trim() + '…';
     }
 
     /**
@@ -388,22 +455,20 @@ class Utils {
     }
 
     /**
-     * Show toast notification
-     * @param {string} message - Message to show
-     * @param {string} type - Type: success, error, warning, info
-     * @param {number} duration - Duration in milliseconds
+     * Shows a short message at the bottom of the window. One that only confirms gives way to the
+     * next; an error and one with a button stay for their time, three at most. A toast waits while
+     * the pointer or the focus is on it, and while the tab is hidden.
+     * @param {string} message
+     * @param {string} type - success, error, warning, info
+     * @param {number} duration - in milliseconds; a long text or a button makes it longer
+     * @param {{ actionLabel?: string, onAction?: Function }} options - its button, for example «Отменить»
+     * @returns {{ dismiss: Function }}
      */
-    /**
-     * Show a neutral toast. `options.actionLabel` + `options.onAction` add an inline
-     * action button (for example «Отменить»); the toast then stays a little longer.
-     */
-    static showToast(message, type = 'info', duration = 3000, options = {}) {
-        // Remove existing toasts
-        const existingToasts = document.querySelectorAll('.utils-toast');
-        existingToasts.forEach(toast => toast.remove());
-
+    static showToast(message, type = 'info', duration = 3000, { actionLabel, onAction } = {}) {
+        const hasAction = Boolean(actionLabel && onAction);
         const toast = document.createElement('div');
         toast.className = `utils-toast utils-toast-${type} motion-toast`;
+        toast.dataset.stays = String(hasAction || type === 'error');
         toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
         toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
 
@@ -413,33 +478,58 @@ class Utils {
         toast.appendChild(text);
 
         let timer = null;
+        let focusedBefore = null;
+        const remove = () => {
+            if (toast.isConnected) toast.parentNode.remove();
+            if (!stack.childElementCount) stack.remove();
+        };
         const dismiss = () => {
             clearTimeout(timer);
             if (!toast.isConnected) return;
+            if (toast.contains(document.activeElement)) focusedBefore?.focus({ preventScroll: true });
             if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-                toast.remove();
+                remove();
                 return;
             }
             toast.classList.add('is-leaving');
-            const leaveMs = parseFloat(getComputedStyle(toast).getPropertyValue('--motion-duration-fast')) || 120;
-            setTimeout(() => toast.remove(), leaveMs);
+            setTimeout(remove, parseFloat(getComputedStyle(toast).getPropertyValue('--motion-duration-fast')) || 120);
+        };
+        const stay = () => { timer = setTimeout(leave, Math.max(duration, hasAction ? 6000 : 0, 1200 + 60 * String(message).length)); };
+        const leave = () => {
+            if (document.hidden) document.addEventListener('visibilitychange', stay, { once: true });
+            else if (toast.isConnected && stack.matches(':hover, :focus-within')) timer = setTimeout(leave, 1000);
+            else dismiss();
         };
 
-        const hasAction = Boolean(options?.actionLabel && typeof options.onAction === 'function');
         if (hasAction) {
             const action = document.createElement('button');
             action.type = 'button';
             action.className = 'utils-toast__action';
-            action.textContent = options.actionLabel;
+            action.textContent = actionLabel;
+            action.addEventListener('focus', event => { focusedBefore = event.relatedTarget; });
             action.addEventListener('click', () => {
                 dismiss();
-                try { options.onAction(); } catch (error) { console.error('Toast action failed:', error); }
+                try { onAction(); } catch (error) { console.error('Toast action failed:', error); }
             });
             toast.appendChild(action);
         }
 
-        document.body.appendChild(toast);
-        timer = setTimeout(dismiss, hasAction ? Math.max(duration, 5000) : duration);
+        // An open dialog keeps the rest of the page out of reach. Shown anew, the stack is above
+        // whatever has opened since: a dialog, a video in full screen.
+        const host = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body;
+        const stack = document.querySelector('.toast-stack') || document.createElement('div');
+        stack.className = 'toast-stack';
+        stack.setAttribute('popover', 'manual');
+        if (stack.parentNode !== host) host.append(stack);
+        stack.togglePopover?.(false);
+        stack.togglePopover?.(true);
+
+        const last = stack.lastElementChild?.firstElementChild;
+        const givesWay = last && (last.dataset.stays === 'false' || last.classList.contains('is-leaving'));
+        const row = givesWay ? last.parentNode : stack.appendChild(document.createElement('div'));
+        row.replaceChildren(toast);
+        if (stack.childElementCount > 3) stack.firstElementChild.remove();
+        stay();
         return { dismiss };
     }
 
@@ -496,213 +586,95 @@ class Utils {
         rootEl.addEventListener('click', enforcer, true);
     }
 
+    /** A list under a field closes by itself: a press or the focus elsewhere, or Esc. */
+    static closeOnLeave(container, close) {
+        // A picture opened from the list lies over the page, and so does a toast: that is not leaving.
+        const outside = target => target instanceof Element && !container.contains(target)
+            && !target.closest('#shared-image-lightbox-overlay, .toast-stack');
+        document.addEventListener('pointerdown', event => { if (outside(event.target)) close(); });
+        container.addEventListener('focusout', event => { if (outside(event.relatedTarget)) close(); });
+        container.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+    }
+
     /**
-     * Открыть страницу фильма
-     * @param {string|number} movieId - ID фильма
-     * @param {boolean} newTab - Открыть в новой вкладке (default: false)
-     * @param {Object} options - Optional route metadata, including tmdbId
+     * Runs the action of a button. Meanwhile the button shows the spinner of `.btn--pending` and takes no second
+     * press; afterwards the keyboard finds it under the focus again.
      */
-    static openMoviePage(movieId, newTab = false, options = {}) {
-        const tmdbQuery = options.tmdbId ? `&tmdbId=${encodeURIComponent(options.tmdbId)}` : '';
-        const typeQuery = options.mediaType ? `&mediaType=${encodeURIComponent(options.mediaType)}` : '';
-        const sourceQuery = options.source ? `&source=${encodeURIComponent(options.source)}` : '';
-        const titleQuery = options.title ? `&title=${encodeURIComponent(options.title)}` : '';
-        const yearQuery = options.year ? `&year=${encodeURIComponent(options.year)}` : '';
-        const url = chrome.runtime.getURL(
-            `src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}${tmdbQuery}${typeQuery}${sourceQuery}${titleQuery}${yearQuery}`
-        );
-        if (newTab) {
-            const targetWindow = options.targetWindow;
-            if (targetWindow && !targetWindow.closed) {
-                targetWindow.location.href = url;
-            } else {
-                window.open(url, '_blank');
-            }
-        } else {
-            window.location.href = url;
+    static async whilePending(button, work) {
+        if (button.disabled) return undefined;
+        const hadFocus = document.activeElement === button;
+        button.disabled = true;
+        button.classList.add('btn--pending');
+        button.setAttribute('aria-busy', 'true');
+        try {
+            return await work();
+        } finally {
+            button.disabled = false;
+            button.classList.remove('btn--pending');
+            button.removeAttribute('aria-busy');
+            if (hadFocus && document.activeElement === document.body) button.focus({ preventScroll: true });
         }
     }
 
     /**
-     * Open an immediate internal loading route for a TMDB-only Home card.
-     * The Kinopoisk HTML lookup is performed by the details page after the
-     * navigation, so the user always gets instant visual feedback.
+     * Takes a window or a notice made for one opening off the page. For the code, the keyboard and a screen reader it is
+     * gone at once; its node leaves when the closing motion (components.css) has ended, right away where there is none.
      */
-    static openMovieResolutionPage(info, newTab = false, targetWindow = null) {
-        const params = new URLSearchParams({
-            resolveTmdbId: String(info.tmdbId || ''),
-            source: 'home-tmdb-only',
-            title: String(info.title || ''),
-            originalTitle: String(info.alternativeName || ''),
-            year: String(info.year || ''),
-            ...(info.searchTitle ? { searchTitle: String(info.searchTitle) } : {}),
-            mediaType: String(info.mediaType || 'movie')
-        });
-        const url = chrome.runtime.getURL(
-            `src/pages/movie-details/movie-details.html?${params.toString()}`
-        );
-        if (newTab) {
-            if (targetWindow && !targetWindow.closed) targetWindow.location.href = url;
-            else window.open(url, '_blank');
-        } else {
-            window.location.href = url;
-        }
+    static removeAfterExit(node) {
+        node.hidden = true;
+        for (const child of node.children) child.inert = true;
+        // The next window may already be open, and an ID belongs to that one.
+        for (const element of node.querySelectorAll('[id]:not(svg [id])')) element.removeAttribute('id');
+        const motion = node.getAnimations?.() ?? [];
+        if (motion.length) Promise.allSettled(motion.map(animation => animation.finished)).then(() => node.remove());
+        else node.remove();
     }
 
     /**
-     * Навесить обработчики кликов на контейнер с карточками фильмов
-     * Поддерживает ЛКМ (переход) и СКМ/auxclick (новая вкладка)
-     * @param {HTMLElement} container - Контейнер с карточками
+     * The address of a film's page. A film known only from TMDB opens by its TMDB number: the page
+     * finds it on Kinopoisk and asks which film is meant when several fit. Empty without a number.
+     * @param {{movieId?: number|string, tmdbId?: number|string, isTmdbOnly?: boolean, title?: string,
+     *   alternativeName?: string, searchTitle?: string, year?: number|string, mediaType?: string}} film
+     * @returns {string}
      */
-    static bindMovieCardNavigation(container, options = {}) {
-        if (!container || container._movieNavBound) return;
-        container._movieNavBound = true;
-
-        /**
-         * Extract card metadata from the click target.
-         */
-        function _extractCardInfo(e) {
-            const target = e.target.closest('[data-action="view-details"]') || e.target.closest('.featured-card');
-            if (!target) return null;
-
-            const cardEl = target.closest('.movie-card-component, .featured-card') || target;
-            const movieId = target.getAttribute('data-movie-id') || cardEl.getAttribute('data-movie-id') || '';
-            const titleEl = cardEl.querySelector('.mc-title, .featured-title, .card-title');
-            const title = target.getAttribute('data-movie-title') || cardEl.getAttribute('data-movie-title')
-                || titleEl?.textContent?.trim() || target.getAttribute('title') || target.getAttribute('alt') || 'Unknown';
-            const alternativeName = target.getAttribute('data-movie-original-title')
-                || cardEl.getAttribute('data-movie-original-title') || '';
-            const searchTitle = target.getAttribute('data-movie-search-title')
-                || cardEl.getAttribute('data-movie-search-title') || '';
-            const year = target.getAttribute('data-movie-year') || cardEl.getAttribute('data-movie-year') || '';
-            const tmdbId = target.getAttribute('data-tmdb-id') || cardEl.getAttribute('data-tmdb-id') || '';
-            const mediaType = target.getAttribute('data-media-type') || cardEl.getAttribute('data-media-type') || 'movie';
-            const isTmdbOnly = target.getAttribute('data-is-tmdb-only') === 'true'
-                || cardEl.getAttribute('data-is-tmdb-only') === 'true';
-            const hasValidId = movieId && movieId !== 'null' && movieId !== 'undefined' && movieId !== '';
-
-            return { target, cardEl, movieId: hasValidId ? movieId : null, tmdbId, title, alternativeName, searchTitle, year, mediaType, isTmdbOnly };
+    static filmUrl({ movieId, tmdbId, isTmdbOnly, title, alternativeName, searchTitle, year, mediaType = 'movie' }) {
+        const isKnown = Number(movieId) > 0;
+        if (!isKnown && !tmdbId) return '';
+        const params = new URLSearchParams(isKnown ? { movieId } : { resolveTmdbId: tmdbId });
+        if (!isKnown || isTmdbOnly) {
+            const film = {
+                tmdbId: isKnown ? tmdbId : '', source: 'home-tmdb-only',
+                title, originalTitle: alternativeName, searchTitle, year, mediaType
+            };
+            for (const [name, value] of Object.entries(film)) if (value) params.set(name, value);
         }
+        return chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?${params}`);
+    }
 
-        async function _resolveAndOpen(info, newTab = false, targetWindow = null) {
-            if (info.movieId) {
-                const routeOptions = info.isTmdbOnly ? {
-                    tmdbId: info.tmdbId,
-                    mediaType: info.mediaType,
-                    source: 'home-tmdb-only',
-                    title: info.title,
-                    year: info.year
-                } : {};
-                if (targetWindow) routeOptions.targetWindow = targetWindow;
-                Utils.openMoviePage(info.movieId, newTab, routeOptions);
-                return;
-            }
-            if (info.isTmdbOnly) {
-                Utils.openMovieResolutionPage(info, newTab, targetWindow);
-                return;
-            }
-            if (typeof options.resolveMovie !== 'function') return;
+    /**
+     * The names of a film for the language of the interface: `title` to show and `other` for the line under it, '' where
+     * there is none. Takes a film, its card, a bookmark or a credit. English takes a name in Latin letters: an original
+     * one can be Japanese. A film known only from TMDB came with its title in the language of the interface.
+     * @param {Object|null} film
+     * @returns {{title: string, other: string}}
+     */
+    static filmTitles(film) {
+        const names = (...fields) => fields.map(field => film?.[field]).filter(name => typeof name === 'string' && name.trim());
+        const local = names('movieTitleRu', 'movieTitle', 'name', 'nameRu', 'title');
+        const original = names('alternativeName', 'movieTitleOriginal', 'originalTitle', 'originalName');
+        const english = names('enName', 'nameEn', 'englishTitle');
+        const isEnglish = globalThis.i18n?.currentLocale === 'en';
+        // «1917» and «300» can be read in both.
+        const isReadable = isEnglish ? name => !/[^\P{L}\p{Script=Latin}]/u.test(name) : name => /\p{Script=Cyrillic}/u.test(name);
+        const own = isEnglish && !film?.isTmdbOnly ? [...english, ...original, ...local] : local;
+        const title = own.find(isReadable) || local[0] || original[0] || english[0] || '';
+        const others = isEnglish ? [...local, ...original, ...english] : [...original, ...english, ...local];
+        return { title, other: others.find(name => name !== title) || '' };
+    }
 
-            console.log('[MovieCardNavigation] Resolving TMDB-only card through Kinopoisk HTML:', {
-                tmdbId: info.tmdbId,
-                title: info.title,
-                year: info.year,
-                mediaType: info.mediaType
-            });
-
-            const resolved = await options.resolveMovie(info);
-            const resolvedId = resolved?.kinopoiskId || resolved?.movieId || resolved;
-            if (!resolvedId) {
-                if (targetWindow && !targetWindow.closed) targetWindow.close();
-                if (typeof options.onResolveFailure === 'function') {
-                    options.onResolveFailure(info);
-                }
-                return;
-            }
-
-            info.cardEl.setAttribute('data-movie-id', String(resolvedId));
-            info.target.setAttribute('data-movie-id', String(resolvedId));
-            info.target.setAttribute('href', chrome.runtime.getURL(
-                `src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(resolvedId)}${info.tmdbId ? `&tmdbId=${encodeURIComponent(info.tmdbId)}` : ''}`
-            ));
-            console.log('[MovieCardNavigation] TMDB-only card resolved:', {
-                tmdbId: info.tmdbId,
-                title: info.title,
-                kinopoiskId: resolvedId
-            });
-            Utils.openMoviePage(resolvedId, newTab, {
-                tmdbId: info.tmdbId,
-                mediaType: info.mediaType,
-                source: 'home-tmdb-only',
-                title: info.title,
-                year: info.year,
-                targetWindow
-            });
-        }
-
-        function _openInNewTab(info) {
-            // Reserve the tab during the trusted user gesture. The actual
-            // destination is known only after the asynchronous HTML lookup.
-            const targetWindow = window.open('about:blank', '_blank');
-            _resolveAndOpen(info, true, targetWindow).catch(error => {
-                if (targetWindow && !targetWindow.closed) targetWindow.close();
-                console.warn('[MovieCardNavigation] TMDB-only new-tab resolution failed:', error);
-            });
-        }
-
-        // Left-click handler
-        container.addEventListener('click', (e) => {
-            if (e.button !== 0) return;
-            if (e.target.closest('.mc-menu-btn') || e.target.closest('.mc-menu-dropdown')) return;
-
-            const info = _extractCardInfo(e);
-            if (!info || (!info.movieId && !info.isTmdbOnly && typeof options.resolveMovie !== 'function')) return;
-
-            e.preventDefault();
-
-            // Ctrl/Cmd/Shift+click opens a new tab, as for ordinary links.
-            if (e.ctrlKey || e.metaKey || e.shiftKey) {
-                _openInNewTab(info);
-                return;
-            }
-
-            console.log('[MovieCardNavigation] Card clicked (LKM):', {
-                title: info.title,
-                movieId: info.movieId,
-                href: info.target.getAttribute('href')
-            });
-
-            _resolveAndOpen(info, false).catch(error => {
-                console.warn('[MovieCardNavigation] TMDB-only card resolution failed:', error);
-            });
-        });
-
-        // Middle-click handler
-        container.addEventListener('auxclick', (e) => {
-            if (e.button !== 1) return;
-            if (e.target.closest('.mc-menu-btn') || e.target.closest('.mc-menu-dropdown')) return;
-
-            const info = _extractCardInfo(e);
-            if (!info || (!info.movieId && !info.isTmdbOnly && typeof options.resolveMovie !== 'function')) return;
-
-            e.preventDefault();
-
-            // Reserve the tab during the trusted user gesture. The actual
-            // destination is known only after the asynchronous HTML lookup.
-            const targetWindow = window.open('about:blank', '_blank');
-
-            console.log('[MovieCardNavigation] Card clicked (Middle-Click):', {
-                title: info.title,
-                movieId: info.movieId,
-                href: info.target.getAttribute('href')
-            });
-
-            _resolveAndOpen(info, true, targetWindow).catch(error => {
-                if (targetWindow && !targetWindow.closed) targetWindow.close();
-                console.warn('[MovieCardNavigation] TMDB-only middle-click resolution failed:', error);
-            });
-        });
-
+    /** The address of a person's profile, empty without their ID. */
+    static profileUrl(userId) {
+        return userId ? chrome.runtime.getURL(`src/pages/profile/profile.html?userId=${encodeURIComponent(userId)}`) : '';
     }
 
     /**
@@ -925,11 +897,39 @@ class Utils {
         return normalized;
     }
 
+    /** Widths the picture hosts keep ready: any TMDB picture, and Kinopoisk's 2:3 posters. */
+    static TMDB_PICTURE_WIDTHS = [92, 154, 185, 342, 500, 780, 1280];
+    static KINOPOISK_POSTER_WIDTHS = [60, 120, 180, 300, 400, 600];
+
+    /**
+     * A film picture's address for a place `width` CSS pixels wide, ready for an `<img>`.
+     * Saved addresses name the picture at 600 px or untouched (up to 2 MB), while a card is
+     * about 200 px wide. Never asks for more than the address names.
+     * @param {string} url
+     * @param {number} width
+     * @returns {string}
+     */
+    static pictureAt(url, width) {
+        const needed = width * Math.min(globalThis.devicePixelRatio || 1, 2) * 0.9;
+        const fit = (widths, named) => widths.find(one => one >= needed && one < named);
+        const sized = Utils.normalizeYandexCdnUrl(url)
+            .replace(/^(https?:\/\/image\.tmdb\.org\/t\/p\/)(?:w(\d+)|original)(?=\/)/, (address, base, named) => {
+                const size = fit(Utils.TMDB_PICTURE_WIDTHS, Number(named) || Infinity);
+                return size ? `${base}w${size}` : address;
+            })
+            .replace(/^(https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\/.+\/)(?:orig|x1000|1000x1500|(300|400|600)x(?:450|600|900))$/, (address, base, named) => {
+                const size = fit(Utils.KINOPOISK_POSTER_WIDTHS, Number(named) || Infinity);
+                return size ? `${base}${size}x${size * 1.5}` : address;
+            });
+        return Utils.resolveTmdbImageUrl(sized);
+    }
+
     /**
      * Attempt automatic single-hop recovery for a failed `<img>`:
      *  1) Ephemeral `*.svc.cdn.yandex.net` -> `avatars.mds.yandex.net`
      *  2) Explicit `data-fallback-src` (e.g. Kinopoisk poster/backdrop) — zero proxy cost
      *  3) Direct `image.tmdb.org` -> `tmdbImageProxy` fallback
+     * `data-full`, the address a zoom opens, goes too: it names the picture that failed.
      * @param {HTMLImageElement} img
      * @returns {boolean} True if a recovery src was assigned (error should not hide the image yet)
      */
@@ -949,6 +949,8 @@ class Utils {
                 return true;
             }
         }
+
+        if (img.dataset) delete img.dataset.full;
 
         const isDirectTmdb = /^https?:\/\/image\.tmdb\.org\/t\/p\//i.test(src);
         if (isDirectTmdb) {
@@ -974,15 +976,26 @@ class Utils {
         return false;
     }
 
+    /** Stands in for a poster a film does not have or that does not load. */
+    static NO_POSTER = '/src/shared/assets/icons/app/no-poster.svg';
+
+    /** Posters that did not load on this page: a redrawn list does not ask for them again. */
+    static brokenPosters = new Set();
+
     /**
-     * Обработчик ошибки загрузки постера
-     * @param {HTMLImageElement} img - Элемент изображения
-     * @param {string} fallback - Путь к fallback изображению
+     * The small poster beside a film's name, `width` CSS pixels wide. The class (or the frame
+     * around it) gives the size. One that does not load gives way to the stand-in by itself.
      */
-    static handlePosterError(img, fallback = '/src/shared/assets/icons/app/icon128-black.png') {
-        if (!img) return;
-        if (Utils.tryRecoverImageError(img)) return;
-        img.onerror = null; // предотвращаем бесконечную рекурсию
+    static posterHtml(poster, width, className = '') {
+        const url = Utils.pictureAt(Utils.safeImageUrl(poster), width);
+        const source = !url || Utils.brokenPosters.has(url) ? Utils.NO_POSTER : url;
+        return `<img${className ? ` class="${className}"` : ''} src="${Utils.escapeHtml(source)}" alt="" data-poster loading="lazy" decoding="async" draggable="false">`;
+    }
+
+    /** A poster did not load: its other address if there is one, otherwise the stand-in. */
+    static handlePosterError(img, fallback = Utils.NO_POSTER) {
+        if (!img || img.getAttribute?.('src') === fallback || Utils.tryRecoverImageError(img)) return;
+        Utils.brokenPosters.add(img.getAttribute?.('src'));
         img.src = fallback;
     }
 
@@ -1109,6 +1122,72 @@ class Utils {
         return { roots, prepare };
     }
 
+    /**
+     * «Back» and a reload open the page where it was left. Extension pages are not kept in the
+     * back/forward cache and their lists come late, so the browser's own scroll restoration stops
+     * short: the history entry holds the scroll position and what `describe` returns (how much of
+     * a list was open, a filter saved nowhere else).
+     * @param {() => Object} [describe]
+     * @returns {Object} what this entry holds; {} on a fresh visit
+     */
+    static keepPlace(describe = () => ({})) {
+        window.history.scrollRestoration = 'manual';
+        Utils.savePlace = () => window.history.replaceState(
+            { ...window.history.state, place: { ...describe(), y: Math.round(window.scrollY) } }, '');
+        window.addEventListener('scrollend', Utils.savePlace, { passive: true });
+        // A link leaves the page right after a click; a filter changes because of it.
+        document.addEventListener('click', () => {
+            Utils.savePlace();
+            setTimeout(Utils.savePlace);
+        }, true);
+        return Utils.returnToPlace();
+    }
+
+    /** «Back» holds the page at a place down its list: the rows above it are all needed at once. */
+    static get isReturning() {
+        return Utils.placeHold?.signal.aborted === false;
+    }
+
+    /**
+     * Holds the page at the place of the current history entry while it fills.
+     * A page that moves between its entries (`popstate`) calls it itself.
+     * @returns {Object} what the entry holds
+     */
+    static returnToPlace() {
+        Utils.placeHold?.abort();
+        const left = window.history.state?.place || {};
+        if (left.y) Utils.holdPlace(() => left.y);
+        else if (window.scrollY) window.scrollTo(0, 0);
+        return left;
+    }
+
+    /**
+     * Keeps the page scrolled to a place while the page fills; the user's own input ends it.
+     * @param {() => number} place - read again each time the page changes its height
+     */
+    static holdPlace(place) {
+        Utils.placeHold?.abort();
+        const hold = Utils.placeHold = new AbortController();
+        const scroll = () => window.scrollTo({ top: place(), behavior: 'instant' });
+        let quiet = 0;
+        const growth = new ResizeObserver(() => {
+            const missing = place() - (document.documentElement.scrollHeight - window.innerHeight);
+            // Within half a screen the same cards are in view already; the rest may come seconds later.
+            if (missing < window.innerHeight / 2) scroll();
+            clearTimeout(quiet);
+            // Nothing more comes: done, or the list is shorter than it was and is shown at its end.
+            quiet = setTimeout(missing > 0 ? scroll : () => hold.abort(), 1500);
+        });
+        growth.observe(document.body);
+        for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
+            window.addEventListener(type, () => hold.abort(), { capture: true, passive: true, signal: hold.signal });
+        }
+        hold.signal.addEventListener('abort', () => {
+            growth.disconnect();
+            clearTimeout(quiet);
+        });
+    }
+
     /** Visual entry only: content is available synchronously and never awaited. */
     static revealContent(node) {
         if (!node?.animate) return;
@@ -1122,153 +1201,257 @@ class Utils {
     }
 
     /**
-     * Управление состояниями страницы (loader / error / content)
-     * @param {Object} els - { loader, errorScreen, errorMessage, contentContainer }
+     * The text key for a failed sign-in or registration. Null when nothing has to be said: the person closed
+     * the Google window themselves.
+     * @param {Error} error - from Firebase, the Google window or the read of the profile
+     * @param {string} [fallback]
      */
-    static createPageStateManager(els) {
-        // The entry plays when content replaces a loader, an error or nothing. Fresh data
+    static signInErrorKey(error, fallback = 'popup.auth.login_error') {
+        const message = String(error?.message || '');
+        const code = error?.code || error?.cause?.code || message.match(/auth\/[a-z-]+/)?.[0] || '';
+        const known = {
+            'auth/invalid-credential': 'invalid_credentials',
+            'auth/invalid-login-credentials': 'invalid_credentials',
+            'auth/wrong-password': 'invalid_credentials',
+            'auth/user-not-found': 'invalid_credentials',
+            'auth/invalid-email': 'email_invalid',
+            'auth/weak-password': 'password_min_length',
+            'auth/network-request-failed': 'network_error',
+            'unavailable': 'network_error',
+            'auth/too-many-requests': 'service_unavailable',
+            'auth/email-already-in-use': 'email_in_use',
+            'auth/popup-closed-by-user': null
+        };
+        if (code in known) return known[code] && `popup.auth.${known[code]}`;
+        return fallback;
+    }
+
+    /**
+     * A line beside a list that was not refreshed or continued: what happened and «Повторить».
+     * The page puts it over or under the list and removes it when the list is loaded anew.
+     * @param {string} key - the text
+     * @param {'danger'|'warning'} [kind] - warning: a saved copy is still shown
+     */
+    static retryBanner(key, onRetry, kind = 'danger') {
+        const banner = document.createElement('div');
+        banner.className = `banner banner--${kind} banner--list`;
+        banner.setAttribute('role', 'alert');
+        banner.innerHTML = `
+            <span class="banner__icon" aria-hidden="true">${window.Icons?.WARNING || ''}</span>
+            <p class="banner__body" data-i18n="${key}">${Utils.escapeHtml(window.i18n.get(key))}</p>
+            <button type="button" class="btn btn-sm" data-retry data-i18n="errors.actions.retry">${Utils.escapeHtml(window.i18n.get('errors.actions.retry'))}</button>`;
+        banner.querySelector('button').addEventListener('click', () => {
+            banner.remove();
+            onRetry();
+        });
+        return banner;
+    }
+
+    /**
+     * What stands in the place of the content: the loader, the content itself, or one card
+     * that says what failed or asks a guest to sign in (docs/design-system.md, "Component behavior").
+     * @param {Object} els
+     * @param {HTMLElement} [els.loader]
+     * @param {HTMLElement} els.contentContainer
+     * @param {HTMLElement[]} [els.extras] - parts that mean nothing without the content (filters, counters)
+     * @param {Function} [els.onRetry] - by default the page loads again
+     */
+    static createPageStateManager({ loader, contentContainer, extras = [], onRetry = () => window.location.reload() }) {
+        // The entry plays when content replaces a loader, a card or nothing. Fresh data
         // for content already on screen must not fade the page out and in again.
         let contentShown = false;
+        let card = null;
+        let cardEvents = null;
         // The mascot in the bar (src/shared/mascot/Mascot.js) waits with the page and is upset by its errors.
-        const mascot = detail => { if (typeof document !== 'undefined' && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail })); };
+        const mascot = detail => document.dispatchEvent(new CustomEvent('mascot:signal', { detail }));
+        const toggle = (node, on, display = '') => { if (node) node.style.display = on ? display : 'none'; };
+        const show = part => {
+            cardEvents?.abort();
+            card?.remove();
+            mascot({ type: 'loading', on: part === 'loader' });
+            toggle(loader, part === 'loader', 'flex');
+            toggle(contentContainer, part === 'content');
+            extras.forEach(node => toggle(node, part !== 'card'));
+            if (part !== 'content') contentShown = false;
+        };
+        const showCard = (kind, icon, words, press) => {
+            show('card');
+            cardEvents = new AbortController();
+            card = document.createElement('div');
+            card.className = `${kind}-state`;
+            card.innerHTML = `
+                <div class="${kind}-state-icon" aria-hidden="true">${window.Icons?.[icon] || ''}</div>
+                <h2 class="${kind}-state-title"></h2>
+                <p class="${kind}-state-text"></p>
+                <button type="button" class="btn btn-primary ${kind}-state-btn"></button>`;
+            card.querySelectorAll('h2, p, button').forEach((node, index) => { node.textContent = words[index]; });
+            card.querySelector('button').addEventListener('click', press);
+            contentContainer.before(card);
+        };
         return {
             showLoader() {
-                contentShown = false;
-                mascot({ type: 'loading', on: true });
-                if (window.errorDialog) window.errorDialog.hide();
-                if (els.loader)           els.loader.style.display = 'flex';
-                if (els.errorScreen)      els.errorScreen.style.display = 'none';
-                if (els.contentContainer) els.contentContainer.style.display = 'none';
+                show('loader');
             },
             hideLoader() {
                 mascot({ type: 'loading', on: false });
-                if (els.loader) els.loader.style.display = 'none';
+                toggle(loader, false);
             },
             showContent() {
-                mascot({ type: 'loading', on: false });
-                if (window.errorDialog) window.errorDialog.hide();
-                if (els.loader)           els.loader.style.display = 'none';
-                if (els.errorScreen)      els.errorScreen.style.display = 'none';
-                if (els.contentContainer) els.contentContainer.style.display = '';
-                if (!contentShown) Utils.revealContent(els.contentContainer);
+                const entering = !contentShown;
+                show('content');
+                if (entering) Utils.revealContent(contentContainer);
                 contentShown = true;
             },
-            showError(error, options = {}) {
-                contentShown = false;
-                mascot({ type: 'loading', on: false });
+            /** @param {{ context?: Object }} [options] - what the page was doing, for the error's wording */
+            showError(error, { context } = {}) {
+                const shown = window.ErrorPresentation.getPresentation(error, { context });
+                const press = {
+                    async retry() {
+                        card.querySelector('button').disabled = true;
+                        if (shown.error?.code === 'KINOPOISK_DAILY_LIMIT') await window.kinopoiskQuota?.resetQuotaState?.();
+                        onRetry();
+                    },
+                    back: () => window.history.back(),
+                    home: () => window.location.assign(chrome.runtime.getURL('src/pages/home/home.html'))
+                }[shown.primary];
+                showCard('error', 'WARNING', [shown.title, shown.message, shown.primaryLabel], press);
+                card.setAttribute('role', 'alert');
+                card.insertAdjacentHTML('beforeend', `
+                    <details class="error-state-details">
+                        <summary class="disclosure-summary">${Utils.escapeHtml(shown.detailsLabel)}</summary>
+                        <pre>${Utils.escapeHtml(shown.technicalDetails)}</pre>
+                    </details>`);
                 mascot({ type: 'error' });
-                if (els.loader)           els.loader.style.display = 'none';
-                if (els.contentContainer) els.contentContainer.style.display = 'none';
-                if (window.errorDialog?.show) {
-                    window.errorDialog.show(error, {
-                        ...options,
-                        onRetry: options.onRetry || els.onRetry,
-                        onBack: options.onBack || els.onBack
-                    });
-                    if (els.errorScreen) els.errorScreen.style.display = 'none';
-                    return;
-                }
-                if (els.errorScreen)      els.errorScreen.style.display = 'flex';
-                if (els.errorMessage)     els.errorMessage.textContent = error || 'Unknown error';
+                if (shown.primary === 'retry') card.querySelector('button').dataset.retry = '';
+            },
+            /**
+             * @param {string} key - the block of texts with `title` and `text`
+             * @param {Function} [onSignedIn] - goes on with the page; without it the page listens itself
+             * @param {string} [outline] - of `Utils.guestHtml`
+             */
+            showSignIn(key, onSignedIn = null, outline = undefined) {
+                show('card');
+                cardEvents = new AbortController();
+                contentContainer.insertAdjacentHTML('beforebegin', Utils.guestHtml(key, outline));
+                card = contentContainer.previousElementSibling;
+                if (onSignedIn) window.addEventListener('authStateChanged', event => {
+                    // The window checks the account's approval first and closes only then.
+                    if (event.detail?.user && !window.navigation?.authModal) onSignedIn();
+                }, { signal: cardEvents.signal });
             }
         };
     }
 
     /**
-     * Универсальный делегат для табов и меню
-     * @param {HTMLElement} rootEl - Корень для делегации (обычно document)
+     * What a guest sees in place of a page that works for an account: the page's outline, still and
+     * fading, behind the invitation. A button with `data-sign-in` opens the sign-in window on that view.
+     * @param {string} key - the block of texts with `title` and `text`
+     * @param {'cards'|'rows'|'film'|'profile'} [outline]
      */
-    static bindTabsAndMenus(rootEl) {
-        const setMenuOpen = (menu, isOpen) => {
-            menu.classList.toggle('active', isOpen);
-            menu.inert = !isOpen;
-            const button = menu.previousElementSibling;
-            if (button?.classList.contains('mc-menu-btn')) button.setAttribute('aria-expanded', String(isOpen));
-        };
+    static guestHtml(key, outline = 'cards') {
+        // A change of the language translates the card with the rest of the page.
+        const words = name => `data-i18n="${name}">${Utils.escapeHtml(window.i18n.get(name))}`;
+        return `<section class="guest">
+            <div class="guest__outline guest__outline--${outline}" aria-hidden="true">${'<i></i>'.repeat(12)}</div>
+            <div class="guest__card">
+                <h2 class="guest__title" ${words(`${key}.title`)}</h2>
+                <p class="guest__text" ${words(`${key}.text`)}</p>
+                <div class="guest__actions">
+                    <button type="button" class="btn btn-primary" data-sign-in="login" ${words('navbar.sign_in')}</button>
+                    <button type="button" class="btn" data-sign-in="register" ${words('navbar.create_account')}</button>
+                </div>
+            </div>
+        </section>`;
+    }
 
-        // click (not mousedown) so keyboard Enter/Space activates tabs and menus too.
+    /**
+     * A long text cut after its first lines (`--fold-lines`), with a button for the rest. The page calls
+     * `Utils.fitFolds()` once the text stands on it.
+     * @param {string} html - safe markup
+     * @param {boolean} [isOpen]
+     */
+    static foldHtml(html, isOpen = false) {
+        const label = isOpen ? 'app.read_less' : 'app.read_more';
+        return `<div class="fold${isOpen ? ' is-open' : ''}">
+            <div class="fold__text">${html}</div>
+            <button type="button" class="fold__more" aria-expanded="${isOpen}" hidden><span data-i18n="${label}">${window.i18n.get(label)}</span>${window.Icons.CHEVRON_DOWN}</button>
+        </div>`;
+    }
+
+    /** Cuts the texts of `root` that hide more than two lines: less is not worth a press. */
+    static fitFolds(root = document) {
+        for (const fold of root.querySelectorAll('.fold')) {
+            const text = fold.firstElementChild;
+            const style = getComputedStyle(text);
+            const lineHeight = parseFloat(style.lineHeight);
+            let lines = Number(style.getPropertyValue('--fold-lines'));
+            let height = 0;
+            // The gap between two paragraphs is no whole line: the cut stands under a line of its own paragraph.
+            for (const { offsetTop, offsetHeight } of text.children) {
+                if (lines <= 0) break;
+                const shown = Math.min(lines, Math.round(offsetHeight / lineHeight));
+                height = offsetTop - text.offsetTop + shown * lineHeight;
+                lines -= shown;
+            }
+            const isCut = text.scrollHeight - height > 2.5 * lineHeight;
+            fold.style.setProperty('--fold-height', `${height}px`);
+            fold.classList.toggle('is-cut', isCut);
+            fold.lastElementChild.hidden = !isCut;
+        }
+    }
+
+    static toggleFold(button) {
+        const fold = button.closest('.fold');
+        const isOpen = fold.classList.toggle('is-open');
+        const label = button.firstElementChild;
+        button.setAttribute('aria-expanded', String(isOpen));
+        label.dataset.i18n = isOpen ? 'app.read_less' : 'app.read_more';
+        label.textContent = window.i18n.get(label.dataset.i18n);
+        // Closed from its end, a long text would leave the reader far below it.
+        if (!isOpen && fold.getBoundingClientRect().top < 0) fold.scrollIntoView();
+    }
+
+    /** The `.tab-btn` tabs inside `rootEl` and the panes they open. */
+    static bindTabs(rootEl) {
+        // click (not mousedown) so keyboard Enter/Space activates tabs too.
         rootEl.addEventListener('click', (e) => {
-            // Табы
             const tabBtn = e.target.closest('.tab-btn');
-            if (tabBtn) {
-                const tabName = tabBtn.dataset.tab;
-                const container = tabBtn.closest('.tabs-container') || document;
-                
-                container.querySelectorAll('.tab-btn').forEach(b => {
-                    const isActive = b === tabBtn;
-                    b.classList.toggle('active', isActive);
-                    if (b.getAttribute('role') === 'tab') {
-                        b.setAttribute('aria-selected', String(isActive));
-                        b.tabIndex = isActive ? 0 : -1;
-                    }
-                });
-                
-                container.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-                const pane = container.querySelector(`#tab-${tabName}`);
-                if (pane) pane.classList.add('active');
-                return;
-            }
+            if (!tabBtn) return;
+            const container = tabBtn.closest('.tabs-container') || document;
 
-            // Меню (Dropdowns)
-            const menuBtn = e.target.closest('.mc-menu-btn');
-            if (menuBtn) {
-                e.stopPropagation();
-                const menu = menuBtn.nextElementSibling;
-                if (menu?.classList.contains('mc-menu-dropdown')) {
-                    document.querySelectorAll('.mc-menu-dropdown.active').forEach(m => {
-                        if (m !== menu) setMenuOpen(m, false);
-                    });
-                    setMenuOpen(menu, !menu.classList.contains('active'));
+            container.querySelectorAll('.tab-btn').forEach(b => {
+                const isActive = b === tabBtn;
+                b.classList.toggle('active', isActive);
+                if (b.getAttribute('role') === 'tab') {
+                    b.setAttribute('aria-selected', String(isActive));
+                    b.tabIndex = isActive ? 0 : -1;
                 }
-                return;
-            }
+            });
 
-            // Закрытие меню при клике вне
-            if (!e.target.closest('.mc-menu-dropdown')) {
-                rootEl.querySelectorAll('.mc-menu-dropdown.active').forEach(m => setMenuOpen(m, false));
-            }
-        });
-
-        rootEl.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                rootEl.querySelectorAll('.mc-menu-dropdown.active').forEach(m => {
-                    const returnFocus = m.contains(document.activeElement);
-                    setMenuOpen(m, false);
-                    const button = m.previousElementSibling;
-                    if (returnFocus && button?.classList.contains('mc-menu-btn')) button.focus();
-                });
-            }
+            container.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+            container.querySelector(`#tab-${tabBtn.dataset.tab}`)?.classList.add('active');
         });
     }
 
-    /**
-     * Синхронизация состояния кнопок действий (Favorite / Watchlist)
-     * @param {HTMLElement} btn - Элемент кнопки
-     * @param {boolean} isActive - Активно ли состояние
-     * @param {Object} labels - { active: '...', inactive: '...' }
-     * @param {Object} icons - { active: '...', inactive: '...' }
-     */
-    static toggleActionButton(btn, isActive, labels = {}, icons = {}) {
-        if (!btn) return;
-        
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('data-active', isActive);
-        
-        const textEl = btn.querySelector('.mc-menu-item-text') || btn;
-        if (labels.active && labels.inactive) {
-            textEl.textContent = isActive ? labels.active : labels.inactive;
-        }
-
-        const iconEl = btn.querySelector('svg, i');
-        if (iconEl && icons.active && icons.inactive) {
-            iconEl.outerHTML = isActive ? icons.active : icons.inactive;
-        }
-    }
 }
 
 // Automatically apply the global interceptor to the document IF we are in an extension page
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && window.location.protocol === 'chrome-extension:') {
     Utils.enforceLeftClickOnly(document);
+    // What did not load while the internet was away loads by itself when it is back.
+    window.addEventListener('online', () => document.querySelectorAll('[data-retry]').forEach(button => {
+        if (button.checkVisibility()) button.click();
+    }));
+    document.addEventListener('click', ({ target }) => {
+        const button = target.closest?.('[data-sign-in], .fold__more');
+        if (button?.dataset.signIn) window.navigation?.showAuthModal?.(button.dataset.signIn);
+        else if (button) Utils.toggleFold(button);
+    });
+    window.addEventListener('resize', () => Utils.fitFolds());
+    document.addEventListener('error', ({ target }) => {
+        if (target.dataset?.letter) target.outerHTML = Utils.avatarHtml(target.dataset.letter, '', target.className);
+        else if (target.dataset?.poster !== undefined) Utils.handlePosterError(target);
+    }, true);
     document.addEventListener('load', (event) => {
         const target = event?.target;
         if (target?.tagName === 'IMG') {

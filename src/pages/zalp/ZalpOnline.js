@@ -6,8 +6,14 @@ import { t } from '../../shared/games/gamesI18n.js';
 // each turn's result once its final record arrives, and rebuilds the game from seed + craters + snapshot
 // when a turn was skipped, a replay came out different or the stream stopped arriving.
 const SEND_EVERY_MS = 800;
-const TOUCH_EVERY_MS = 2 * 60 * 1000;
+// the server takes a player out of a waiting room after four silent minutes (functions/zalp.js, SILENT_MS)
+const TOUCH_EVERY_MS = 90 * 1000;
 const STALL_REBUILD_MS = 5000;
+// what follows the shot before the turn is on the server: stepping back, settling, sending
+const TURN_END_MS = 10 * 1000;
+const LAST_CALL_MS = 25 * 1000;
+// a replay this many ticks behind is caught up with; less is the usual delay of the stream
+const BACKLOG_TICKS = 90;
 // errors after which a chunk or a turn result will never be accepted: stop sending and let the server decide
 const TERMINAL = new Set(['STALE_TURN', 'NOT_YOUR_TURN', 'GAME_NOT_PLAYING', 'GAME_NOT_FOUND', 'STREAM_POSITION', 'INVALID_STREAM', 'TURN_TOO_LONG', 'INVALID_SNAPSHOT', 'INVALID_CRATERS', 'AUTH_REQUIRED', 'APPROVAL_REQUIRED']);
 
@@ -23,7 +29,7 @@ export class ZalpOnline {
         this.unsubGame = null; this.unsubTurn = null; this.turnOf = 0;
         this.turnDocs = {}; this.fed = {}; this.applied = {}; this.lastFeedAt = 0;
         this.stopSending();
-        this.timeoutAsked = 0; this.touchTimer = null; this.watchTimer = null; this.resumeTimer = null; this.craterStart = 0;
+        this.timeoutAsked = 0; this.calledFor = 0; this.touchTimer = null; this.watchTimer = null; this.resumeTimer = null; this.craterStart = 0;
     }
 
     stopSending() {
@@ -52,11 +58,22 @@ export class ZalpOnline {
         this.close(false);
         this.code = code;
         history.replaceState(null, '', `?game=${code}`);
-        this.unsubGame = this.service.subscribeGame(code, (doc) => this.onGame(doc), (error) => this.ui.onlineError(error));
-        this.touchTimer = setInterval(() => {
-            if (this.doc?.status === 'waiting' && this.doc.host === this.uid()) this.service.touch(this.code).catch(() => {});
-        }, TOUCH_EVERY_MS);
+        this.unsubGame = this.service.subscribeGame(code, (doc) => this.onGame(doc), (error) => this.onLost(error));
+        this.touch();
+        this.touchTimer = setInterval(() => this.touch(), TOUCH_EVERY_MS);
         this.watchTimer = setInterval(() => this.watch(), 1000);
+    }
+
+    /** Tells the server that this page still waits in its room. */
+    touch() {
+        if (!this.doc || this.doc.status === 'waiting') this.service.touch(this.code).catch(() => {});
+    }
+
+    /** The room's listener ended. A player taken out as silent (a sleeping computer) comes back in by the code. */
+    async onLost(error) {
+        const waited = this.doc?.status === 'waiting';
+        if (error?.code !== 'permission-denied' || !waited) { this.ui.onlineError(error); return; }
+        try { await this.join(this.code); } catch { this.close(); this.ui.onlineGone(); }
     }
 
     async leave() {
@@ -120,6 +137,8 @@ export class ZalpOnline {
         if (!idle) {
             // our game is inside turn `cur`; the server moved on without a result for it: that turn was skipped
             if ((doc.turn && doc.turn.n > cur && last < cur) || (doc.status === 'finished' && last < cur)) return this.rebuildAfterSkip(doc, cur);
+            // a hidden tab draws no frames, so nobody would play the rest of this replay: its result is taken at once
+            if (document.hidden && last >= cur && g.control?.kind !== 'local') { this.build(doc); return this.pump(); }
             return;
         }
         if (g.state === 'done' && !this.applied[cur]) {
@@ -154,7 +173,24 @@ export class ZalpOnline {
         const mine = this.game.active && this.game.active === this.game.mine;
         console.warn('[Salvo] turn', n, 'ended on the server without its result; rebuilding');
         this.build(doc);
-        if (mine) this.ui.toast(t('zalp.toast.skipped_you'));
+        if (mine) this.ui.turnSkipped();
+        this.pump();
+    }
+
+    /** The tab went to the background or came back. */
+    onVisibility() {
+        const g = this.game;
+        if (!g) return;
+        if (!document.hidden) {
+            // what was played meanwhile is not watched again
+            g.rush(() => g.control?.kind === 'replay' && g.control.backlog() > BACKLOG_TICKS);
+            return;
+        }
+        if (g.control?.kind === 'local') {
+            if (g.state === 'aim') this.ui.markTitle(t('zalp.turn_you'));
+            // a shot already fired is played to its end, or the turn would be lost with it
+            else g.rush(() => g.state === 'retreat' || g.state === 'settle');
+        }
         this.pump();
     }
 
@@ -165,7 +201,7 @@ export class ZalpOnline {
         this.turnOf = n;
         this.lastFeedAt = Date.now();
         if (g.control && g.control.kind === 'local') {
-            this.ui.notifyMyTurn?.();
+            this.ui.call(t('zalp.turn_you'));
             this.checkResume(n);
             this.sendTimer = setInterval(() => this.flush(), SEND_EVERY_MS);
         } else {
@@ -286,6 +322,12 @@ export class ZalpOnline {
 
     deadlineLeftMs() { return this.doc?.turn ? this.doc.turn.deadlineMs - this.service.serverNow() : 0; }
 
+    /** Seconds left to aim: a turn opened late ends with the server's clock, not with this page's. */
+    aimLeft() {
+        const { timeLeft, localTurn } = this.game;
+        return localTurn ? Math.max(0, Math.min(timeLeft, (this.deadlineLeftMs() - TURN_END_MS) / 1000)) : timeLeft;
+    }
+
     watch() {
         const doc = this.doc, g = this.game;
         if (!doc || !g) return;
@@ -297,8 +339,14 @@ export class ZalpOnline {
             this.pump();
             return;
         }
+        if (doc.status !== 'playing' || !doc.turn || this.mySeat < 0) return;
+        if (doc.turn.seat === this.mySeat) {
+            if (this.deadlineLeftMs() > LAST_CALL_MS || this.calledFor === doc.turn.n) return;
+            this.calledFor = doc.turn.n;
+            this.ui.call(t('zalp.turn_you'));
+            return;
+        }
         // someone else's turn that nobody finishes: ask the server to skip it once its deadline has passed
-        if (doc.status !== 'playing' || !doc.turn || doc.turn.seat === this.mySeat || this.mySeat < 0) return;
         if (this.deadlineLeftMs() > -1500 || this.timeoutAsked === doc.turn.n) return;
         this.timeoutAsked = doc.turn.n;
         this.service.timeout(this.code, doc.turn.n).catch(() => { this.timeoutAsked = 0; });

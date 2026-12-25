@@ -216,6 +216,6 @@ assert.match(popup, /from '\.\.\/shared\/services\/HubUpdateView\.js'/);
 assert.ok(!popup.includes('GET_UPDATE_STATE') && !popup.includes('UpdateService'));
 assert.match(popup, /updateBannerSnooze/, 'Close hides one version for a day');
 const settings = fs.readFileSync('src/pages/settings/settings.js', 'utf8');
-assert.match(settings, /bindUpdatesPane\(\{ confirmPlayback: showPlaybackUpdateDialog \}\)/);
+assert.match(settings, /bindUpdatesPane\(\{ confirmPlayback: showPlaybackUpdateDialog, lastState: copy\.hub, onRefused: tellRefusal \}\)/);
 assert.ok(!settings.includes('UpdateService') && !settings.includes('extension_update_'));
 console.log('hubUpdateView.test.mjs passed: hub problems, extension/player/hub/banner views, command results, en/ru texts, page wiring');

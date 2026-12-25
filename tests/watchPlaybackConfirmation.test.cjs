@@ -271,5 +271,5 @@ test('the switch notice names the sources without their state', () => {
     h.manager.elements.sourceButtonsContainer = dom.window.document.getElementById('row');
     assert.equal(h.manager.sourceLabel('parser:kinogo'), 'KinoGo');
     assert.equal(h.manager.sourceLabel('parser:exfs'), 'Ex-FS');
-    assert.equal(h.manager.sourceLabel('parser:none'), 'источник');
+    assert.equal(h.manager.sourceLabel('parser:none'), 'Источник');
 });

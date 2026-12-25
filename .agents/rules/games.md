@@ -10,8 +10,10 @@
   container): the rail, the head, then the board with a 240px panel beside it. The board's height is
   `--games-board-h` and its column `--games-stage-w` (a game with another shape sets only the
   latter); the 3D games' stage keeps the page colour their scenes are lit for. The flat canvas is
-  sized to that box in `setupCanvases`. `games.css` drops the container's transform so the fixed
-  exit confirmation covers the site's bar too. Buttons, fields and headings around a board are the shared classes
+  sized to that box in `setupCanvases`. Full screen is the whole document's (`:root:fullscreen`), so
+  questions, toasts and notices stay over the game. `leaveRound(leave)` is the one way out of a round
+  (Escape, «back», the rail's games and links): with something to lose it pauses the game and asks
+  through `ConfirmDialog`; only Back in the browser leaves at once. Buttons, fields and headings around a board are the shared classes
   (`.btn`, `.icon-btn`, `.form-input`, `.modal`); a button over a board adds `.on-media`. The dialog mode stays in the class but nothing opens it now.
 - The 3D arcade games keep distinct angles (Tetris straight front view of the well, Snake high
   map view, 2048 straight on from front and above, all through long lenses). The owner rejected
@@ -26,6 +28,10 @@
   Battleship and Salvo report from their pages, online ones only for an end seen live (a game opened
   already finished reports nothing), so a result never counts twice. `GamesModal.reportEnd` drops an
   arcade run lost within `MIN_COUNTED_RUN_MS` (15 s), so starting and dropping games opens nothing.
+- The lobbies of chess and Battleship are drawn at once, with `savedUser()` while the sign-in is being
+  confirmed: a game against the bot needs no account. Lists, `player` and `lobby` are `undefined` until the
+  database answers (their lines hold the place) and `null` when there is nothing. `ChessService.call` and
+  `BattleshipService.call` wait for the sign-in; only an address with a game stays under the loader.
 - `GamesModal` owns the menu, lifecycle, stats, overlays and keyboard routing. Each game is a
   module under `src/shared/games/`, created only when selected, with strings from `gamesI18n.js`.
   Bundled data (WordGuess, the quiz pool) lives under `src/shared/data/` and is never copied into
@@ -71,6 +77,15 @@
   CORS, approved profile), and clients never write their collections. Each pure UMD rules file is
   copied byte for byte into `functions/` (`battleshipRules.js`, `chessRules.js`, `zalpRules.js`),
   and a test enforces the copy. Games against the computer never reach the server.
+- The notices of chess and Battleship (`ChessNotifier.js`, `BattleshipNotifier.js`, started by the bar)
+  run on the games' own pages too and ask the open ones over the game's channel what the person sees
+  (`openPages`): a visible lobby lists everything, a visible game needs no word about itself, a game open
+  in a hidden tab calls by itself. A challenge is told everywhere else, and a notice leaves when its
+  event is over. Salvo has none on other pages: its page calls by a sound and the tab's title.
+- Online chess sends a move while its piece still flies. Snapshots are applied one by one after that
+  flight (`ChessOnlineView.applying`), so an older position never comes back over the move; a move that
+  came too late is taken off the board (`takeBack`), and a fallen flag is reported again every 3 s until
+  the server agrees. An answer of the bot counts only for the position it was asked for.
 - Battleship keeps idle timers on the server clock (`serverTimeMs`). Its WebGL boards keep an
   invisible ARIA grid that owns focus, keys and what screen readers hear, and fall back to the
   flat board without WebGL or after a lost context; chess has the same flat fallback.
@@ -78,8 +93,15 @@
   randomness comes from a per-turn seeded generator, and camera, particles and toasts never feed
   back. The server never runs the physics but checks every turn result
   (`ZalpRules.checkSnapshot`), and a turn stream must continue exactly where the stored one ends
-  (`STREAM_POSITION`). Terrain fades subtract from the density and never multiply it, so no
+  (`STREAM_POSITION`). Its runs are `<mask>x<count>` in base 36, where «x» is the number 33 too: read
+  them with `decodeRun`, never `split('x')`, which lost every turn with a key held for 33 ticks. Terrain fades subtract from the density and never multiply it, so no
   island is sliced flat at the map edge. `zalp.css` is token-only.
+- A hidden tab gets no frames, so `ZalpOnline.onVisibility()` plays what is due at once with
+  `ZalpGame.rush` (ticks without picture or sound): the end of a shot already fired when the tab hides,
+  the others' turn down to the usual delay of the stream when it returns. The own turn begins in a hidden
+  tab with a call. The shown timer is what the server still allows (`aimLeft`); the simulation keeps its
+  own 45 s, or replays would differ. A page in a waiting room reports every 90 s (`touch`); the function
+  drops a seat silent for `SILENT_MS` (4 min) and passes the room to the next player.
 - Snake: `SnakeGame` keeps rules, timing, input and the flat 2D board; `SnakeRenderer3D`
   (imported lazily in `start()`, never in jsdom) puts a WebGL canvas under `#gameCanvas`, which
   then draws only the start hint (`.snake-3d` on the wrapper). The view reads `snake`,

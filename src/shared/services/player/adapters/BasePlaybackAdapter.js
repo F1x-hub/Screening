@@ -94,6 +94,14 @@ class BasePlaybackAdapter {
     }
 
     /**
+     * Whether this source has specials (season 0). No online one does.
+     * @returns {boolean}
+     */
+    supportsSpecials() {
+        return false;
+    }
+
+    /**
      * Whether this adapter discovers and exposes season lists from provider API/HTML.
      * @returns {boolean}
      */
@@ -545,15 +553,14 @@ class BasePlaybackAdapter {
     /**
      * Releases media resources for a single element (video or iframe).
      * @param {HTMLElement|null} element
-     * @param {Function|null} [onBeforeRelease]
      * @private
      */
-    _releaseMediaElement(element, onBeforeRelease = null) {
+    _releaseMediaElement(element) {
         if (!element || typeof element !== 'object') return;
         const tag = String(element.tagName || '').toUpperCase();
         if (tag === 'VIDEO' || typeof element.pause === 'function') {
             try {
-                if (typeof onBeforeRelease === 'function') onBeforeRelease(element);
+                element._movieExtensionStopStallWatch?.();
                 element._movieExtensionHls?.destroy?.();
                 element._movieExtensionHls = null;
                 element.pause?.();
@@ -577,13 +584,12 @@ class BasePlaybackAdapter {
      * `context.element` is released and detached so a newer player already
      * mounted in the shared container is never wiped.
      * @param {Object} [context]
-     * @param {Function|null} [onBeforeRelease]
      */
-    _safeUnmountMedia(context = {}, onBeforeRelease = null) {
+    _safeUnmountMedia(context = {}) {
         if (context?.stale === true) {
             const el = context.element;
             if (el && typeof el === 'object') {
-                this._releaseMediaElement(el, onBeforeRelease);
+                this._releaseMediaElement(el);
                 try { el.remove?.(); } catch { /* ignore */ }
             }
             return;
@@ -593,7 +599,7 @@ class BasePlaybackAdapter {
         const videos = typeof container.querySelectorAll === 'function'
             ? container.querySelectorAll('video')
             : (container.querySelector?.('video') ? [container.querySelector('video')] : []);
-        videos.forEach(video => this._releaseMediaElement(video, onBeforeRelease));
+        videos.forEach(video => this._releaseMediaElement(video));
         const iframes = typeof container.querySelectorAll === 'function'
             ? container.querySelectorAll('iframe')
             : (container.querySelector?.('iframe') ? [container.querySelector('iframe')] : []);

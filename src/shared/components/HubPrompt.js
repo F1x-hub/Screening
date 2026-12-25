@@ -121,7 +121,7 @@ export class HubPrompt {
 
     remove() {
         this.keepOpen = false;
-        this.root?.remove();
+        if (this.root) Utils.removeAfterExit(this.root);
         this.root = null;
     }
 }

@@ -4,7 +4,7 @@
  *
  * A 48x27 copy of the picture is blended into a canvas behind the dialog; CSS blurs and
  * stretches it. The picture comes from the first of these that works for the source:
- *   page     - a <video> on this page (HDRezka, Seasonvar, AnimeGo, Rutube HLS, torrent):
+ *   page     - a <video> on this page (Seasonvar, AnimeGo, Rutube HLS, torrent):
  *              drawn directly; drawing never reads pixels, so another site's file is fine.
  *   frame    - a provider frame whose player-cleaner can read its own video: it sends
  *              48x27 pixels (PLAYER_AMBIENT_FRAME) while this page keeps asking.

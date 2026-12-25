@@ -1,7 +1,7 @@
 /**
  * What a recompute or a one-off earned, said in one toast: the names of the new tiers (a
  * one-off without a tier), or their number when there are many or when a first recompute
- * turned a whole history into tiers at once. `Utils.showToast` keeps one toast on screen, so
+ * turned a whole history into tiers at once. A toast without a button gives way to the next, so
  * the cat's line, when there is one, comes first and the achievements after it. «Открыть»
  * leads to the achievements tab; it is left out where that tab is already open.
  *

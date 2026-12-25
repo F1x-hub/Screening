@@ -12,6 +12,8 @@
     const DEVICE_TOKEN_KEY = 'mediaplayer_device_token_v1';
     const SETUP_STORAGE_KEY = 'mediaplayer_setup_v1';
     const SETUP_STATUSES = new Set(['disabled', 'path_required', 'verifying', 'ready', 'error']);
+    // Set up, but not answering right now: the next page asks again.
+    const TRANSIENT_ERRORS = new Set(['connection_failed', 'timeout', 'torrent_not_configured', 'engine_closed']);
     const DEFAULT_TIMEOUT_MS = 12_000;
     const JACKETT_CONFIG_TIMEOUT_MS = 30_000;
     const DEFAULT_SOURCE_SEARCH_TIMEOUT_MS = 70_000;
@@ -35,12 +37,24 @@
         xxx: 'XXX'
     });
 
+    /** What people read about a failure: the text of the first code that has one, in the page's language. */
+    const errorText = (...codes) => {
+        for (const code of [...codes, 'unknown']) {
+            for (const key of [`media_service.${code}`, `settings.mediaplayer_storage.errors.${code}`]) {
+                const text = code && global.i18n?.get?.(key);
+                if (text && text !== key) return text;
+            }
+        }
+        return String(codes.find(Boolean) || 'unknown');
+    };
+
     class MediaPlayerServiceError extends Error {
-        constructor(code, message, status = 0) {
-            super(message || code || 'MediaPlayer request failed');
+        constructor(code, { status = 0, reason = '' } = {}) {
+            super(errorText(reason, code));
             this.name = 'MediaPlayerServiceError';
             this.code = code || 'mediaplayer_error';
             this.status = Number(status) || 0;
+            if (reason) this.reason = reason;
         }
     }
 
@@ -107,10 +121,7 @@
             );
             const installPath = String(response?.installPath || response?.path || '').trim();
             if (!installPath) {
-                throw new MediaPlayerServiceError(
-                    'setup_path_missing',
-                    'Native Host не вернул папку установки MediaPlayer.'
-                );
+                throw new MediaPlayerServiceError('setup_path_missing');
             }
             return { installPath };
         }
@@ -123,18 +134,18 @@
             );
             const downloadPath = typeof response?.downloadPath === 'string' ? response.downloadPath.trim() : '';
             if (!downloadPath) {
-                throw new MediaPlayerServiceError('download_path_missing', 'Native Host не вернул папку загрузок.');
+                throw new MediaPlayerServiceError('download_path_missing');
             }
             return { downloadPath };
         }
 
         async grantDownloadFolderAccess(downloadPath, { signal } = {}) {
             const selectedPath = typeof downloadPath === 'string' ? downloadPath.trim() : '';
-            if (!selectedPath) throw new MediaPlayerServiceError('download_path_invalid', 'Не выбрана папка загрузок.');
+            if (!selectedPath) throw new MediaPlayerServiceError('download_path_invalid');
             const response = await this.sendNativeMessage({ action: 'grant_download_folder_access', downloadPath: selectedPath },
                 this.nativeMessageTimeoutMs, { signal });
             if (response?.granted !== true || typeof response?.downloadPath !== 'string' || !response.downloadPath.trim()) {
-                throw new MediaPlayerServiceError('download_folder_access_denied', 'Не удалось предоставить службе доступ к выбранной папке.');
+                throw new MediaPlayerServiceError('download_folder_access_denied');
             }
             return { downloadPath: response.downloadPath.trim(), granted: true };
         }
@@ -143,10 +154,7 @@
             const detected = await this.sendNativeMessage({ action: 'detect_installation' });
             const installPath = String(detected?.installPath || '').trim();
             if (!installPath) {
-                throw new MediaPlayerServiceError(
-                    'installation_not_found',
-                    'Установите актуальный MediaPlayer Suite или выберите папку установки вручную.'
-                );
+                throw new MediaPlayerServiceError('installation_not_found');
             }
             return this.verifyInstallation(installPath, options);
         }
@@ -154,10 +162,7 @@
         async verifyInstallation(installPath, { shouldPersist = () => true } = {}) {
             const normalizedPath = String(installPath || '').trim();
             if (!normalizedPath) {
-                throw new MediaPlayerServiceError(
-                    'setup_path_missing',
-                    'Сначала укажите папку установки MediaPlayer.'
-                );
+                throw new MediaPlayerServiceError('setup_path_missing');
             }
 
             const response = await this.sendNativeMessage({
@@ -173,8 +178,7 @@
                 installPath: normalizedPath,
                 status: nativeReady ? 'verifying' : 'error',
                 checks: response?.checks || response?.installation?.checks,
-                errorCode: nativeReady ? '' : (response?.errorCode || 'setup_verification_failed'),
-                errorMessage: nativeReady ? '' : (response?.errorMessage || 'Проверка установки MediaPlayer не пройдена.')
+                errorCode: nativeReady ? '' : (response?.errorCode || 'setup_verification_failed')
             });
 
             if (nativeReady) {
@@ -186,17 +190,13 @@
                     state = this.normalizeSetupState({
                         ...state,
                         status: capabilitiesReady ? 'ready' : 'error',
-                        errorCode: capabilitiesReady ? '' : 'torrent_not_configured',
-                        errorMessage: capabilitiesReady
-                            ? ''
-                            : 'MediaPlayer запущен, но торрент-модуль ещё не готов.'
+                        errorCode: capabilitiesReady ? '' : 'torrent_not_configured'
                     });
                 } catch (error) {
                     state = this.normalizeSetupState({
                         ...state,
                         status: 'error',
-                        errorCode: error?.code || 'connection_failed',
-                        errorMessage: error?.message || 'Не удалось проверить MediaPlayer.'
+                        errorCode: error?.code || 'connection_failed'
                     });
                 }
             }
@@ -205,12 +205,18 @@
             return state;
         }
 
+        /** Whether the service is worth asking: an 'error' of a moment does not undo the setup. */
+        static isSetUp(setup) {
+            return setup?.enabled === true && (setup.status === 'ready'
+                || (setup.status === 'error' && Boolean(setup.installPath) && TRANSIENT_ERRORS.has(setup.errorCode)));
+        }
+
         async readSetupState() {
             if (this.chromeApi?.storage?.local?.get) {
                 const values = await new Promise((resolve, reject) => {
                     this.chromeApi.storage.local.get(SETUP_STORAGE_KEY, result => {
                         const runtimeError = this.chromeApi.runtime?.lastError;
-                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed', runtimeError.message));
+                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed'));
                         else resolve(result || {});
                     });
                 });
@@ -229,7 +235,7 @@
                 await new Promise((resolve, reject) => {
                     this.chromeApi.storage.local.set({ [SETUP_STORAGE_KEY]: state }, () => {
                         const runtimeError = this.chromeApi.runtime?.lastError;
-                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed', runtimeError.message));
+                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed'));
                         else resolve();
                     });
                 });
@@ -243,7 +249,7 @@
 
         async getRuntimeReadiness({ signal, shouldPersist = () => true } = {}) {
             const storedState = await this.readSetupState();
-            if (!storedState.enabled || storedState.status !== 'ready') return storedState;
+            if (!MediaPlayerService.isSetUp(storedState)) return storedState;
 
             try {
                 const capabilities = await this.getCapabilities({ signal });
@@ -253,8 +259,7 @@
                 const state = this.normalizeSetupState({
                     ...storedState,
                     status: ready ? 'ready' : 'error',
-                    errorCode: ready ? '' : 'torrent_not_configured',
-                    errorMessage: ready ? '' : 'MediaPlayer запущен, но торрент-модуль ещё не готов.'
+                    errorCode: ready ? '' : 'torrent_not_configured'
                 });
                 if (shouldPersist()) await this.writeSetupState(state);
                 return state;
@@ -263,8 +268,7 @@
                 const state = this.normalizeSetupState({
                     ...storedState,
                     status: 'error',
-                    errorCode: error?.code || 'connection_failed',
-                    errorMessage: error?.message || 'Не удалось проверить MediaPlayer.'
+                    errorCode: error?.code || 'connection_failed'
                 });
                 if (shouldPersist()) await this.writeSetupState(state);
                 return state;
@@ -281,17 +285,17 @@
             if (Object.hasOwn(changes, 'torrentRetentionDays')) {
                 const days = this.normalizeRetentionDays(changes.torrentRetentionDays);
                 if (days === null) {
-                    throw new MediaPlayerServiceError('invalid_settings', 'Выберите допустимый срок хранения фильмов.');
+                    throw new MediaPlayerServiceError('invalid_settings');
                 }
                 body.torrentRetentionDays = days;
             }
             if (Object.hasOwn(changes, 'downloadPath')) {
                 if (typeof changes.downloadPath !== 'string' || !changes.downloadPath.trim() || changes.downloadPath.includes('\0')) {
-                    throw new MediaPlayerServiceError('download_path_invalid', 'Укажите корректную папку загрузок.');
+                    throw new MediaPlayerServiceError('download_path_invalid');
                 }
                 body.downloadPath = changes.downloadPath.trim();
             }
-            if (!Object.keys(body).length) throw new MediaPlayerServiceError('invalid_settings', 'Не выбраны настройки для сохранения.');
+            if (!Object.keys(body).length) throw new MediaPlayerServiceError('invalid_settings');
             const response = await this.requestJson('/api/settings', {
                 method: 'PATCH',
                 body,
@@ -300,7 +304,7 @@
             });
             const settings = this.normalizeSettings(response);
             if (Object.hasOwn(body, 'downloadPath') && !settings.storage.supported) {
-                throw new MediaPlayerServiceError('download_path_unsupported', 'Обновите MediaPlayer Suite для выбора папки загрузок.');
+                throw new MediaPlayerServiceError('download_path_unsupported');
             }
             return settings;
         }
@@ -324,11 +328,7 @@
                 return this.normalizeJackettIndexerCatalog(response);
             } catch (error) {
                 if (error?.status === 404) {
-                    throw new MediaPlayerServiceError(
-                        'mediaplayer_update_required',
-                        'Установленная версия MediaPlayer не поддерживает добавление индексеров. Обновите MediaPlayer Suite.',
-                        404
-                    );
+                    throw new MediaPlayerServiceError('mediaplayer_update_required', { status: 404 });
                 }
                 throw error;
             }
@@ -358,7 +358,7 @@
         async testJackettIndexer(indexerId) {
             const id = String(indexerId || '').trim().toLowerCase();
             if (!/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(id)) {
-                throw new MediaPlayerServiceError('invalid_indexer_selection', 'Выбран некорректный индексер.');
+                throw new MediaPlayerServiceError('invalid_indexer_selection');
             }
             return this.requestJson(`/api/jackett/indexers/${encodeURIComponent(id)}/test`, {
                 method: 'POST',
@@ -378,7 +378,7 @@
         async updateJackettIndexerConfig(indexerId, fields = []) {
             const id = this.normalizeJackettIndexerId(indexerId);
             if (!Array.isArray(fields)) {
-                throw new MediaPlayerServiceError('indexer_config_invalid', 'Конфигурация индексера имеет неверный формат.');
+                throw new MediaPlayerServiceError('indexer_config_invalid');
             }
             const body = {
                 fields: fields
@@ -420,7 +420,7 @@
 
         async playDownload(downloadId, options = {}) {
             if (!this.isUuid(downloadId)) {
-                throw new MediaPlayerServiceError('download_id_invalid', 'Сохранённая загрузка устарела. Обновите список.');
+                throw new MediaPlayerServiceError('download_id_invalid');
             }
             const response = await this.requestJson(
                 `/api/downloads/${encodeURIComponent(downloadId)}/play`,
@@ -437,7 +437,7 @@
 
         async pauseDownload(downloadId) {
             if (!this.isUuid(downloadId)) {
-                throw new MediaPlayerServiceError('download_id_invalid', 'Сохранённая загрузка устарела. Обновите список.');
+                throw new MediaPlayerServiceError('download_id_invalid');
             }
             const response = await this.requestJson(
                 `/api/downloads/${encodeURIComponent(downloadId)}/pause`,
@@ -448,7 +448,7 @@
 
         async resumeDownload(downloadId) {
             if (!this.isUuid(downloadId)) {
-                throw new MediaPlayerServiceError('download_id_invalid', 'Сохранённая загрузка устарела. Обновите список.');
+                throw new MediaPlayerServiceError('download_id_invalid');
             }
             const response = await this.requestJson(
                 `/api/downloads/${encodeURIComponent(downloadId)}/resume`,
@@ -459,7 +459,7 @@
 
         async deleteDownload(downloadId) {
             if (!this.isUuid(downloadId)) {
-                throw new MediaPlayerServiceError('download_id_invalid', 'Сохранённая загрузка устарела. Обновите список.');
+                throw new MediaPlayerServiceError('download_id_invalid');
             }
             try {
                 await this.requestJson(
@@ -469,7 +469,7 @@
             } catch (error) {
                 // This code's shared text is about pause and resume, which would mislead here.
                 if (error?.code === 'download_control_unavailable') {
-                    error.message = 'Не удалось удалить файл: он ещё занят или нет доступа к папке. Повторите через несколько минут.';
+                    error.message = errorText('download_delete_unavailable');
                 }
                 throw error;
             }
@@ -480,10 +480,10 @@
             const numericTmdbId = this.normalizePositiveInteger(tmdbId);
             const cleanTitle = String(title || '').trim();
             if (!numericTmdbId) {
-                throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+                throw new MediaPlayerServiceError('tmdb_id_missing');
             }
             if (!cleanTitle) {
-                throw new MediaPlayerServiceError('title_missing', 'У фильма отсутствует название для поиска.');
+                throw new MediaPlayerServiceError('title_missing');
             }
 
             const params = new URLSearchParams({ title: cleanTitle });
@@ -505,10 +505,10 @@
             const numericTmdbId = this.normalizePositiveInteger(tmdbId);
             const cleanTitle = String(title || '').trim();
             if (!numericTmdbId) {
-                throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+                throw new MediaPlayerServiceError('tmdb_id_missing');
             }
             if (!cleanTitle) {
-                throw new MediaPlayerServiceError('title_missing', 'У фильма отсутствует название для поиска.');
+                throw new MediaPlayerServiceError('title_missing');
             }
 
             const params = new URLSearchParams({ title: cleanTitle });
@@ -523,18 +523,18 @@
                 { method: 'POST', scope: 'torrent' }
             );
             if (!response?.jobId || !this.isUuid(response.jobId)) {
-                throw new MediaPlayerServiceError('source_search_invalid', 'MediaPlayer не вернул корректное задание поиска.');
+                throw new MediaPlayerServiceError('source_search_invalid');
             }
             return response;
         }
 
         async pollMovieSourceSearch(jobId, cursor = 0, tmdbId, mediaType = 'movie') {
             if (!this.isUuid(jobId)) {
-                throw new MediaPlayerServiceError('source_search_not_found', 'Задание поиска устарело.');
+                throw new MediaPlayerServiceError('source_search_not_found');
             }
             const numericTmdbId = this.normalizePositiveInteger(tmdbId);
             if (!numericTmdbId) {
-                throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+                throw new MediaPlayerServiceError('tmdb_id_missing');
             }
             const numericCursor = Number(cursor);
             const safeCursor = Number.isSafeInteger(numericCursor) && numericCursor >= 0 ? numericCursor : 0;
@@ -570,7 +570,7 @@
                 while (true) {
                     const state = await this.pollMovieSourceSearch(jobId, cursor, numericTmdbId, args.mediaType);
                     if (!state || !['running', 'completed', 'failed', 'cancelled'].includes(state.status)) {
-                        throw new MediaPlayerServiceError('source_search_invalid', 'MediaPlayer вернул некорректное состояние поиска.');
+                        throw new MediaPlayerServiceError('source_search_invalid');
                     }
                     const batch = Array.isArray(state?.sources) ? state.sources : [];
                     allSources.push(...batch);
@@ -584,10 +584,10 @@
                         && state?.hasMore !== true;
                     if (terminal) {
                         if (state.status === 'failed') {
-                            throw new MediaPlayerServiceError('sources_unavailable', 'Индексеры MediaPlayer временно недоступны.');
+                            throw new MediaPlayerServiceError('sources_unavailable');
                         }
                         if (state.status === 'cancelled') {
-                            throw new MediaPlayerServiceError('source_search_cancelled', 'Поиск торрент-раздач отменён.');
+                            throw new MediaPlayerServiceError('source_search_cancelled');
                         }
                         return snapshot;
                     }
@@ -607,7 +607,7 @@
 
         async preparePlayback({ sourceId, tmdbId, title, year, mediaType = 'movie', seasonNumber, episodeNumber } = {}) {
             if (!this.isUuid(sourceId) || !this.normalizePositiveInteger(tmdbId)) {
-                throw new MediaPlayerServiceError('source_id_invalid', 'Раздача устарела. Повторите поиск.');
+                throw new MediaPlayerServiceError('source_id_invalid');
             }
             const response = await this.requestJson('/api/playback/prepare', {
                 method: 'POST', scope: 'playback', timeoutMs: this.sourceSearchTimeoutMs,
@@ -616,7 +616,7 @@
             const files = (Array.isArray(response?.files) ? response.files : [])
                 .filter(file => typeof file?.fileId === 'string' && file.fileId && typeof file.name === 'string')
                 .map(file => this.normalizePlaybackFile(file));
-            if (!files.length) throw new MediaPlayerServiceError('torrent_no_video', 'В раздаче не найдено видео. Выберите другую раздачу.');
+            if (!files.length) throw new MediaPlayerServiceError('torrent_no_video');
             return { files, recommendedFileId: typeof response.recommendedFileId === 'string' ? response.recommendedFileId : null };
         }
 
@@ -661,10 +661,10 @@
         async createPlaybackSession({ sourceId, tmdbId, title, year, fileId, mediaType = 'movie', seasonNumber, episodeNumber, audioStreamIndex } = {}) {
             const numericTmdbId = this.normalizePositiveInteger(tmdbId);
             if (!this.isUuid(sourceId)) {
-                throw new MediaPlayerServiceError('source_id_invalid', 'Раздача устарела. Повторите поиск.');
+                throw new MediaPlayerServiceError('source_id_invalid');
             }
             if (!numericTmdbId) {
-                throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+                throw new MediaPlayerServiceError('tmdb_id_missing');
             }
 
             const body = {
@@ -690,7 +690,7 @@
                 scope: 'playback'
             });
             if (!response?.sessionId) {
-                throw new MediaPlayerServiceError('playback_session_invalid', 'MediaPlayer не вернул playback-сессию.');
+                throw new MediaPlayerServiceError('playback_session_invalid');
             }
 
             return this.normalizePlaybackSession(response);
@@ -702,8 +702,8 @@
          */
         async startDownload({ sourceId, tmdbId, title, year, fileId, mediaType = 'movie', seasonNumber, episodeNumber } = {}) {
             const numericTmdbId = this.normalizePositiveInteger(tmdbId);
-            if (!this.isUuid(sourceId)) throw new MediaPlayerServiceError('source_id_invalid', 'Раздача устарела. Повторите поиск.');
-            if (!numericTmdbId) throw new MediaPlayerServiceError('tmdb_id_missing', 'Для этого фильма не найден TMDB ID.');
+            if (!this.isUuid(sourceId)) throw new MediaPlayerServiceError('source_id_invalid');
+            if (!numericTmdbId) throw new MediaPlayerServiceError('tmdb_id_missing');
             const body = { sourceId, mediaType: mediaType === 'tv' ? 'tv' : 'movie', tmdbId: numericTmdbId };
             const cleanTitle = String(title || '').trim();
             if (cleanTitle) body.title = cleanTitle.slice(0, 300);
@@ -716,7 +716,7 @@
             }
             const response = await this.requestJson('/api/downloads', { method: 'POST', body, scope: 'playback' });
             const download = this.normalizeDownload(response);
-            if (!this.isUuid(download.id)) throw new MediaPlayerServiceError('download_invalid', 'MediaPlayer не вернул загрузку.');
+            if (!this.isUuid(download.id)) throw new MediaPlayerServiceError('download_invalid');
             return download;
         }
 
@@ -793,7 +793,7 @@
             } = options;
 
             if (!this.fetchImpl) {
-                throw new MediaPlayerServiceError('fetch_unavailable', 'В этой странице недоступен сетевой клиент.');
+                throw new MediaPlayerServiceError('fetch_unavailable');
             }
             await this.resolveBaseUrl();
 
@@ -827,7 +827,7 @@
 
         async requestAbsoluteJson(url, options = {}) {
             if (!this.fetchImpl) {
-                throw new MediaPlayerServiceError('fetch_unavailable', 'В этой странице недоступен сетевой клиент.');
+                throw new MediaPlayerServiceError('fetch_unavailable');
             }
             const response = await this.fetchWithTimeout(url, {
                 headers: { Accept: 'application/json' },
@@ -847,12 +847,7 @@
             if (!response.ok) {
                 const code = payload?.error || (response.status === 401 ? 'unauthorized' : 'request_failed');
                 const reason = typeof payload?.reason === 'string' ? payload.reason : '';
-                const message = reason.startsWith('download_path_') && typeof payload?.message === 'string'
-                    ? payload.message.slice(0, 1024)
-                    : this.getErrorMessage(code, scope);
-                const error = new MediaPlayerServiceError(code, message, response.status);
-                if (reason) error.reason = reason;
-                throw error;
+                throw new MediaPlayerServiceError(code, { status: response.status, reason });
             }
             return payload;
         }
@@ -873,14 +868,14 @@
                 return response;
             } catch (error) {
                 if (externalSignal?.aborted) {
-                    throw new MediaPlayerServiceError('request_aborted', 'Запрос к MediaPlayer отменён.');
+                    throw new MediaPlayerServiceError('request_aborted');
                 }
                 if (error?.name === 'AbortError') {
                     this.markServiceUnavailable({ code: 'timeout' });
-                    throw new MediaPlayerServiceError('timeout', 'MediaPlayer не ответил вовремя.');
+                    throw new MediaPlayerServiceError('timeout');
                 }
                 this.markServiceUnavailable({ code: 'connection_failed' });
-                throw new MediaPlayerServiceError('connection_failed', 'Не удалось подключиться к локальному MediaPlayer.');
+                throw new MediaPlayerServiceError('connection_failed');
             } finally {
                 clearTimeout(timer);
                 externalSignal?.removeEventListener('abort', abortFromExternal);
@@ -896,7 +891,7 @@
             const response = await this.sendNativeMessage({ action: 'pair' });
             const token = typeof response?.accessToken === 'string' ? response.accessToken.trim() : '';
             if (!token) {
-                throw new MediaPlayerServiceError('pairing_failed', 'Native Host не вернул device-токен.');
+                throw new MediaPlayerServiceError('pairing_failed');
             }
             await this.writeStoredToken(token);
             return token;
@@ -917,7 +912,7 @@
                 const values = await new Promise((resolve, reject) => {
                     this.chromeApi.storage.local.get(this.deviceTokenKey, result => {
                         const runtimeError = this.chromeApi.runtime?.lastError;
-                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed', runtimeError.message));
+                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed'));
                         else resolve(result || {});
                     });
                 });
@@ -937,7 +932,7 @@
                 await new Promise((resolve, reject) => {
                     this.chromeApi.storage.local.set({ [this.deviceTokenKey]: token }, () => {
                         const runtimeError = this.chromeApi.runtime?.lastError;
-                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed', runtimeError.message));
+                        if (runtimeError) reject(new MediaPlayerServiceError('storage_failed'));
                         else resolve();
                     });
                 });
@@ -950,22 +945,16 @@
 
         sendNativeMessage(message, timeoutMs = this.nativeMessageTimeoutMs, { signal } = {}) {
             if (signal?.aborted) {
-                return Promise.reject(new MediaPlayerServiceError('request_aborted', 'Запрос к MediaPlayer отменён.'));
+                return Promise.reject(new MediaPlayerServiceError('request_aborted'));
             }
             if (!this.chromeApi?.runtime?.sendNativeMessage) {
-                return Promise.reject(new MediaPlayerServiceError(
-                    'native_host_unavailable',
-                    'Native Host MediaPlayer не установлен или недоступен.'
-                ));
+                return Promise.reject(new MediaPlayerServiceError('native_host_unavailable'));
             }
 
             return new Promise((resolve, reject) => {
                 let settled = false;
                 const timer = setTimeout(() => {
-                    finish(reject, new MediaPlayerServiceError(
-                        'native_host_timeout',
-                        'Native Host MediaPlayer не ответил вовремя.'
-                    ));
+                    finish(reject, new MediaPlayerServiceError('native_host_timeout'));
                 }, timeoutMs);
                 const finish = (callback, value) => {
                     if (settled) return;
@@ -974,50 +963,43 @@
                     signal?.removeEventListener('abort', abort);
                     callback(value);
                 };
-                const abort = () => finish(reject, new MediaPlayerServiceError('request_aborted', 'Запрос к MediaPlayer отменён.'));
+                const abort = () => finish(reject, new MediaPlayerServiceError('request_aborted'));
                 signal?.addEventListener('abort', abort, { once: true });
 
                 try {
                     this.chromeApi.runtime.sendNativeMessage(this.nativeHostName, message, response => {
                         const runtimeError = this.chromeApi.runtime.lastError;
                         if (runtimeError) {
-                            finish(reject, new MediaPlayerServiceError(
-                                'native_host_unavailable',
-                                runtimeError.message
-                            ));
+                            finish(reject, new MediaPlayerServiceError('native_host_unavailable'));
                             return;
                         }
                         if (response?.error) {
-                            const code = String(response.error);
-                            finish(reject, new MediaPlayerServiceError(code, this.getErrorMessage(code)));
+                            finish(reject, new MediaPlayerServiceError(String(response.error)));
                             return;
                         }
                         finish(resolve, response || {});
                     });
-                } catch (error) {
-                    finish(reject, new MediaPlayerServiceError(
-                        'native_host_unavailable',
-                        error?.message || 'Native Host MediaPlayer недоступен.'
-                    ));
+                } catch {
+                    finish(reject, new MediaPlayerServiceError('native_host_unavailable'));
                 }
             });
         }
 
         normalizeServiceUrl(value) {
             if (typeof value !== 'string' || !value.trim()) {
-                throw new MediaPlayerServiceError('service_url_missing', 'MediaPlayer не вернул ссылку на ресурс.');
+                throw new MediaPlayerServiceError('service_url_missing');
             }
             const url = new URL(value, `${this.baseUrl}/`);
             const base = new URL(`${this.baseUrl}/`);
             if (url.origin !== base.origin) {
-                throw new MediaPlayerServiceError('service_url_invalid', 'MediaPlayer вернул ссылку за пределы localhost.');
+                throw new MediaPlayerServiceError('service_url_invalid');
             }
             return url.toString();
         }
 
         normalizePlaybackSession(response) {
             if (!response?.sessionId || !this.isUuid(response.sessionId)) {
-                throw new MediaPlayerServiceError('playback_session_invalid', 'MediaPlayer не вернул playback-сессию.');
+                throw new MediaPlayerServiceError('playback_session_invalid');
             }
             return {
                 ...response,
@@ -1035,7 +1017,7 @@
                 id,
                 mediaType: String(value?.mediaType || 'movie'),
                 tmdbId: Number(value?.tmdbId) || null,
-                title: String(value?.title || 'Без названия'),
+                title: String(value?.title || global.i18n?.get?.('player.torrent_untitled') || ''),
                 provider: String(value?.provider || 'MediaPlayer'),
                 quality: value?.quality ? String(value.quality) : null,
                 sizeBytes: Number(value?.sizeBytes) || 0,
@@ -1082,10 +1064,7 @@
         normalizeSettings(value) {
             const days = this.normalizeRetentionDays(value?.torrentRetentionDays);
             if (days === null) {
-                throw new MediaPlayerServiceError(
-                    'settings_invalid',
-                    'MediaPlayer вернул некорректные настройки.'
-                );
+                throw new MediaPlayerServiceError('settings_invalid');
             }
             const options = Array.isArray(value?.options)
                 ? value.options.map(option => this.normalizeRetentionDays(option)).filter(option => option !== null)
@@ -1120,7 +1099,7 @@
                     .filter(indexer => indexer && typeof indexer === 'object')
                     .map(indexer => ({
                         id: String(indexer.id || '').trim().toLowerCase(),
-                        name: String(indexer.name || indexer.id || 'Индексер'),
+                        name: String(indexer.name || indexer.id || ''),
                         description: String(indexer.description || ''),
                         site: String(indexer.site || ''),
                         language: String(indexer.language || ''),
@@ -1134,10 +1113,7 @@
                 ? value.enabledIds.map(id => String(id || '').trim().toLowerCase()).filter(Boolean)
                 : indexers.filter(indexer => indexer.enabled).map(indexer => indexer.id);
             if (!indexers.length || !enabledIds.length) {
-                throw new MediaPlayerServiceError(
-                    'indexers_invalid',
-                    'MediaPlayer вернул некорректный список индексеров.'
-                );
+                throw new MediaPlayerServiceError('indexers_invalid');
             }
             return {
                 indexers,
@@ -1151,7 +1127,7 @@
                     .filter(indexer => indexer && typeof indexer === 'object')
                     .map(indexer => ({
                         id: String(indexer.id || '').trim().toLowerCase(),
-                        name: String(indexer.name || indexer.id || 'Индексер'),
+                        name: String(indexer.name || indexer.id || ''),
                         description: String(indexer.description || ''),
                         site: String(indexer.site || ''),
                         language: String(indexer.language || ''),
@@ -1161,10 +1137,7 @@
                     .filter(indexer => /^[a-z0-9][a-z0-9_-]{0,127}$/i.test(indexer.id))
                 : null;
             if (!indexers) {
-                throw new MediaPlayerServiceError(
-                    'available_indexers_invalid',
-                    'MediaPlayer вернул некорректный каталог индексеров.'
-                );
+                throw new MediaPlayerServiceError('available_indexers_invalid');
             }
             return indexers;
         }
@@ -1172,7 +1145,7 @@
         normalizeJackettIndexerId(indexerId) {
             const id = String(indexerId || '').trim().toLowerCase();
             if (!/^[a-z0-9][a-z0-9_-]{0,127}$/i.test(id)) {
-                throw new MediaPlayerServiceError('invalid_indexer_selection', 'Выбран некорректный индексер.');
+                throw new MediaPlayerServiceError('invalid_indexer_selection');
             }
             return id;
         }
@@ -1195,7 +1168,7 @@
                     .filter(field => field && typeof field === 'object')
                     .map(field => ({
                         id: String(field.id || '').trim(),
-                        name: String(field.name || field.id || 'Параметр'),
+                        name: String(field.name || field.id || ''),
                         type: String(field.type || 'inputstring').trim().toLowerCase(),
                         value: field.value === null || typeof field.value === 'string'
                             || typeof field.value === 'boolean' || typeof field.value === 'number'
@@ -1228,7 +1201,7 @@
                     .filter(check => check && typeof check === 'object')
                     .map(check => ({
                         id: String(check.id || check.name || 'check'),
-                        label: String(check.label || check.name || check.id || 'Проверка'),
+                        label: String(check.label || check.name || check.id || ''),
                         status: String(check.status || 'pending'),
                         message: check.message ? String(check.message) : ''
                     }))
@@ -1240,55 +1213,13 @@
                 version: source.version ? String(source.version) : '',
                 verifiedAt: source.verifiedAt ? String(source.verifiedAt) : '',
                 checks,
-                errorCode: source.errorCode ? String(source.errorCode) : '',
-                errorMessage: source.errorMessage ? String(source.errorMessage) : ''
+                errorCode: source.errorCode ? String(source.errorCode) : ''
             };
         }
 
         isUuid(value) {
             return typeof value === 'string'
                 && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-        }
-
-        getErrorMessage(code, scope = null) {
-            const messages = {
-                native_host_unavailable: 'Native Host MediaPlayer не установлен или не запущен.',
-                pairing_unavailable: 'MediaPlayer ещё не готов к подключению расширения.',
-                pairing_failed: 'Не удалось подключить расширение к MediaPlayer.',
-                unknown_action: 'Установленный Native Host не поддерживает эту операцию. Обновите MediaPlayer.',
-                mediaplayer_update_required: 'Обновите MediaPlayer Suite: установленная версия не поддерживает добавление индексеров.',
-                folder_selection_cancelled: 'Выбор папки установки отменён.',
-                folder_selection_failed: 'Не удалось открыть системный выбор папки установки MediaPlayer.',
-                unauthorized: 'Расширение потеряло подключение к MediaPlayer.',
-                forbidden: scope === 'playback'
-                    ? 'MediaPlayer не разрешил запуск playback-сессии.'
-                    : scope === 'torrent:control'
-                        ? 'MediaPlayer не разрешил изменение настроек.'
-                        : 'MediaPlayer не разрешил поиск раздач.',
-                invalid_settings: 'Выберите допустимый срок хранения фильмов.',
-                settings_invalid: 'MediaPlayer вернул некорректные настройки.',
-                invalid_indexer_selection: 'Выберите хотя бы один настроенный индексер.',
-                available_indexers_invalid: 'MediaPlayer вернул некорректный каталог индексеров.',
-                indexer_config_invalid: 'MediaPlayer вернул некорректную конфигурацию индексера.',
-                indexers_invalid: 'MediaPlayer вернул некорректный список индексеров.',
-                indexers_unavailable: 'Не удалось получить список индексеров Jackett.',
-                download_retention_in_progress: 'Этот файл сейчас удаляется. Повторите позже.',
-                download_control_unavailable: 'Пауза или продолжение загрузки сейчас недоступны. Повторите позже.',
-                torrent_not_configured: 'Торрент-провайдеры MediaPlayer ещё не настроены.',
-                sources_unavailable: 'Индексеры MediaPlayer временно недоступны.',
-                source_search_invalid: 'MediaPlayer не вернул корректное задание поиска.',
-                source_search_not_found: 'Задание поиска устарело. Повторите поиск.',
-                source_search_limit: 'Слишком много одновременных поисков раздач.',
-                source_search_cancelled: 'Поиск торрент-раздач отменён.',
-                source_not_found: 'Раздача устарела. Повторите поиск.',
-                source_mismatch: 'Раздача не относится к выбранному фильму.',
-                playback_asset_unavailable: 'Файл ещё не готов для просмотра.',
-                engine_closed: 'Торрент-движок MediaPlayer остановлен.',
-                connection_failed: 'Не удалось подключиться к локальному MediaPlayer.',
-                timeout: 'MediaPlayer не ответил вовремя.',
-                native_host_timeout: 'Native Host MediaPlayer не ответил вовремя.'
-            };
-            return messages[code] || 'MediaPlayer не смог выполнить операцию.';
         }
 
         delay(milliseconds) {
@@ -1298,6 +1229,7 @@
 
     MediaPlayerService.SETUP_STORAGE_KEY = SETUP_STORAGE_KEY;
     MediaPlayerService.SETUP_STATUSES = SETUP_STATUSES;
+    MediaPlayerService.errorText = errorText;
     global.MediaPlayerService = MediaPlayerService;
     global.MediaPlayerServiceError = MediaPlayerServiceError;
 })(typeof window !== 'undefined' ? window : globalThis);

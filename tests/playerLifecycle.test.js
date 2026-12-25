@@ -79,8 +79,8 @@ function createEventTarget(properties = {}) {
         removeEventListener(type, listener) {
             listeners.get(type)?.delete(listener);
         },
-        dispatch(type) {
-            listeners.get(type)?.forEach(listener => listener({ type, target: this }));
+        dispatch(type, event = {}) {
+            listeners.get(type)?.forEach(listener => listener({ type, target: this, ...event }));
         }
     };
 }
@@ -101,8 +101,66 @@ assert.deepStrictEqual(Array.from(iframeStates, item => [item.state, item.reason
 iframe.dispatch('load');
 assert.strictEqual(iframeStates.length, 3, 'a late frame reports ready once');
 
+// Chrome's own error page fires «load» as well, so a frame that carries the extension's scripts is
+// ready when it greets the page, and one that loaded without a word did not open. (Before this a
+// dead first source left Chrome's grey page on the screen for 15 s.) This copy's clock is 50 times faster.
+{
+    const quick = {};
+    vm.runInContext(lifecycleSource, vm.createContext({
+        console, window: quick, clearTimeout, setTimeout: (then, ms) => setTimeout(then, ms / 50)
+    }));
+    const greeted = ({ hidden = false } = {}) => {
+        const view = createEventTarget();
+        const frame = createEventTarget({ contentWindow: {}, isConnected: true, ownerDocument: { hidden, defaultView: view } });
+        const states = [];
+        const watcher = quick.PlayerSourceLifecycle.watchIframe(frame, { greets: true, onState: (state, { reason }) => states.push(`${state}:${reason}`) });
+        return { frame, states, watcher, view, say: (type, source = frame.contentWindow) => view.dispatch('message', { source, data: { type } }) };
+    };
+
+    const alive = greeted();
+    alive.say('PLAYER_FRAME_HELLO', {});
+    alive.say('SOMETHING_ELSE');
+    assert.deepStrictEqual(alive.states, ['loading:start'], 'another window or another message says nothing about this frame');
+    alive.say('PLAYER_FRAME_HELLO');
+    assert.deepStrictEqual(alive.states, ['loading:start', 'ready:load'], 'ready with the first word, before the page has loaded everything');
+    alive.frame.dispatch('load');
+    await delay(60);
+    assert.strictEqual(alive.states.length, 2, 'and once');
+
+    const silent = greeted();
+    silent.frame.dispatch('load');
+    assert.strictEqual(silent.states.length, 1, 'a load alone is not «ready»');
+    await delay(60);
+    assert.deepStrictEqual(silent.states, ['loading:start', 'unavailable:provider-unreachable']);
+
+    const slow = greeted();
+    await delay(150);
+    assert.deepStrictEqual(slow.states, ['loading:start', 'unavailable:timeout'], 'nothing at all in 5 s');
+    slow.say('PLAYER_FRAME_HELLO');
+    assert.strictEqual(slow.states.at(-1), 'ready:late-load', 'a slow site that opens after all');
+
+    const slowlyDead = greeted();
+    await delay(150);
+    slowlyDead.frame.dispatch('load');
+    await delay(60);
+    assert.strictEqual(slowlyDead.states.at(-1), 'unavailable:provider-unreachable', 'a connection refused late');
+
+    const unseen = greeted({ hidden: true });
+    unseen.frame.dispatch('load');
+    await delay(60);
+    assert.strictEqual(unseen.states.length, 1, 'a hidden page is not judged');
+    unseen.watcher.cancel();
+
+    const replaced = greeted();
+    replaced.frame.isConnected = false;
+    replaced.say('PLAYER_FRAME_HELLO');
+    replaced.frame.isConnected = true;
+    replaced.say('PLAYER_FRAME_HELLO');
+    assert.strictEqual(replaced.states.length, 1, 'a frame taken off the page is let go');
+}
+
 // A slow video stream: «unavailable» at the timeout, ready when its first data comes.
-// (HDRezka under load: without this the overlay stayed over a playing video and the
+// (Under load: without this the overlay stayed over a playing video and the
 // grace fallback switched to another source 12 s later.)
 const lateVideoStates = [];
 const lateVideo = createEventTarget({ readyState: 0, error: null, ownerDocument: { hidden: false } });

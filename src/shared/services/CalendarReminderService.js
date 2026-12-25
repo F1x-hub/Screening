@@ -1,5 +1,7 @@
 // Calendar reminders: the list lives in the account (`users/{uid}/settings/calendarReminders`)
 // and is mirrored to `chrome.storage.local`, where the background's daily check reads it.
+// A bell changes one reminder. This browser has the change at once, among the `changes` of its copy
+// (id → reminder, null for one that was put out) until the account's list has it too.
 import { addDays, toDateKey } from '../utils/CalendarProgress.js';
 
 export const REMINDERS_LOCAL_KEY = 'calendar_reminders_v1';
@@ -32,35 +34,68 @@ export function pruneReminders(items, now = new Date()) {
         }));
 }
 
-/** Local copy first; the account copy wins when it is newer. */
-export async function loadReminders({ uid, db = globalThis.firebaseManager?.db || null, storage = chromeStorage(), now = new Date() } = {}) {
-    if (!uid) return [];
-    let local = null;
+const withChanges = (items, changes = {}) => [...items.filter(item => !Object.hasOwn(changes, item.id)), ...Object.values(changes).filter(Boolean)];
+
+/** Changes this browser's copy: one change at a time, whatever tab it comes from. */
+const changeCopy = (storage, uid, change) => navigator.locks.request(REMINDERS_LOCAL_KEY, async () => {
+    const stored = (await storage?.get([REMINDERS_LOCAL_KEY]))?.[REMINDERS_LOCAL_KEY];
+    const copy = change(stored?.userId === uid ? stored : { userId: uid, items: [], updatedAtMs: 0 });
+    await storage?.set({ [REMINDERS_LOCAL_KEY]: copy });
+    return copy;
+});
+
+/** Adds this browser's changes to the account's list as it is now: another device may have changed it. */
+async function sendChanges(changes, { uid, db, storage, now }) {
     try {
-        local = (await storage?.get([REMINDERS_LOCAL_KEY]))?.[REMINDERS_LOCAL_KEY] ?? null;
-    } catch { /* No local copy. */ }
-    if (local?.userId !== uid) local = null;
-    if (db) {
-        try {
-            const snapshot = await reminderDoc(db, uid).get();
-            const remote = snapshot.exists ? snapshot.data() : null;
-            if (remote && (Number(remote.updatedAtMs) || 0) >= (Number(local?.updatedAtMs) || 0)) {
-                local = { userId: uid, items: pruneReminders(remote.items, now), updatedAtMs: Number(remote.updatedAtMs) || 0 };
-                await storage?.set({ [REMINDERS_LOCAL_KEY]: local });
-            }
-        } catch (error) {
-            console.warn('[Calendar] Reminders could not be read from the account:', error);
-        }
+        const doc = reminderDoc(db, uid);
+        const list = await db.runTransaction(async (transaction) => {
+            const remote = (await transaction.get(doc)).data();
+            // A later list has a greater number whatever the clocks of the devices say.
+            const updatedAtMs = Math.max(Date.now(), (Number(remote?.updatedAtMs) || 0) + 1);
+            const next = { items: pruneReminders(withChanges(remote?.items || [], changes), now), updatedAtMs };
+            transaction.set(doc, next);
+            return next;
+        });
+        await changeCopy(storage, uid, (copy) => {
+            const left = Object.entries(copy.changes || {}).filter(([id, item]) => JSON.stringify(item) !== JSON.stringify(changes[id]));
+            return { userId: uid, ...list, items: withChanges(list.items, Object.fromEntries(left)), ...(left.length && { changes: Object.fromEntries(left) }) };
+        });
+    } catch (error) {
+        console.warn('[Calendar] Reminders have not reached the account yet:', error);
     }
-    return pruneReminders(local?.items, now);
 }
 
-/** Writes the list locally and to the account; throws when the account write fails. */
-export async function saveReminders(items, { uid, db = globalThis.firebaseManager?.db || null, storage = chromeStorage(), now = new Date() } = {}) {
+/** The account's list with what this browser has not sent yet; without `db` or an answer, this browser's copy. */
+export async function loadReminders({ uid, db = globalThis.firebaseManager?.db || null, storage = chromeStorage(), now = new Date() } = {}) {
+    if (!uid) return [];
+    let remote = null;
+    try {
+        if (db) remote = (await reminderDoc(db, uid).get()).data() || {};
+    } catch (error) {
+        console.warn('[Calendar] Reminders could not be read from the account:', error);
+    }
+    try {
+        const updatedAtMs = Number(remote?.updatedAtMs) || 0;
+        // An answer older than a change sent meanwhile is of no use.
+        const { items, changes } = await changeCopy(storage, uid, copy => (remote && updatedAtMs >= (copy.updatedAtMs || 0)
+            ? { ...copy, items: withChanges(remote.items || [], copy.changes), updatedAtMs }
+            : copy));
+        if (remote && changes) void sendChanges(changes, { uid, db, storage, now });
+        return pruneReminders(items, now);
+    } catch {
+        return pruneReminders(remote?.items, now); // no storage in this browser
+    }
+}
+
+/**
+ * Sets a reminder, or puts it out with `null`. Resolves with the new list once this browser has it.
+ * @throws when it cannot be kept
+ */
+export async function changeReminder(id, reminder, { uid, db = globalThis.firebaseManager?.db || null, storage = chromeStorage(), now = new Date() } = {}) {
     if (!uid) throw new Error('Reminders need a signed-in account');
-    const clean = pruneReminders(items, now);
-    const updatedAtMs = Date.now();
-    await storage?.set({ [REMINDERS_LOCAL_KEY]: { userId: uid, items: clean, updatedAtMs } });
-    if (db) await reminderDoc(db, uid).set({ items: clean, updatedAtMs });
-    return clean;
+    const { items, changes } = await changeCopy(storage, uid, copy => ({
+        ...copy, items: withChanges(copy.items, { [id]: reminder }), changes: { ...copy.changes, [id]: reminder }
+    }));
+    if (db) void sendChanges(changes, { uid, db, storage, now });
+    return pruneReminders(items, now);
 }

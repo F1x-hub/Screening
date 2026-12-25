@@ -101,8 +101,10 @@ for (const { name, value } of SOURCES) {
         });
 
         await test.step('full screen fills the screen and comes back', async () => {
+            // The page itself goes full screen, so its title bar and cards stay over the picture.
+            const isFull = () => page.evaluate(() => document.fullscreenElement === document.documentElement);
             await press('.mre-fullscreen-button');
-            await expect.poll(() => frame.evaluate(() => Boolean(document.fullscreenElement)), { message: 'full screen', intervals: [100] }).toBe(true);
+            await expect.poll(isFull, { message: 'full screen', intervals: [100] }).toBe(true);
             await wait(500);
             await viewer.showControls();
             const box = await viewer.videoArea.boundingBox();
@@ -110,23 +112,26 @@ for (const { name, value } of SOURCES) {
             console.log(`[player] ${name} full screen: player ${Math.round(box.width)}×${Math.round(box.height)} in ${size.width}×${size.height}`);
             await viewer.shot(`${name}-fullscreen`);
             await press('.mre-fullscreen-button');
-            await expect.poll(() => frame.evaluate(() => Boolean(document.fullscreenElement)), { message: 'leaves full screen', intervals: [100] }).toBe(false);
+            await expect.poll(isFull, { message: 'leaves full screen', intervals: [100] }).toBe(false);
         });
 
-        await test.step('minimising pauses, and restoring returns to the same place', async () => {
+        await test.step('the small window keeps playing, its button pauses, and opening it returns to the same place', async () => {
             await page.locator('#minimizeVideoBtn').click();
-            await expect(page.locator('#videoPlayerModal')).toHaveClass(/minimized-overlay/);
-            await expect.poll(async () => (await viewer.allPlaying()).length, { message: 'nothing plays while minimised', intervals: [200] }).toBe(0);
-            await viewer.shot(`${name}-minimised`);
+            await expect(page.locator('#videoPlayerModal')).toHaveClass(/mini-overlay/);
             const longest = videos => videos.sort((a, b) => b.duration - a.duration)[0];
+            const small = longest(await viewer.everyVideo()).currentTime;
+            await expect.poll(async () => longest(await viewer.everyVideo()).currentTime, { message: 'plays on in the corner', timeout: 15000, intervals: [250] }).toBeGreaterThan(small + 1);
+            await page.locator('#cinemaMiniPlayBtn').click();
+            await expect.poll(async () => (await viewer.allPlaying()).length, { message: 'its button pauses', intervals: [200] }).toBe(0);
+            await viewer.shot(`${name}-small`);
             const position = longest(await viewer.everyVideo()).currentTime;
-            await page.locator('#restorePlayerMainBtn').click();
-            await expect(page.locator('#videoPlayerModal')).not.toHaveClass(/minimized-overlay/);
+            await page.locator('#cinemaMiniExpandBtn').click();
+            await expect(page.locator('#videoPlayerModal')).not.toHaveClass(/mini-overlay/);
             await expect.poll(video, { message: 'the video is back on screen', intervals: [100] }).not.toBeNull();
             const after = await video();
-            soft(Math.abs(after.currentTime - position), 'the same place after restoring').toBeLessThan(3);
+            soft(Math.abs(after.currentTime - position), 'the same place after opening').toBeLessThan(3);
             if (after.paused) await press('.player-control-button--primary');
-            await expectRunning(viewer, 'playback goes on after restoring', { from: position });
+            await expectRunning(viewer, 'playback goes on after opening', { from: position });
         });
 
         await test.step('closing stops every picture, and nothing keeps playing', async () => {

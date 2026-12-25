@@ -195,6 +195,70 @@ async function run() {
         index === 0 || item.ratingTmdb <= items[index - 1].ratingTmdb
     )), true, 'catalog must preserve the selected rating sort');
 
+    // A list ends where TMDB's does: pages are counted by their own size, not by TMDB's 20.
+    const catalogue = totals => {
+        const all = new TMDBService();
+        const asked = [];
+        all._fetchWithRotation = async url => {
+            const { pathname, searchParams } = new URL(url);
+            const kind = pathname.endsWith('/tv') ? 'tv' : 'movie';
+            const number = Number(searchParams.get('page'));
+            const total = totals[kind] ?? 0;
+            asked.push({ kind, page: number, genre: searchParams.get('with_genres') });
+            const from = (number - 1) * 20;
+            return {
+                ok: true,
+                async json() {
+                    return {
+                        page: number, total_pages: Math.min(500, Math.ceil(total / 20)), total_results: total,
+                        results: Array.from({ length: Math.max(0, Math.min(20, total - from)) }, (_, index) => ({
+                            id: from + index + 1, title: `${kind} ${from + index + 1}`, name: `${kind} ${from + index + 1}`,
+                            popularity: 100000 - from - index, original_language: (from + index) % 4 ? 'en' : 'ja', release_date: '2024-01-01', first_air_date: '2024-01-01'
+                        }))
+                    };
+                }
+            };
+        };
+        const read = async query => {
+            const items = [];
+            let last;
+            for (let page = 1; page === 1 || page <= last.totalPages; page += 1) {
+                last = await all.getCatalogPage({ pageSize: 12, ...query, page });
+                items.push(...last.items);
+            }
+            return items.map(item => `${item.mediaType}:${item.tmdbId}`);
+        };
+        return { all, asked, read };
+    };
+    const films = catalogue({ movie: 50 });
+    const readFilms = await films.read({ category: 'films' });
+    assert.equal(readFilms.length, 50, 'the last films of a list are reached');
+    assert.equal(new Set(readFilms).size, 50, 'and none comes twice');
+    const cartoons = catalogue({ movie: 50, tv: 30 });
+    const readCartoons = await cartoons.read({ category: 'cartoons' });
+    assert.equal(new Set(readCartoons).size, 80 - 13 - 8, 'a merged list gives everything but the Japanese titles');
+    const lastCartoons = await cartoons.all.getCatalogPage({ category: 'cartoons', pageSize: 12, page: 5 });
+    assert.equal(lastCartoons.totalPages, 5, 'and ends at its own last page, not at the one TMDB would count');
+
+    // Deep pages read only what they are cut from, and TMDB is never asked past its 500th page.
+    const deep = catalogue({ movie: 40000 });
+    const deepPage = await deep.all.getCatalogPage({ category: 'films', pageSize: 30, page: 40 });
+    assert.deepEqual(deep.asked.map(request => request.page), [59, 60]);
+    assert.equal(deepPage.items[0].tmdbId, 39 * 30 + 1);
+    assert.equal(deepPage.totalPages, Math.ceil(10000 / 30));
+    const edge = await deep.all.getCatalogPage({ category: 'films', pageSize: 30, page: deepPage.totalPages });
+    assert.equal(Math.max(...deep.asked.map(request => request.page)), 500);
+    assert.equal(edge.items.length, 10000 % 30, 'the very last page is what is left');
+
+    // Series have their own genre numbers; a genre they lack leaves the films of a mixed section.
+    const genres = catalogue({ movie: 20, tv: 20 });
+    await genres.all.getCatalogPage({ category: 'series', genre: 878 });
+    await genres.all.getCatalogPage({ category: 'series', genre: 80 });
+    await genres.all.getCatalogPage({ category: 'cartoons', genre: 28 });
+    await genres.all.getCatalogPage({ category: 'anime', genre: 27 });
+    const askedGenres = [...new Set(genres.asked.map(({ kind, genre }) => `${kind} ${genre}`))];
+    assert.deepEqual(askedGenres, ['tv 10765', 'tv 80', 'movie 16,28', 'tv 16,10759', 'movie 16,27']);
+
     console.log('✅ TMDB catalogue category filtering and stable mixed pagination passed');
 }
 

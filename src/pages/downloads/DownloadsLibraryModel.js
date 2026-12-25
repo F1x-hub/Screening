@@ -74,6 +74,21 @@
     }
 
     /**
+     * The copy a series row plays: the episode the person stopped on; after a finished one, the
+     * nearest later copy (a special leads only to specials); else the first one ready.
+     * @param {{season:number|null, episode:number|null, completed:boolean}|null} position
+     */
+    function copyToWatch(records, position) {
+        const playable = records.filter(record => canPlay(record) && hasEpisode(record));
+        const from = record => (record.seasonNumber - position.season) || (record.episodeNumber - position.episode);
+        const isKnown = position?.season != null && position?.episode != null;
+        const next = isKnown && position.completed
+            && playable.find(record => from(record) > 0 && (position.season > 0 || record.seasonNumber === 0));
+        return next || (isKnown && playable.find(record => from(record) === 0))
+            || playable.find(record => record.status === 'complete') || playable[0] || null;
+    }
+
+    /**
      * @param {Array<Object>} downloads - normalized MediaPlayer records
      * @returns {Array<{key:string, kind:'movie'|'series', mediaType:string, tmdbId:number|null, linked:boolean, title:string, records:Array<Object>}>}
      */
@@ -263,6 +278,7 @@
         downloadedBytes,
         hasEpisode,
         episodeCode,
+        copyToWatch,
         isLinked,
         groupDownloads,
         matchesFilter,

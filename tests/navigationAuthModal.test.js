@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import Utils from '../src/shared/utils/Utils.js';
 
 console.log('🧪 Running Navigation Auth Modal (Phase 2) Unit & Regression Tests...');
 
@@ -87,6 +88,15 @@ class MockElement {
     }
 
     setAttribute(name, val) { this.attributes[name] = val; }
+
+    // What the window over a page takes of a native <dialog>
+    showModal() { this.open = true; }
+    close() {
+        if (!this.open) return;
+        this.open = false;
+        this.dispatchEvent({ type: 'close' });
+    }
+    remove() { this.parentNode?.removeChild(this); }
     getAttribute(name) { return this.attributes[name] || null; }
     removeAttribute(name) { delete this.attributes[name]; }
     appendChild(child) {
@@ -95,6 +105,11 @@ class MockElement {
         this.children.push(child);
         return child;
     }
+    replaceChildren(...children) {
+        this.children = [];
+        children.forEach(child => this.appendChild(child));
+    }
+
     removeChild(child) {
         const idx = this.children.indexOf(child);
         if (idx !== -1) {
@@ -149,11 +164,13 @@ class MockElement {
             },
             contains(cls) {
                 return (self.className ? self.className.split(' ') : []).includes(cls);
-            }
+            },
+            toggle(cls, isOn = !this.contains(cls)) { this[isOn ? 'add' : 'remove'](cls); }
         };
     }
 }
 
+global.Utils = { avatarHtml: Utils.avatarHtml, removeAfterExit: node => node.parentNode.removeChild(node) };
 global.document = {
     body: new MockElement('body'),
     head: new MockElement('head'),
@@ -214,9 +231,11 @@ global.CustomEvent = class {
 
 global.chrome = {
     runtime: {
-        getURL(path) { return `chrome-extension://mock-id/${path}`; }
+        getURL(path) { return `chrome-extension://mock-id/${path}`; },
+        onMessage: { addListener() {} }
     },
     storage: {
+        onChanged: { addListener() {} },
         local: {
             store: {},
             async get(keys) {
@@ -341,6 +360,40 @@ async function runTests() {
     assert.strictEqual(nav.authModal.currentView, 'approval', 'Switched to approval view');
     assert.strictEqual(nav.authModal.approvalState.status, 'pending', 'Approval status is pending');
     console.log('  ✅ Pending/Rejected session restoration automatically signs out and shows approval modal');
+
+    console.log('\n--- 4b. Testing the Header Beside the Sign-In Window ---');
+    const signOuts = [];
+    let storedProfile = { approvalStatus: 'pending' };
+    global.firebaseManager = {
+        getCurrentUser() { return { uid: 'newcomer', email: 'newcomer@example.com' }; },
+        getUserService() { return { async getUserProfile() { return storedProfile; } }; },
+        async signOut() { signOuts.push('signed out'); }
+    };
+    nav.handleSignIn();
+    const ownWindow = nav.authModal;
+    ownWindow.isLoading = true;
+    await nav.updateUserDisplay({ uid: 'newcomer', email: 'newcomer@example.com' });
+    assert.strictEqual(nav.authModal, ownWindow, 'the window that signs the account in stays');
+    assert.deepStrictEqual(signOuts, [], 'and checks the approval itself');
+
+    ownWindow.isLoading = false;
+    storedProfile = { approvalStatus: 'approved', displayName: 'Viewer' };
+    await nav.updateUserDisplay({ uid: 'viewer', email: 'viewer@example.com' });
+    assert.strictEqual(nav.authModal, null, 'a sign-in on another page closes the window here');
+
+    // An account without a profile is asked to sign in again; one that gets it in time is left alone.
+    Navigation.PROFILE_WAIT_MS = 20;
+    storedProfile = null;
+    await nav.updateUserDisplay({ uid: 'just-created', email: 'just@example.com' });
+    storedProfile = { approvalStatus: 'approved' };
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.deepStrictEqual(signOuts, []);
+    storedProfile = null;
+    await nav.updateUserDisplay({ uid: 'without-profile', email: 'without@example.com' });
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.deepStrictEqual(signOuts, ['signed out']);
+    assert.strictEqual(nav.authModal.currentView, 'login');
+    console.log('  ✅ The header leaves a sign-in to its window and an account without a profile signs in again');
 
     console.log('\n--- 5. Testing Popup Context Isolation ---');
     window.location.pathname = '/src/popup/popup.html';

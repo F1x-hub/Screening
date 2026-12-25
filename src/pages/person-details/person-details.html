@@ -13,8 +13,6 @@
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="../../shared/styles/movie-card.css">
-    <link rel="stylesheet" href="../../shared/styles/poster-fixes.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="../../shared/styles/awards.css">
 
     <!-- Page-specific Styles -->
@@ -27,6 +25,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -39,23 +38,10 @@
         <!-- Loading State -->
         <div class="loading-state app-loader app-loader--page" id="loadingState" role="status" aria-live="polite">
             <div class="app-loader__indicator" aria-hidden="true"></div>
-            <h3 class="loading-title app-loader__label" data-i18n="person_details.loading">Загрузка информации о персоне...</h3>
+            <h3 class="loading-title app-loader__label" data-i18n="person_details.loading">Загрузка информации о персоне…</h3>
             <p class="loading-text app-loader__label" data-i18n="person_details.wait">Пожалуйста, подождите</p>
         </div>
 
-        <!-- Error State -->
-        <div class="error-state" id="errorState" style="display: none;" role="alert">
-            <div class="error-icon">
-                <svg data-icon="WARNING" aria-hidden="true" width="24" height="24" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg>
-            </div>
-            <h2 class="error-title" id="errorTitle" data-i18n="person_details.error_title">Информация не найдена</h2>
-            <p class="error-message" id="errorMessage" data-i18n="person_details.error_text">Не удалось загрузить информацию о персоне</p>
-            <div class="error-actions">
-                <a href="../home/home.html" class="btn btn-primary" id="errorHomeBtn" data-i18n="person_details.home">На главную</a>
-                <button type="button" class="btn" id="errorBackBtn" data-i18n="person_details.back">Назад</button>
-            </div>
-        </div>
-        
         <!-- Person Content Container -->
         <div class="person-details-content" id="personDetailsContainer" style="display: none;">
             <!-- Rendered dynamically by person-details.js -->
@@ -79,8 +65,7 @@
     <script defer src="../../shared/services/AwardsParsingService.js"></script>
     <script defer src="../../shared/components/AwardsList.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
+    <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/config/rating.config.js"></script>
     <script defer src="../../shared/services/ExternalRatingSync.js"></script>
     <script defer src="../../shared/services/RatingService.js"></script>
@@ -89,9 +74,7 @@
     <script defer src="../../shared/errors/modules/ProviderErrorModules.js"></script>
     <script defer src="../../shared/errors/ErrorNormalizer.js"></script>
     <script defer src="../../shared/errors/ErrorPresentation.js"></script>
-    <script defer src="../../shared/errors/ErrorDialog.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/utils/MediaClassifier.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
@@ -101,9 +84,9 @@
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
     <script defer src="../../shared/components/Navigation.js"></script>
     <script defer src="../../shared/components/MovieCard.js"></script>
+    <script defer src="../../shared/components/MovieCardActions.js"></script>
     <script defer src="../../shared/components/SortControl.js"></script>
     <script defer src="../../shared/services/CharacterNameTranslator.js"></script>
     <script defer src="person-details.js" type="module"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

@@ -52,7 +52,6 @@ const migrationGuardFiles = {
     popup: 'src/shared/styles/popup.css',
     scrollbars: 'src/shared/styles/scrollbars.css',
     cursors: 'src/shared/styles/cursors.css',
-    reportWidget: 'src/shared/styles/report-widget.css',
     movieDetails: 'src/pages/movie-details/movie-details.css',
     // «Видео и кадры» on Movie Details (CreditsAndVideos.js): monochrome, colour only from pictures.
     movieDetailsMedia: 'src/pages/movie-details/media-block.css',
@@ -62,7 +61,6 @@ const migrationGuardFiles = {
     studio: 'src/pages/studio/studio.css',
     live: 'src/pages/live/live.css',
     liveYoutubePlayer: 'src/pages/live/youtube-player.css',
-    hdrezkaProbe: 'src/pages/hdrezka-probe/hdrezka-probe.css',
 };
 
 const exceptionScopedFiles = [
@@ -91,7 +89,6 @@ const exceptionScopedFiles = [
     'src/shared/styles/mascot.css',
     'src/shared/styles/navigation.css',
     'src/shared/styles/overflow-fixes.css',
-    'src/shared/styles/poster-fixes.css',
 ];
 
 // Seasonal decoration is a bounded exception owned by SeasonalThemeService:
@@ -218,6 +215,15 @@ const tokens = read(files.tokens);
 assert.match(tokens, /--ui-button-primary-bg:\s*var\(--ui-color-inverse\);/);
 assert.doesNotMatch(tokens, /--ui-button[^;]*gradient/, 'buttons have no gradient');
 
+// «hidden» wins over every display a class sets; a part that keeps its room while hidden says so.
+assert.match(read(files.common), /\n\[hidden\] \{ display: none !important; \}/);
+for (const file of cssFilesInSource) {
+    for (const [, selector, body] of read(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*\[hidden\]\s*)\{([^{}]*)\}/g)) {
+        const display = /(?:^|[;\s])display:\s*([^;]+)/.exec(body)?.[1].trim();
+        if (display && !display.startsWith('none')) assert.match(display, /!important$/, `${file}: ${selector.trim()} is not shown without !important`);
+    }
+}
+
 // Fonts come from the extension: one file, linked on every page that has common.css.
 const FONT_LINK = /<link rel="stylesheet" href="(?:\.\.\/)+shared\/styles\/fonts\.css">\s*<link rel="stylesheet" href="(?:\.\.\/)+shared\/styles\/common\.css">/;
 const htmlPages = fs.readdirSync('src', { recursive: true })
@@ -280,7 +286,6 @@ const migrationGuards = {
     search: ['#ffd700', '#eab308'],
     random: ['#34d399', '#059669', '#fb7185', '#e11d48'],
     popup: ['#22c55e', '#fbbf24'],
-    reportWidget: ['#ff4757', '#ff6b81', '#22d3ee'],
     movieDetails: ['#6366f1', '#4f46e5', '#818cf8', '#3b82f6', '#60a5fa', '#c084fc', '#a5b4fc', '#86efac', '#9333ea', '#a855f7', '#93c5fd', '#6ee7b7', '#2aabee'],
     personDetails: ['#6366f1'],
     // The old trailer cards' red play hover and green «Официальный» badge.
@@ -310,21 +315,15 @@ assert.doesNotMatch(read(migrationGuardFiles.movieDetailsMedia), /rgba\(\s*(?:22
     'media-block.css stays monochrome');
 
 const movieDetails = read(migrationGuardFiles.movieDetails);
-const settingsStyles = read('src/pages/settings/settings.css');
-const settingsScript = read('src/pages/settings/settings.js');
 assert.doesNotMatch(movieDetails, /rgba\(\s*(?:59\s*,\s*130\s*,\s*246|168\s*,\s*85\s*,\s*247|42\s*,\s*171\s*,\s*238)/i);
 assert.match(movieDetails, /\.tab-btn\.disabled\s*\{[\s\S]*?color:\s*var\(--theme-text-muted\);[\s\S]*?opacity:\s*1;/);
-assert.match(movieDetails, /\.torrent-playback-status__metrics\s*\{[\s\S]*?flex-wrap:\s*wrap;/);
-assert.match(movieDetails, /\.torrent-playback-status__download-fill[\s\S]*?\{[\s\S]*?transition:\s*width var\(--motion-duration-slow\) var\(--motion-ease-out\);/);
-assert.match(movieDetails, /\.torrent-playback-status\[data-state="error"\]/);
-assert.match(movieDetails, /\.torrent-playback-status\[hidden\][\s\S]*?display:\s*none !important;/);
+assert.match(movieDetails, /\.torrent-download-card__progress-fill\s*\{[\s\S]*?transition:\s*width var\(--motion-duration-slow\) var\(--motion-ease-out\);/);
 assert.match(movieDetails, /\.torrent-source-panel\s*\{[\s\S]*?contain:\s*size;/);
 assert.match(movieDetails, /\.torrent-source-empty\s*\{/);
-assert.match(movieDetails, /\.torrent-playback-status__actions\s*\{/);
 assert.match(movieDetails, /var\(--ui-color-interactive\)/);
-assert.match(settingsScript, /saveBtn\.classList\.toggle\('is-dirty', isDirty\)/);
-// Decision 11: unsaved changes show a dot on the regular inverse primary button, not a green fill.
-assert.match(settingsStyles, /\.settings-actions-footer \.btn-primary\.is-dirty::before\s*\{[\s\S]*?background:\s*currentColor/);
+// Settings apply at once: there is nothing to save, so no such button and no mark of unsaved changes.
+assert.doesNotMatch(read('src/pages/settings/settings.html'), /id="saveBtn"|settings-actions-footer/);
+assert.doesNotMatch(read('src/pages/settings/settings.css'), /is-dirty|settings-actions-footer/);
 assert.match(read(files.components), /\.sr-only\s*\{[\s\S]*?position:\s*absolute;[\s\S]*?clip-path:\s*inset\(50%\);/, 'assistive labels must not affect layout');
 
 for (const file of [files.components, migrationGuardFiles.popup, migrationGuardFiles.player, migrationGuardFiles.search]) {
@@ -422,7 +421,7 @@ const ROUND_AVATARS = {
     'src/shared/styles/components.css': ['.avatar'],
     'src/shared/styles/movie-card.css': ['.mc-rater-avatar', '.mc-user-avatar'],
     'src/shared/styles/navigation.css': ['.battleship-notice__avatar', '.nav-user-avatar', '.reaction-inbox__avatar'],
-    'src/shared/styles/popup.css': ['.popup-page .avatar-btn', '.popup-page .rating-author-avatar', '.popup-page .user-avatar, .popup-page .avatar-fallback'],
+    'src/shared/styles/popup.css': ['.popup-page .avatar-btn', '.popup-page .rating-author-avatar', '.popup-page .user-avatar'],
     // The avatar, its preview and its crop frame.
     'src/shared/styles/profile.css': ['.cropper-selection', '.photo-preview', '.profile-photo'],
     'src/shared/styles/ratings.css': ['.movies-grid .mc-rater-avatar'],
@@ -437,7 +436,6 @@ const ROUND_OBJECTS = {
     'src/shared/styles/components.css': ['.btn--pending::after'],
     'src/shared/styles/full-page-auth.css': ['.full-page-auth-spinner'],
     'src/shared/styles/player.css': ['.player-rating-prompt__btn.is-pending::after', '.player-rating-prompt[data-saving="true"] .player-rating-prompt__hint::before'],
-    'src/shared/styles/report-widget.css': ['.report-spinner'],
     'src/shared/styles/seasonal-newyear.css': ['.ny-leader__sweep'],
     'src/shared/styles/seasonal.css': ['.season-banner__mark::before']
 };
@@ -459,9 +457,7 @@ for (const file of cssFilesInSource.filter(item => item !== SCROLLBAR_FILE)) {
     assert.doesNotMatch(source, /scrollbar-color\s*:|scrollbar-width\s*:(?!\s*none\b)/, `${file} brings the system scrollbar back`);
 }
 assert.match(read(files.common), /@import url\('\.\/scrollbars\.css'\);/);
-for (const page of ['src/pages/live/youtube-player.html', 'src/pages/update/update_instructions.html']) {
-    assert.match(read(page), /styles\/scrollbars\.css/, `${page} has no common.css and links the scrollbar itself`);
-}
+assert.match(read('src/pages/live/youtube-player.html'), /styles\/scrollbars\.css/, 'a page without common.css links the scrollbar itself');
 // One set of cursor images (src/shared/styles/cursors.css). Everywhere else the plain
 // cursors go through its variables, with the keyword kept as the fallback.
 const CURSOR_FILE = 'src/shared/styles/cursors.css';
@@ -495,9 +491,7 @@ for (const name of CURSOR_NAMES) {
 assert.match(read(CURSOR_FILE), new RegExp(`@media \\(forced-colors: active\\), \\(prefers-contrast: more\\) \\{${CURSOR_NAMES.map(name => `[^@]*--cursor-${name}: ${name};`).join('')}`),
     'high-contrast modes get the system cursors back');
 assert.match(read(files.common), /@import url\('\.\/cursors\.css'\);/);
-for (const page of ['src/pages/live/youtube-player.html', 'src/pages/update/update_instructions.html']) {
-    assert.match(read(page), /styles\/cursors\.css/, `${page} has no common.css and links the cursors itself`);
-}
+assert.match(read('src/pages/live/youtube-player.html'), /styles\/cursors\.css/, 'a page without common.css links the cursors itself');
 const scrollbarRules = source => [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/((?:[^{}]*::-webkit-scrollbar[^{}]*))\{([^{}]*)\}/g)]
     .map(([, selector, body]) => `${selector.replace(/\.native-player-wrapper\s+/g, '')}{${body}}`.replace(/\s+/g, ''));
 const cleanerSource = read('content-scripts/player-cleaner.js');

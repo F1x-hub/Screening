@@ -109,7 +109,7 @@ class ParserRegistry {
                             if (key) triedCacheKeys.add(key);
                         }
                         result = await parser.cachedSearch(searchTitle, year, parserOptions);
-                        if (result || parser.accessRequired) break;
+                        if (result) break;
                     }
                     if (result) {
                         // Ensure parserId is set

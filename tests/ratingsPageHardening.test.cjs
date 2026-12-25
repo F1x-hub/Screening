@@ -29,6 +29,7 @@ const Utils = require('../src/shared/utils/Utils');
 const { MovieCard } = require('../src/shared/components/MovieCard');
 const UserService = require('../src/shared/services/UserService');
 const MovieCacheService = require('../src/shared/services/MovieCacheService');
+const lightReads = require('./helpers/lightReads.cjs');
 
 function createFakeDb(collections, { failWhen = () => false } = {}) {
     const queries = [];
@@ -69,21 +70,23 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
     }
 
     // 2. Avatar URLs from user profiles are untrusted.
-    const fallback = '/src/shared/assets/icons/app/icon48.png';
-    assert.equal(MovieCard.safeImageUrl('https://lh3.googleusercontent.com/a.png'), 'https://lh3.googleusercontent.com/a.png');
-    assert.equal(MovieCard.safeImageUrl('chrome-extension://abc/src/shared/assets/icons/app/icon48.png'), 'chrome-extension://abc/src/shared/assets/icons/app/icon48.png');
-    assert.equal(MovieCard.safeImageUrl('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
-    assert.equal(MovieCard.safeImageUrl('/src/shared/assets/x.png'), '/src/shared/assets/x.png');
-    assert.equal(MovieCard.safeImageUrl('javascript:alert(1)'), fallback);
-    assert.equal(MovieCard.safeImageUrl('data:text/html;base64,AAAA'), fallback);
-    assert.equal(MovieCard.safeImageUrl('//evil.example/x.png'), fallback);
-    assert.equal(MovieCard.safeImageUrl(''), fallback);
+    assert.equal(Utils.safeImageUrl(' https://lh3.googleusercontent.com/a.png '), 'https://lh3.googleusercontent.com/a.png');
+    assert.equal(Utils.safeImageUrl('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
+    for (const url of ['javascript:alert(1)', 'data:text/html;base64,AAAA', '//evil.example/x.png', 'chrome-extension://abc/src/shared/assets/icons/app/icon48.png', '', null]) {
+        assert.equal(Utils.safeImageUrl(url), '', `Not a photo: ${url}`);
+    }
+    // Without a photo there is the first letter of the name; both are escaped.
+    assert.equal(Utils.avatarHtml(' ирина', null, 'mc-user-avatar'), '<span class="mc-user-avatar avatar-letter" aria-hidden="true">И</span>');
+    assert.equal(Utils.avatarHtml('', 'javascript:alert(1)', 'mc-user-avatar'), '<span class="mc-user-avatar avatar-letter" aria-hidden="true">?</span>');
+    assert.match(Utils.avatarHtml('<b>', '', 'x'), />&lt;</);
+    assert.match(Utils.avatarHtml('Аня', 'https://a.test/x.png?" onload="alert(1)', 'mc-user-avatar'),
+        /^<img class="mc-user-avatar" src="https:\/\/a\.test\/x\.png\?&quot; onload=&quot;alert\(1\)" alt="" data-letter="А" /);
 
     const movieCardJs = read('src/shared/components/MovieCard.js');
     assert.doesNotMatch(movieCardJs, /\sonerror="/, 'Inline onerror is blocked by the extension CSP');
     assert.match(movieCardJs, /this\.bindImageFallbacks\(card\);/, 'Cards bind image fallbacks with addEventListener');
-    assert.match(movieCardJs, /this\.safeImageUrl\(userPhoto\)/, 'The featured rater avatar is sanitized');
-    assert.match(movieCardJs, /this\.safeImageUrl\(r\.userPhoto\)/, 'Rater popup avatars are sanitized');
+    assert.match(movieCardJs, /Utils\.avatarHtml\(userName, userPhoto, /, 'The featured rater avatar is sanitized');
+    assert.match(movieCardJs, /Utils\.avatarHtml\(raterName, r\.userPhoto, /, 'Rater popup avatars are sanitized');
     assert.doesNotMatch(movieCardJs, /ещё<\/span>|title="Перейти в профиль"|'Скоро в кино'/, 'Card text is localized');
 
     const rules = read('rules/firestore.rules');
@@ -119,21 +122,21 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
             { id: '11', data: { hasCommunityRating: true, updatedAt: '2026-02-01' } }
         ]
     });
-    const movieCacheService = new MovieCacheService({ db: moviesDb });
-    storage[MovieCacheService.MISSING_SORT_FIELD_CACHE_KEY] = {
+    const movieCacheService = new MovieCacheService(lightReads(moviesDb));
+    storage[MovieCacheService.RATED_SCAN_KEY] = {
         ids: ['11'],
-        scannedAt: Date.now() - MovieCacheService.MISSING_SORT_FIELD_SCAN_TTL - 1
+        scannedAt: Date.now() - MovieCacheService.RATED_SCAN_LIFETIME - 1
     };
     const stale = await movieCacheService.getMissingSortFieldMovies();
     assert.deepEqual(stale.map(movie => movie.id), ['11'], 'An expired result is used right away');
     assert.ok(moviesDb.queries.some(query => query.filters.length === 1 && query.filters[0][0] === 'hasCommunityRating'),
         'and refreshed by one background scan');
-    await movieCacheService.missingSortFieldScanPromise;
-    assert.ok(Date.now() - storage[MovieCacheService.MISSING_SORT_FIELD_CACHE_KEY].scannedAt < 1000, 'The background scan stores its result');
+    await movieCacheService.ratedScanPromise;
+    assert.ok(Date.now() - storage[MovieCacheService.RATED_SCAN_KEY].scannedAt < 1000, 'The background scan stores its result');
 
     moviesDb.queries.length = 0;
-    const first = movieCacheService.scanMissingSortFieldMovies();
-    const second = movieCacheService.scanMissingSortFieldMovies();
+    const first = movieCacheService.scanRatedMovies();
+    const second = movieCacheService.scanRatedMovies();
     assert.equal(first, second, 'Concurrent scans share one request');
     await first;
     assert.equal(moviesDb.queries.length, 1);
@@ -142,6 +145,9 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
     // lastRatingUpdatedAt (the old code compared their metadata updatedAt instead).
     const page = await movieCacheService.getMoviesByAvgRating({ sortBy: 'date', sortDir: 'desc', limit: 8 });
     assert.deepEqual(page.movies.map(movie => movie.id), ['10', '11']);
+    // They come with the first page, not with the last one, and only once.
+    const next = await movieCacheService.getMoviesByAvgRating({ sortBy: 'date', sortDir: 'desc', limit: 8, lastDoc: 'cursor' });
+    assert.deepEqual(next.movies.map(movie => movie.id), ['10']);
 
     // 6. Local-only cache lookup reads no Firestore document.
     moviesDb.queries.length = 0;
@@ -176,8 +182,8 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
 
     // 8. New ratings redraw the row of raters without closing its open list.
     const { JSDOM } = require('jsdom');
-    const row = names => `<button class="mc-raters-count" aria-expanded="false">+${names.length - 1}</button><div class="mc-raters-popup">${names
-        .map(name => `<button class="mc-rater-row" data-user-id="${name}">${name}</button>`).join('')}</div>`;
+    const row = names => `<a class="mc-user-link" href="#">${names[0]}</a><button class="mc-raters-count" aria-expanded="false">+${names.length - 1}</button><div class="mc-raters-popup">${names
+        .map(name => `<a class="mc-rater-row" href="#" data-user-id="${name}">${name}</a>`).join('')}</div>`;
     const { window } = new JSDOM(`<div id="current">${row(['a', 'b'])}</div>`);
     const method = ratingsJs.match(/    updateUserInfo\(current, fresh\) \{[\s\S]*?\n    \}/)[0];
     const { updateUserInfo } = new Function('document', `return { ${method} };`)(window.document);
@@ -198,6 +204,9 @@ function createFakeDb(collections, { failWhen = () => false } = {}) {
     button().setAttribute('aria-expanded', 'false');
     updateUserInfo(current, fresh(['a', 'b']));
     assert.equal(button().getAttribute('aria-expanded'), 'false', 'A closed list stays closed');
+    current.querySelector('.mc-user-link').focus();
+    updateUserInfo(current, fresh(['c', 'a']));
+    assert.equal(window.document.activeElement.textContent, 'c', 'The focus stays on the link to the person');
 
     // 9. The raters popup opens on hover as well as click/keyboard, with a bridge across the gap.
     const movieCardCss = read('src/shared/styles/movie-card.css');

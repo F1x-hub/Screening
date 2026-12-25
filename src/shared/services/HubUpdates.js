@@ -115,16 +115,20 @@
     }
 
     /**
-     * Once, on the first start after 1.7.0: the user's choices move into the
-     * client, and the old updater's state, journal and alarms go away.
+     * After an update from 1.7.0 or older: the user's choices move into the
+     * client, and the old updater's state, journal and alarms go away. It looks
+     * at every start of the worker, so it reads names only: a page that woke the
+     * worker waits behind a read of the whole storage.
      */
     async function migrateLegacyUpdater(chrome, client) {
-        const all = await chrome.storage.local.get(null);
-        const settings = all[LEGACY_SETTINGS_KEY];
+        const [names, { [LEGACY_SETTINGS_KEY]: settings }] = await Promise.all([
+            chrome.storage.local.getKeys(),
+            chrome.storage.local.get([LEGACY_SETTINGS_KEY])
+        ]);
         if (settings?.autoUpdateEnabled === false) await client.run({ command: 'setAutoUpdate', value: false });
         if (settings?.componentAutoUpdateEnabled?.[PLAYER_ID] === false)
             await client.run({ command: 'setComponentAutoUpdate', componentId: PLAYER_ID, value: false });
-        const stale = Object.keys(all).filter(key => key === LEGACY_STATE_KEY || key === LEGACY_SETTINGS_KEY
+        const stale = names.filter(key => key === LEGACY_STATE_KEY || key === LEGACY_SETTINGS_KEY
             || key.startsWith(LEGACY_DIAGNOSTIC_PREFIX));
         if (stale.length > 0) await chrome.storage.local.remove(stale);
         if (typeof chrome.alarms?.clear === 'function')

@@ -1,10 +1,15 @@
 import assert from 'node:assert';
 import MediaAggregatorService from '../src/shared/services/MediaAggregatorService.js';
 import MovieCardModule from '../src/shared/components/MovieCard.js';
+import Utils from '../src/shared/utils/Utils.js';
 
 const MovieCard = MovieCardModule.MovieCard || MovieCardModule;
 
 console.log('🧪 Running Phase 2A Unified People / Credits Data Normalization Tests...\n');
+
+// Pages that show MovieCard load Utils.js first.
+globalThis.Utils = Utils;
+globalThis.chrome = { runtime: { getURL: path => path } };
 
 // Mock DOM for MovieCard testing
 globalThis.document = {

@@ -1,5 +1,5 @@
-// Behaviour of the Home additions: "★ N" marks on discovery cards whose Kinopoisk
-// ID arrives after render, and the "Because you rated" row (data and page wiring).
+// The viewer's scores on cards (MovieCard.showOwnScores), also on those whose Kinopoisk ID arrives after
+// render, and the "Because you rated" row of Home (data and page wiring).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -8,20 +8,21 @@ const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const quiet = { log() {}, info() {}, warn() {}, error() {} };
 
 function homeContext() {
     const dom = new JSDOM(read('src/pages/home/home.html'), { url: 'https://home.test/' });
     const { window } = dom;
     const context = vm.createContext({
         window, document: window.document, MutationObserver: window.MutationObserver,
-        setTimeout, clearTimeout, console: { log() {}, warn() {}, error() {} }
+        setTimeout, clearTimeout, console: quiet, Utils: require('../src/shared/utils/Utils.js')
     });
     // The page bootstrap (DOMContentLoaded) is not part of the behaviour under test.
     vm.runInContext(read('src/shared/components/MovieCard.js'), context);
     const code = read('src/pages/home/home.js').split("document.addEventListener('DOMContentLoaded'")[0];
     vm.runInContext(`${code}\nglobalThis.HomePage = HomePage;`, context);
-    return { dom, window, document: window.document, HomePage: context.HomePage };
+    return { dom, window, document: window.document, HomePage: context.HomePage, MovieCard: context.window.MovieCard };
 }
 
 function card(document, grid, movieId = null) {
@@ -34,113 +35,143 @@ function card(document, grid, movieId = null) {
     return element;
 }
 
-// Marks follow late Kinopoisk IDs, query each ID once, and clear on sign-out.
 (async () => {
+    // The scores come with the cards, and reach the cards drawn or identified later.
     {
-        const { document, HomePage, dom } = homeContext();
-        const queries = [];
-        const rated = new Map([['10', { rating: 9 }], ['20', { rating: 6 }]]);
-        const page = Object.create(HomePage.prototype);
-        page.categoryElements = {
-            filmsGrid: document.getElementById('films-grid'),
-            seriesGrid: document.getElementById('series-grid')
+        const { document, window, MovieCard, dom } = homeContext();
+        const films = document.getElementById('films-grid');
+        const series = document.getElementById('series-grid');
+        const follows = [];
+        window.firebaseManager = {
+            savedUserId: async () => 'alice',
+            getRatingService: () => ({ async followScores(uid, draw) { follows.push({ uid, draw }); } })
         };
-        page.dataController = { firebaseManager: { getRatingService: () => ({
-            async getUserRatingsForMovies(uid, ids) {
-                queries.push([...ids].map(Number));
-                return new Map(ids.map(String).filter(id => rated.has(id)).map(id => [id, rated.get(id)]));
-            }
-        }) } };
-        page.personalUid = 'alice';
+        const signIn = uid => window.dispatchEvent(new window.CustomEvent('authStateChanged', { detail: { user: uid && { uid } } }));
+        const scoreOf = node => node.querySelector('.mc-badge-user')?.textContent.trim() || null;
+        const known = card(document, series, 20);
+        const tmdbOnly = card(document, films);
+        await MovieCard.showOwnScores(films, series);
+        assert.deepEqual(follows.map(({ uid }) => uid), ['alice'], 'the saved account is followed before Firebase confirms it');
+        const { draw } = follows[0];
+        draw(new Map([['10', 9], ['20', 6]]));
+        assert.deepEqual([scoreOf(known), scoreOf(tmdbOnly)], ['6', null]);
 
-        const tmdbOnly = card(document, page.categoryElements.filmsGrid);
-        const known = card(document, page.categoryElements.seriesGrid, 20);
-        await page.markRatedCards('alice');
-        assert.deepEqual(queries, [[20]], 'Only cards with a Kinopoisk ID are looked up');
-        assert.equal(known.querySelector('.mc-badge-user').textContent.trim(), '6');
-        assert.equal(tmdbOnly.querySelector('.mc-badge-user'), null);
-
-        // The enrichment service identifies the TMDB-only card later.
         tmdbOnly.dataset.movieId = '10';
-        await wait(320);
-        assert.deepEqual(queries, [[20], [10]], 'A late ID triggers one query for that ID only');
-        assert.equal(tmdbOnly.querySelector('.mc-badge-user').textContent.trim(), '9');
+        const later = document.createElement('div');
+        card(document, later, 20);
+        films.append(later);
+        await settle();
+        assert.equal(scoreOf(tmdbOnly), '9', 'the enrichment identified the card later');
+        assert.equal(scoreOf(later), '6', 'a card drawn later');
+        draw(new Map([['10', 7]]));
+        assert.deepEqual([scoreOf(tmdbOnly), scoreOf(known), scoreOf(later)], ['7', null, null], 'other scores replace all the marks');
 
-        // Writing badges must not schedule more passes or queries.
-        await wait(320);
-        assert.equal(queries.length, 2);
-
-        // Re-rendered grids reuse known scores without new reads.
-        page.categoryElements.filmsGrid.innerHTML = '';
-        const again = card(document, page.categoryElements.filmsGrid, 10);
-        await wait(320);
-        assert.equal(queries.length, 2);
-        assert.equal(again.querySelector('.mc-badge-user').textContent.trim(), '9');
-
-        await page.markRatedCards(null);
-        assert.equal(document.querySelectorAll('.mc-badge-user').length, 0, 'Sign-out removes every mark');
-        page.ratedObserver.disconnect();
+        signIn('alice');
+        assert.equal(follows.length, 1, 'the confirmed account is the saved one');
+        signIn(null);
+        assert.equal(document.querySelectorAll('.mc-badge-user').length, 0, 'a sign-out removes every mark');
+        draw(new Map([['10', 9]]));
+        assert.equal(scoreOf(tmdbOnly), null, 'and late scores of that account change nothing');
+        signIn('bob');
+        follows[1].draw(new Map([['20', 3]]));
+        assert.deepEqual([follows[1].uid, scoreOf(known)], ['bob', '3']);
         dom.window.close();
     }
 
-    // The row is requested once per user and language and hidden for guests or no data.
+    // The page: a held place while the first row is looked up, the kept row at once later, nothing for a guest.
     {
         const { document, HomePage, window, dom } = homeContext();
-        const requests = [];
-        let answer = { source: { kinopoiskId: 3, name: 'Дюна' }, items: [{ kinopoiskId: 11, name: 'Rec' }] };
         window.i18n = { currentLocale: 'ru', get: key => key };
+        const asked = [];
+        const drawn = [];
+        let kept = null;
+        let answer = Promise.withResolvers();
         const page = Object.create(HomePage.prototype);
-        page.personalUid = 'alice';
-        page.dataController = { async getBecauseYouRated(uid, locale) { requests.push(`${uid}|${locale}`); return answer; } };
-        const rendered = [];
-        page.renderer = { renderCategoryGrid(items) { rendered.push(items.map(item => item.kinopoiskId)); } };
-        const section = document.getElementById('because-section');
+        Object.assign(page, {
+            person: { uid: 'alice', ratings: ['ratings'] },
+            because: { section: document.getElementById('because-section'), title: document.getElementById('because-title'), grid: document.getElementById('because-grid'), key: '' },
+            renderer: {
+                t: (key, fallback, { title } = {}) => fallback.replace('{title}', title),
+                renderGridSkeleton: () => drawn.push('held'),
+                renderCategoryGrid: items => drawn.push(items.map(item => item.kinopoiskId))
+            },
+            dataController: {
+                ratingService: { scoresOf: () => new Map([['12', 8]]) },
+                becauseSeeds: ratings => (ratings?.length ? [3, 2] : []),
+                readBecause: async () => kept,
+                getBecauseYouRated(uid, { seeds, locale }) {
+                    asked.push(`${uid}|${seeds}|${locale}`);
+                    return answer.promise;
+                }
+            }
+        });
+        const { section, title } = page.because;
+        const row = { source: { kinopoiskId: 3, name: 'Дюна' }, items: [{ kinopoiskId: 11 }, { kinopoiskId: 12 }] };
+        await page.drawBecause();
+        await page.drawBecause();
+        assert.deepEqual([asked, drawn, section.hidden], [['alice|3,2|ru'], ['held'], false], 'the place is held, the row is asked for once');
+        answer.resolve(row);
+        await settle();
+        assert.equal(title.textContent, 'Потому что вы оценили «Дюна»');
+        assert.deepEqual(drawn.at(-1), [11], 'a film rated since then is left out');
 
-        await page.loadBecauseYouRated('alice');
-        await page.loadBecauseYouRated('alice');
-        assert.deepEqual(requests, ['alice|ru'], 'Repeated personal-tier updates share one request');
-        assert.equal(section.hidden, false);
-        assert.equal(document.getElementById('because-title').textContent, 'Потому что вы оценили «Дюна»');
-        assert.deepEqual(rendered.at(-1), [11]);
-
+        // Another language draws the row kept for it and does not look for it again.
         window.i18n.currentLocale = 'en';
-        answer = null;
-        await page.loadBecauseYouRated('alice');
-        assert.deepEqual(requests, ['alice|ru', 'alice|en'], 'A language change requests localized titles');
-        assert.equal(section.hidden, true, 'Nothing usable hides the row');
+        kept = { row: { ...row, items: [{ kinopoiskId: 21 }] }, isFresh: true };
+        await page.drawBecause();
+        assert.deepEqual([drawn.at(-1), asked.length], [[21], 1]);
 
-        page.personalUid = null;
-        await page.loadBecauseYouRated(null);
+        // An old row stays while another one is looked up, and when that fails.
+        page.person = { uid: 'bob', ratings: ['ratings'] };
+        kept = { row: { ...row, items: [{ kinopoiskId: 31 }] }, isFresh: false };
+        answer = Promise.withResolvers();
+        await page.drawBecause();
+        assert.deepEqual([drawn.at(-1), asked.length], [[31], 2]);
+        answer.reject(new Error('offline'));
+        await settle();
+        assert.deepEqual([drawn.at(-1), section.hidden], [[31], false]);
+
+        // Nothing usable, or nobody to find it for, hides the row; an answer for the account before changes nothing.
+        page.person = { uid: 'carol', ratings: ['ratings'] };
+        kept = null;
+        answer = Promise.withResolvers();
+        section.hidden = true;
+        await page.drawBecause();
+        const late = answer;
+        assert.equal(section.hidden, false);
+        page.person = { uid: null, ratings: null };
+        await page.drawBecause();
+        assert.equal(section.hidden, true);
+        late.resolve(row);
+        await settle();
         assert.equal(section.hidden, true);
         dom.window.close();
     }
 
-    // Data: seeds come from the newest ratings, unmapped seeds are skipped and
-    // recommendations the user already rated are removed by a batched lookup.
+    // Data: the row starts from the newest high scores, passes over a film without a TMDB ID and is kept for a day.
     {
-        const calls = { all: [], batch: [], mapping: [], recs: [] };
-        const ratingService = {
-            async getAllRatings(limit, cursor, uid) {
-                calls.all.push([limit, cursor, uid]);
-                return { ratings: [{ movieId: 1, rating: 6 }, { movieId: 2, rating: 9 }, { movieId: 3, rating: 10 }] };
-            },
-            async getUserRatingsForMovies(uid, ids) {
-                calls.batch.push([...ids]);
-                return new Map([['10', { rating: 7 }]]);
-            }
-        };
+        const calls = { mapping: [], recs: [] };
+        const store = {};
+        const RatingService = require('../src/shared/services/RatingService.js');
+        let recommend = async () => [{ kinopoiskId: 10 }, { kinopoiskId: 11 }, { kinopoiskId: 0 }];
         const context = vm.createContext({
-            window: {}, console: { log() {}, warn() {}, error() {} },
+            window: {}, console: quiet,
+            chrome: { storage: { local: {
+                get: async ([key]) => ({ [key]: store[key] }),
+                set: async values => Object.assign(store, values)
+            } } },
             RecommendationService: class {
                 async getRecommendationsForMovie(source, options) {
                     calls.recs.push({ tmdbId: source.tmdbId, kinopoiskId: source.kinopoiskId, language: options.language });
-                    return [{ kinopoiskId: 10 }, { kinopoiskId: 11 }, { kinopoiskId: 0 }];
+                    return recommend();
                 }
             }
         });
         vm.runInContext(`${read('src/pages/home/HomeDataController.js')}\nglobalThis.HomeDataController = HomeDataController;`, context);
-        const fm = {
-            getRatingService: () => ratingService,
+        const visitor = Promise.withResolvers();
+        const controller = new context.HomeDataController({
+            getVisitor: () => visitor.promise,
+            getRatingService: () => new RatingService({}),
             getTMDBService: () => ({}),
             getMovieCacheService: () => ({ async getCachedMovie(id) { return id === 3 ? { name: 'Дюна', type: 'movie' } : null; } }),
             getIdMappingService: () => ({
@@ -149,15 +180,37 @@ function card(document, grid, movieId = null) {
                     return id === 3 && mediaType === 'movie' ? { tmdbId: 438631, mediaType: 'movie' } : null;
                 }
             })
-        };
-        const controller = new context.HomeDataController(fm);
-        const result = await controller.getBecauseYouRated('alice', 'en');
-        assert.deepEqual(calls.all, [[20, null, 'alice']], 'Newest ratings come from the ordered, indexed query');
+        });
+        const rating = (movieId, score, seconds) => ({ id: `alice_${movieId}`, userId: 'alice', movieId, rating: score, createdAt: { toMillis: () => seconds * 1000 } });
+        const old = Array.from({ length: 20 }, (_, index) => rating(100 + index, 5, 50 - index));
+        const seeds = controller.becauseSeeds([rating(7, 10, 1), ...old, rating(3, 10, 90), rating(1, 6, 100), rating(2, '9', 95)]);
+        assert.deepEqual([...seeds], [2, 3], 'the newest first; a high score of long ago does not count');
+        assert.deepEqual([...controller.becauseSeeds(null)], []);
+
+        assert.equal(await controller.readBecause('alice', seeds, 'en'), null);
+        const found = controller.getBecauseYouRated('alice', { seeds, scores: new Map([['10', 7]]), locale: 'en' });
+        await settle();
+        assert.equal(calls.mapping.length, 0, 'the shared table of IDs answers only a signed-in reader');
+        visitor.resolve({ uid: 'alice' });
+        const row = await found;
         assert.deepEqual(calls.mapping, [[2, 'movie'], [2, 'tv'], [3, 'movie']], 'An unmapped seed falls through to the next one');
         assert.deepEqual(calls.recs, [{ tmdbId: 438631, kinopoiskId: 3, language: 'en-US' }]);
-        assert.deepEqual(calls.batch, [[10, 11]], 'Only identified recommendations are checked, in one batch');
-        assert.equal(result.source.name, 'Дюна');
-        assert.deepEqual(result.items.map(item => item.kinopoiskId), [11]);
+        assert.equal(row.source.name, 'Дюна');
+        assert.deepEqual(row.items.map(item => item.kinopoiskId), [11], 'what the person has rated is no news');
+
+        const keptRow = async (...args) => { const kept = await controller.readBecause('alice', ...args); return kept && [Boolean(kept.row), kept.isFresh]; };
+        assert.deepEqual(await keptRow(seeds, 'en'), [true, true]);
+        assert.deepEqual(await keptRow([5], 'en'), [true, false], 'a row that began from other films is looked up again');
+        assert.equal(await keptRow(seeds, 'ru'), null, 'its titles are in the other language');
+        store.profile_cache_because_alice.at = 0;
+        assert.deepEqual(await keptRow(seeds, 'en'), [true, false]);
+
+        // Nothing found is kept but not trusted; a source that failed is an error, not «nothing».
+        recommend = async () => [];
+        assert.equal(await controller.getBecauseYouRated('alice', { seeds, scores: new Map(), locale: 'en' }), null);
+        assert.deepEqual(await keptRow(seeds, 'en'), [false, false]);
+        recommend = async () => { throw new Error('offline'); };
+        await assert.rejects(controller.getBecauseYouRated('alice', { seeds, scores: new Map(), locale: 'en' }), /offline/);
     }
 
     // The row is one line that scrolls sideways, so no card is ever hidden to even it out.

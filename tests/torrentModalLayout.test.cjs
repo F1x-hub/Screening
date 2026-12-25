@@ -24,6 +24,8 @@ const html = fs.readFileSync(filename, 'utf8')
         return `<style>${inlineStylesheet(path.resolve(path.dirname(filename), href), inlined)}</style>`;
     });
 const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
+// The film page hands repaintRows() to its method groups.
+const repaint = fs.readFileSync(path.join(root, 'src/shared/utils/repaint.js'), 'utf8').replace(/^export /gm, '');
 
 (async () => {
     const browser = await chromium.launch({ headless: true });
@@ -35,7 +37,9 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                 await page.setViewportSize({ width, height });
                 await page.setContent(html);
                 await page.addScriptTag({ path: path.join(root, 'src/shared/utils/Utils.js') });
+                await page.addScriptTag({ path: path.join(root, 'src/shared/services/player/PlayerLocale.js') });
                 await page.addScriptTag({ path: path.join(root, 'src/pages/movie-details/TorrentSourcePanel.js') });
+                await page.addScriptTag({ content: repaint });
                 await page.addScriptTag({ path: path.join(root, 'src/shared/components/SortControl.js') });
                 await page.addScriptTag({ path: path.join(root, 'src/shared/components/FilterControls.js') });
                 await page.evaluate(themeName => {
@@ -65,6 +69,7 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                         torrentDownloadList: document.querySelector('#torrentDownloadList'),
                         torrentPlayerHint: document.querySelector('#torrentPlayerHint')
                     };
+                    panel.repaintRows = window.repaintRows;
                     panel.torrentQualityFilter = 'all';
                     panel.torrentLanguageFilter = 'all';
                     panel.torrentSort = 'recommended';
@@ -77,7 +82,7 @@ const captureDir = process.env.TORRENT_CAPTURE_DIR || os.tmpdir();
                         provider: 'rutracker',
                         seeders: 30 - i,
                         leechers: 2,
-                        sizeBytes: (i + 2) * 1024 ** 3
+                        sizeBytes: (32 - i) * 1024 ** 3
                     }));
                     // «Кинозал»: every release is the second screen, behind the three cards.
                     panel.torrentPanelView = 'all';

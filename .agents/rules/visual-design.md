@@ -25,6 +25,11 @@ checklist; `npm run test:visual-design` enforces much of it.
 - **Stretched card links**: a card's title link covers the card at z-index 1, and its poster
   (`.mc-poster-container`, `.card-media`) and buttons stay above it at 2 or more. A poster that
   lifts on hover is a layer of its own: a button on it that falls under the link opens the film.
+- **Picture sizes**: records keep the full address of a poster, frame or logo, and markup takes
+  `Utils.pictureAt(url, width)` with the width of the place in CSS pixels. Without it a card
+  downloads 600×900 or a TMDB original. `data-full` on an `<img>` is the whole picture for a zoom.
+  Kinopoisk answers 404 to sizes outside `Utils.KINOPOISK_POSTER_WIDTHS`. A logo is asked wider
+  than its place: it is never enlarged, so a smaller file shows smaller.
 - One owner per shared component, all in `src/shared/styles/components.css`: `.btn` and its
   variants, `.icon-btn`, `.tabs`, `.segmented`, `.chip`, `.option-tile`, `.toggle-switch`, `.range`,
   `.sidebar-link`, `.tag`, `.sr-only`, fields, banners, the modal shells, `.custom-dropdown` (only the
@@ -33,30 +38,36 @@ checklist; `npm run test:visual-design` enforces much of it.
   `.tooltip-surface`, `.popover-surface` (owns `--popover-surface-*`; do not restore
   `--popover-bg`/`--popover-border`) and `.movie-actions-container`. Page styles add only scoped
   layout, placement, density or content variants. Loaders use the `app-loader` namespace from
-  `common.css`. Every movie card is `src/shared/components/MovieCard.js`, which also owns its menu.
-- Card menu quick actions (three status items, the «Избранное» heart and the collection items)
-  on Search, Ratings, Bookmarks, Home and the catalogue run through `src/shared/components/MovieCardActions.js`,
-  loaded before the page script (after `MovieCard.js` where the page has it). One status per
-  film: the shown one removes the bookmark, another switches it. The heart (`toggleFavorite`,
-  `FavoriteService.setFavorite`) sits on top of the status and never changes it; on a film
-  without a bookmark it creates «Просмотрено» with the heart. A MovieCard repaints at once
-  (`setStatusButtons`, `setFavoriteButton`) and rolls back on a failed write. Pages pass only
-  callbacks (film data, `getStatus`/`getFavorite`, `onStatusChange`/`onFavoriteChange`, a remove
-  confirmation); keep no per-page copies. Bookmarks draws its own cards (no MovieCard), so there
-  `paint` is a no-op and the page redraws from the callbacks. Movie Details has its own status
-  buttons. Person Details draws the status items but nothing handles them yet.
+  `common.css`. Every movie card is `src/shared/components/MovieCard.js`, which also owns its menu: a closed
+  card carries the ⋮ button alone, and the menu is drawn into it as it opens. `MovieCardActions`
+  completes it on `mc-menu-open` with the film's bookmark and the user's collections, on every page
+  that loads both files; a page passes neither and builds no menu of its own.
+- Bookmark quick actions (three status items, the «Избранное» heart, the collection items) are
+  `src/shared/components/MovieCardActions.js` everywhere: the card menus of Search, Ratings, Home,
+  the catalogue, the studio, Person Details and «Похожие», the cards of Bookmarks, the menu of
+  Movie Details and the hero of Home. It loads before the page script, and its file comment lists
+  the callbacks a page gives; keep no per-page copies. One status per film: the shown one is taken
+  off, another replaces it. The heart never changes the status, and a film may have the heart
+  alone. A press repaints at once and the toast's «Отменить» puts the whole stored record back, so
+  nothing asks before removing. Writes of one film go one after another; after a failed one the
+  page shows what is stored. A page that repaints from a read of its own skips a film while
+  `pending()` answers for it: that read is older than the press.
 - Generic names (`.movie-info`, `.movie-poster`, `.icon`) never go into `components.css`: it is on every
   page, so such a rule repaints markup its author has not seen. A page's own row is styled by the page.
 - HTML entry points link `common.css` and `components.css` once, and no stylesheet re-imports
   them. Adding or moving a stylesheet means updating its classification in `test:visual-design`.
 - `search.css` belongs to the Search page alone; no other page links it.
-- **One rating dialog**: rating a film, on Movie Details and on Ratings, is
+- **One rating dialog**: rating a film, on Movie Details, on Ratings and in the popup, is
   `src/shared/components/RatingDialog.js` with `src/shared/styles/rating-dialog.css`. It builds
-  its own markup (`#ratingModal`), keeps Escape, Tab and focus return, locks the choice until
-  its fresh read answers and stays undismissable during a write; `RatingDialog.write()` is the
-  one way a save becomes `updateRatingText` or `addOrUpdateRating`, and an untouched review is
-  never sent. Pages give it the film, the franchise theme and icons, the read and the save; add
-  no second rating dialog.
+  its own markup (`#ratingModal`), keeps Escape, Tab and focus return, and reads and stores the
+  rating itself. Nothing in it waits: the stars are free before the read answers (which fills only
+  what the user has not touched), and «Сохранить» closes it while the write goes on. A page gives
+  the film, the franchise theme and icons, `known` and `show(request) → undo`, which puts the
+  rating on the page and takes it off after a failed write; a save made outside the dialog goes
+  through `store()`, and `remove()` deletes a rating. Nothing typed is lost: texts live as a draft (`rating_draft_v1_{uid}_{movieId}`
+  in localStorage) until their write has ended, a closed dialog and a failed write lead back to it
+  from their toast, and a write cut off with its page is ended by the next one
+  (`RatingService.finishSaves()`, started with the service). Add no second rating dialog.
 - **Navigation bar** (`Navigation.js`, `navigation.css`): `.nav-container` is a grid of logo |
   sections | `.nav-end` (right side) with `minmax(max-content, 1fr) auto minmax(max-content, 1fr)`,
   so the sections sit in the page's middle while the sides allow it. The bar shows «Случайный» and
@@ -70,14 +81,18 @@ checklist; `npm run test:visual-design` enforces much of it.
   `#navMineMenu`, the bookmarks, calendar and downloads rows, downloads shown only when MediaPlayer
   is set up) | radio and games (`.nav-group--play`) | the account, a line before each group; the
   play group hides itself through `:has()` on the inline `display: none` both are toggled with (on
-  phones on the radio alone, as games move to the burger). Counts for «Моё» go through
-  `setMineCount(page, count)`: by the row, plus one rounded-square dot on the button while a shown
-  row has one (nothing feeds them yet). «Афиша» and «Моё» are `setupBarMenu` menus: in the bar,
+  phones on the radio alone, as games move to the burger). Counts sit by
+  «Новости» (new since the last visit) and «Календарь» (out today, from the saved calendar; the
+  Calendar clears it for the day), in the bar's menu and its phone copy (`setRowCount`), with one
+  rounded-square dot on the menu's button. «Афиша» and «Моё» are `setupBarMenu` menus: in the bar,
   `inert` while closed, `aria-expanded`, no `aria-haspopup`, Escape and an outside click close
-  them, Escape returns focus to their button. The radio is one button whose player opens in
-  `#navRadioPanel` (station choice writes `animeRadioSource`, which the background turns into the
-  stream); `showAnimeRadio` is read before the first paint, because it sits in the bar's flow, and
-  followed live; Settings also shows and hides it by `#navigationLeft`. Below 640px the radio panel
+  them, Escape returns focus to their button. The radio is one button whose panel is
+  `#navRadioPanel`. The offscreen page plays and is the only one that knows: it tells every page
+  (`ANIME_RADIO_CHANGED`) of the first sound, a stop and a failure, 15 s without data included. The
+  worker passes commands on and remembers nothing; the station (`animeRadioSource`) and the sound
+  (`animeRadioSound`) live in storage. `showAnimeRadio` is read before the first paint, because the
+  radio sits in the bar's flow, and followed live: hidden means stopped. Settings also shows and hides
+  it by `#navigationLeft`. Below 640px the radio panel
   and the open search field are anchored to their buttons across the bar. From 641 to 1024px
   the sections are icons: their names stay in the page for screen readers and `fitSections()`
   repeats them in `title`. Phones (640px and down)
@@ -92,13 +107,21 @@ checklist; `npm run test:visual-design` enforces much of it.
 - Buttons centre icon and text with an explicit `inline-flex` or `grid` layout and line-height.
   The `M8 5v14l11-7z` Play path needs a 1.5px left and 0.5px up optical correction, only in the
   Play state and only in the control's owner. Controls use the rounded-square radius; circles are
-  for avatars, dots and spinners. Fixed report controls keep a narrow-screen safe area and never
-  cover alerts; up to 1024px the report handle draws a 10px strip of its 24px target, so it stays
-  off the first letters of the page's column.
+  for a user's avatar and spinners only.
+- **Sign-in window** (`FullPageAuth.js`, `full-page-auth.css`): the views `login`, `register` and `reset`
+  of one window, opened by any `[data-sign-in]` button. The typed address goes from view to view. A
+  mistake takes the focus to its field and its text leaves with the first correction;
+  `Utils.signInErrorKey` names the reason for the pages and the popup alike. A reset answers the same
+  for an address without an account (`tests/signInWindow.test.cjs`).
 - Player geometry lives in `player.css`, not inline markup; `player-cleaner.js` adds only
   iframe-safe boundary styles and placement variants.
-- Page-level app-icon fallbacks use `IconUtils.getCurrentThemeIconPath(size)`; the icons live in
-  `src/shared/assets/icons/app/` (the old root `icons/` folder is gone).
+- `Utils.avatarHtml(name, photo, className)` draws a person's photo or the first letter of the
+  name (`.avatar-letter`), `Utils.posterHtml(poster, width, className)` the small poster beside a
+  film's name. Both check the address and escape it, and the `error` listener in `Utils.js` puts
+  the letter or the stand-in in place of a picture that does not load. `Utils.NO_POSTER` is the
+  only stand-in for a poster; an application icon never stands for a person or a film
+  (`tests/iconFallbackContract.test.js`). `IconUtils.js` is only the toolbar's icon and belongs
+  to the background worker.
 - **Mascot** (`src/shared/mascot/`): `Navigation.init()` loads `Mascot.js` lazily on every page
   with the bar but Admin. `mascotArt.js` and `Mascot.js` were generated from a prototype in the
   owner's untracked `scratch/` (`make-mascot-module.cjs` there); a regeneration overwrites edits
@@ -110,7 +133,8 @@ checklist; `npm run test:visual-design` enforces much of it.
   { detail: { type } }))` (`rated`, `added`, `error`, `loading` and `player` with `on`,
   `enabled` after the switch changed); senders must work without it. The Settings switch writes
   `localStorage['movieExtension.mascot']` (`'off'` keeps it away); other tabs follow through the
-  `storage` event, and a switched-off engine is hidden and paused, not torn down. The hello is
+  `storage` event, and a switched-off engine is hidden and paused, not torn down. So is one in a bar
+  too full to stand between the logo and the sections (`cramped`). The hello is
   once per browser session in `chrome.storage.session` (`mascotHello`); the bucket, place and sleep
   carry to the next page of the tab in `sessionStorage` (`mascotState`, 30 min). A page shows
   its main empty state to it with the attribute `data-mascot-empty` (it watches visibility, no

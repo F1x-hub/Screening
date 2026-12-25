@@ -46,7 +46,8 @@ async function run() {
                 items: [
                     { tmdbId: 101, name: 'One', kinopoiskId: null, mediaType: 'movie' },
                     { tmdbId: 101, name: 'Duplicate', kinopoiskId: null, mediaType: 'movie' },
-                    { tmdbId: 102, name: 'Two', kinopoiskId: 0, mediaType: 'movie' }
+                    { tmdbId: 102, name: 'Two', kinopoiskId: 0, mediaType: 'movie' },
+                    { tmdbId: 102, name: 'A series with the same number', mediaType: 'tv' }
                 ]
             };
         }
@@ -55,7 +56,7 @@ async function run() {
     const service = new CatalogService({ tmdbService, storage });
     const first = await service.getCategoryPage('movie', { page: 1 });
     assert.equal(first.category, 'films');
-    assert.equal(first.items.length, 2);
+    assert.deepEqual(first.items.map(item => `${item.mediaType}:${item.tmdbId}`), ['movie:101', 'movie:102', 'tv:102']);
     assert.equal(first.items[0].isTmdbOnly, true);
     assert.equal(providerCalls, 1);
 

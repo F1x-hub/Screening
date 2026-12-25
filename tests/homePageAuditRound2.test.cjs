@@ -93,64 +93,59 @@ async function run() {
     assert.ok(discovery.films.some(card => card.tmdbId === 200));
     assert.ok(!discovery.anime.some(card => card.tmdbId === 9001), 'trending TV does not feed Anime');
 
-    // Bookmark read failures surface as errors and are not cached.
-    let favoriteReads = 0;
-    let failReads = true;
-    const progressStore = createStorage({
-        watching_progress_2: { season: 2, episode: 5, updatedAt: Date.now() }
-    });
-    const fm = {
-        getFavoriteService: () => ({
-            getFavorites: async (uid, status, sortBy, order, options) => {
-                favoriteReads++;
-                assert.equal(options?.throwOnError, true, 'Home asks for read errors');
-                if (failReads) throw new Error('offline');
-                if (status === 'watching') {
-                    return [
-                        { movieId: 1, type: 'movie', createdAt: 3000 },
-                        { movieId: 2, type: 'tv-series', createdAt: 1000 },
-                        { movieId: 3, type: 'movie', createdAt: 2000 }
-                    ];
-                }
-                return [];
-            }
-        }),
-        getMovieCacheService: () => ({
-            getMoviesByAvgRating: async () => ({ movies: [{ id: 'single', avgRating: 10, ratingsCount: 1 }] }),
-            getMostRatedMovies: async () => [{ id: 'crowd', avgRating: 9.1, ratingsCount: 80 }]
-        }),
-        getHomeCacheService: () => ({}),
-        getKinopoiskService: () => ({})
-    };
+    // «Продолжить просмотр»: the last playback first, then the last change of the bookmark.
     const sandbox = {
         console,
-        chrome: { storage: { local: progressStore } },
+        chrome: { storage: { local: createStorage({ watching_progress_2: { season: 2, episode: 5, updatedAt: Date.now() } }) } },
         window: {},
-        ProfileService: class {
-            async getRatingsStatistics() { return { totalRatings: 1, averageRating: 8 }; }
-        }
+        ProgressService: require('../src/shared/services/ProgressService.js').ProgressService
     };
     sandbox.window = sandbox;
     const HomeDataController = loadClassicScript('src/pages/home/HomeDataController.js', 'HomeDataController', sandbox);
-    const controller = new HomeDataController(fm);
-
-    const failed = await controller.fetchPersonalData('user-1');
-    assert.equal(failed.loadFailed, true, 'offline is not shown as "no bookmarks"');
-    const failedDashboard = await controller.fetchDashboardData('user-1');
-    assert.equal(failedDashboard.stats.watchingCount, '—');
-    const readsAfterFailure = favoriteReads;
-
-    failReads = false;
-    const personal = await controller.fetchPersonalData('user-1');
-    assert.ok(favoriteReads > readsAfterFailure, 'failed reads are retried, not reused');
-    assert.equal(personal.loadFailed, undefined);
+    const frames = [];
+    const controller = new HomeDataController({
+        getFavoriteService: () => ({}),
+        getMovieCacheService: () => ({
+            getMoviesByAvgRating: async () => ({ movies: [{ id: 'single', avgRating: 10, ratingsCount: 1 }] }),
+            getMostRatedMovies: async () => [{ id: 'crowd', avgRating: 9.1, ratingsCount: 80 }],
+            async getLocalCachedMovies(ids) {
+                frames.push([...ids]);
+                return { 1: { backdropUrl: 'https://image.tmdb.org/t/p/w1280/a.jpg', movieLength: 120 } };
+            }
+        }),
+        getHomeCacheService: () => ({}),
+        getKinopoiskService: () => ({})
+    });
+    const bookmarks = [
+        { movieId: 1, status: 'watching', type: 'movie', createdAt: 3000 },
+        { movieId: 2, status: 'watching', type: 'tv-series', createdAt: 1000 },
+        { movieId: 3, status: 'watching', type: 'movie', createdAt: 2000 }
+    ];
+    const personal = await controller.getPersonalRows('user-1', bookmarks);
     assert.deepEqual(Array.from(personal.watching, entry => entry.movieId), [2, 1, 3], 'latest playback first');
     assert.equal(personal.watching[0].watchProgress.episode, 5);
+    assert.deepEqual(frames, [], 'the row does not wait for the whole films');
+    assert.equal(await controller.findArtwork('user-1', personal.watching), true, 'a frame was found: the row is drawn again');
+    const framed = await controller.getPersonalRows('user-1', bookmarks);
+    assert.equal(framed.watching[1].movieLength, 120, 'the frame and the length come from the kept film');
+    assert.equal(await controller.findArtwork('user-1', framed.watching), false);
+    assert.deepEqual(frames, [['2', '1', '3']], 'every film is looked up once for the page');
+    // The next visit has the frame at once and looks only for the films that have none.
+    const nextVisit = new HomeDataController(controller.firebaseManager);
+    sandbox.FavoriteService = { readCopy: async () => null };
+    nextVisit.ratingService = { readKeptRatings: async () => null };
+    await nextVisit.readPerson('user-1');
+    const returned = await nextVisit.getPersonalRows('user-1', bookmarks);
+    assert.equal(returned.watching[1].backdropUrl, 'https://image.tmdb.org/t/p/w1280/a.jpg');
+    assert.equal(await nextVisit.findArtwork('user-1', returned.watching), false);
+    assert.deepEqual(frames.at(-1), ['2', '3']);
+    // A day later the kept frames are read once more.
+    nextVisit.artwork = { ...nextVisit.artwork, readAt: Date.now() - 25 * 60 * 60 * 1000, asked: new Set() };
+    assert.equal(await nextVisit.findArtwork('user-1', returned.watching), false, 'the same frame draws nothing');
+    assert.deepEqual(frames.at(-1), ['2', '1', '3']);
+    assert.equal((await controller.getCommunityTop())[0].id, 'crowd', 'most-rated pool reaches Community picks');
 
-    const dashboard = await controller.fetchDashboardData('user-1');
-    assert.equal(dashboard.communityTop[0].id, 'crowd', 'most-rated pool reaches Community picks');
-
-    // Renderer: stored posters shrink; progress labels format by type.
+    // Renderer: progress labels format by type.
     const rendererSandbox = {
         console,
         window: {},
@@ -160,18 +155,24 @@ async function run() {
     rendererSandbox.window = rendererSandbox;
     const HomeRenderer = loadClassicScript('src/pages/home/HomeRenderer.js', 'HomeRenderer', rendererSandbox);
     const renderer = new HomeRenderer();
-    assert.equal(
-        renderer.getCardPosterUrl('https://avatars.mds.yandex.net/get-kinopoisk-image/1629390/abc/orig'),
-        'https://avatars.mds.yandex.net/get-kinopoisk-image/1629390/abc/300x450'
-    );
-    assert.equal(
-        renderer.getCardPosterUrl('https://image.tmdb.org/t/p/original/x.jpg'),
-        'https://image.tmdb.org/t/p/w342/x.jpg'
-    );
-    assert.equal(renderer.getCardPosterUrl('https://example.test/p.jpg'), 'https://example.test/p.jpg');
     assert.equal(renderer.formatWatchProgress({ season: 2, episode: 5 }, 'tv-series'), '2 сезон, 5 серия');
     assert.equal(renderer.formatWatchProgress({ timestamp: 3725 }, 'movie'), 'Остановились на 1:02:05');
     assert.equal(renderer.formatWatchProgress({ timestamp: 0 }, 'movie'), '');
+    // A frame that does not load gives way to the poster, also when the row is drawn again.
+    const { JSDOM } = require('jsdom');
+    const { document } = new JSDOM('<div id="card"><div class="mc-poster-container"><img class="mc-poster" src="https://posters.test/1.jpg"></div></div>').window;
+    rendererSandbox.document = document;
+    const wide = document.getElementById('card');
+    const shown = () => wide.querySelector('.home-watch-art').getAttribute('src');
+    renderer.patchWatchArtwork(wide, { backdropUrl: 'https://image.tmdb.org/t/p/original/frame.jpg' });
+    assert.equal(shown(), 'https://image.tmdb.org/t/p/w780/frame.jpg');
+    wide.querySelector('.home-watch-art').dispatchEvent(new document.defaultView.Event('error'));
+    assert.equal(shown(), 'https://posters.test/1.jpg');
+    renderer.patchWatchArtwork(wide, { backdropUrl: 'https://image.tmdb.org/t/p/original/frame.jpg' });
+    assert.equal(shown(), 'https://posters.test/1.jpg');
+    assert.ok(wide.querySelector('.home-watch-frame--poster'));
+    renderer.patchWatchArtwork(wide, { backdropUrl: 'https://image.tmdb.org/t/p/original/another.jpg' });
+    assert.equal(shown(), 'https://image.tmdb.org/t/p/w780/another.jpg', 'another frame is tried');
 
     // Locale defaults to the browser language when nothing is saved.
     global.chrome = {
@@ -257,18 +258,10 @@ async function run() {
     assert.deepEqual(unobserved, [detached]);
 
     // Source contracts for DOM-bound behaviour.
-    const utils = read('src/shared/utils/Utils.js');
-    assert.match(utils, /if \(e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey\) \{\s*_openInNewTab\(info\);/);
     const movieCard = read('src/shared/components/MovieCard.js');
     assert.match(movieCard, /class="mc-poster-container \$\{isLoading \? 'mc-skeleton' : ''\}" tabindex="-1"/);
     assert.ok(!movieCard.includes('aria-label="Рейтинги"'));
-    const homeJs = read('src/pages/home/home.js');
-    assert.match(homeJs, /if \(generation !== this\.personalGeneration\) return;/);
-    assert.match(homeJs, /if \(generation !== this\.dashboardGeneration\) return;/);
-    assert.match(homeJs, /renderPersonalSkeleton\(this\.personalTierSection\)/);
-    assert.match(homeJs, /trace: HomePage\.isRatingsTraceEnabled\(\)/);
-    const ratingService = read('src/shared/services/RatingService.js');
-    assert.match(ratingService, /home_rating_stats_v1_\$\{userId\}/);
+    assert.equal(new MovieRatingsEnrichmentService().traceEnabled, false, 'traces of every card are only for whoever asks');
     const cardCss = read('src/shared/styles/movie-card.css');
     const searchPoster = cardCss.slice(cardCss.indexOf('.mc-variant-search .mc-poster-container {'));
     assert.ok(!searchPoster.slice(0, 400).includes('#121214'), 'poster placeholder follows the theme');

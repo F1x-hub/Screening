@@ -14,6 +14,10 @@ let MovieDetailsManager = null;
 // Module-scoped value of movie-details.js, handed over through the installer's getter.
 let MEDIA_PLAYER_TORRENT_SOURCE = null; // a value, copied from the getter by the installer
 
+/** A text of the player's group in the page's language. */
+const say = (key, fallback, params = {}) =>
+    (typeof window !== 'undefined' && window.PlayerLocale?.t?.(key, params, fallback)) || fallback;
+
 class MovieDetailsPlayerHostMethods {
     resetPlayerRegistry() {
         this.unmountActivePlayer();
@@ -40,42 +44,31 @@ class MovieDetailsPlayerHostMethods {
 
     updatePlayerHeaderTitle() {
         if (!this.elements?.videoTitle || !this.selectedMovie) return;
-        const baseTitle = this.selectedMovie.nameRu || this.selectedMovie.name || 'Фильм';
         const selection = this.playbackController?.getSelection();
         const subtitleEl = this.elements?.videoSubtitle || (typeof document !== 'undefined' ? document.getElementById('videoSubtitle') : null);
 
-        this.elements.videoTitle.textContent = baseTitle;
+        this.elements.videoTitle.textContent = Utils.filmTitles(this.selectedMovie).title || say('chapter_film', 'Фильм');
 
-        if (selection && selection.seasonNumber != null && selection.episodeNumber != null) {
-            let epText = `S${selection.seasonNumber}E${selection.episodeNumber}`;
-            if (selection.episodeTitle) {
-                epText += ` · ${selection.episodeTitle}`;
-            }
+        const isEpisode = selection?.seasonNumber != null && selection?.episodeNumber != null;
+        const nameEpisode = title => window.PlayerLocale.episodeName(selection.seasonNumber, selection.episodeNumber, title);
+        if (isEpisode) {
             if (subtitleEl) {
-                subtitleEl.textContent = epText;
+                subtitleEl.textContent = nameEpisode(selection.episodeTitle || this.getEpisodeTitle(selection.seasonNumber, selection.episodeNumber));
                 subtitleEl.style.display = 'block';
             }
         } else if (subtitleEl) {
             // «Кинозал»: a film names its year and length under the title («2014 · 2 ч 49 мин»).
-            const minutes = Math.round(Number(this.selectedMovie.duration || this.selectedMovie.movieLength) || 0);
-            const length = minutes > 0
-                ? [Math.floor(minutes / 60) ? `${Math.floor(minutes / 60)} ч` : '', minutes % 60 ? `${minutes % 60} мин` : ''].filter(Boolean).join(' ')
-                : '';
-            const meta = [this.selectedMovie.year, length].filter(Boolean).join(' · ');
+            const meta = [this.selectedMovie.year, this.formatDurationLabel(this.selectedMovie.duration || this.selectedMovie.movieLength)]
+                .filter(Boolean).join(' · ');
             subtitleEl.textContent = meta;
             subtitleEl.style.display = meta ? 'block' : 'none';
         }
         // «Кинозал»: the episode switch names the episode; a press opens the episode list.
         const episodeLabel = this.elements?.playerEpisodesListBtnLabel;
-        if (episodeLabel) {
-            const season = Number(selection?.seasonNumber);
-            const episode = Number(selection?.episodeNumber);
-            episodeLabel.textContent = selection?.seasonNumber != null && selection?.episodeNumber != null
-                ? (season === 0 ? `Спецвыпуск ${episode}` : `Сезон ${season}, серия ${episode}`)
-                : 'Серии';
-        }
+        if (episodeLabel) episodeLabel.textContent = isEpisode ? nameEpisode() : say('episodes', 'Серии');
 
         this.updatePlayerNavigationControls();
+        this.syncCinemaMiniBar();
     }
 
     restoreProgressForReadyIframe(iframe) {
@@ -169,6 +162,7 @@ class MovieDetailsPlayerHostMethods {
 
     setupPlayerMessageListener() {
         if (this.messageListenerSetup) return;
+        document.addEventListener('fullscreenchange', () => this.publishPlayerPresentation());
         window.addEventListener('message', async (event) => {
             const providerMessage = this.watchRoomController?.handleProviderPlayerMessage(event);
             if (providerMessage?.handled) {
@@ -182,7 +176,11 @@ class MovieDetailsPlayerHostMethods {
                 return;
             }
 
-            if (event.data.type === 'PLAYER_READY') {
+            if (event.data.type === 'PLAYER_FRAME_HELLO') {
+                // Before the frame builds its player, so the film never starts at another volume.
+                await this.publishPlayerLevels();
+            } else if (event.data.type === 'PLAYER_READY') {
+                 void this.publishPlayerLevels();
                  if (this.broadcastEpisode && !await this.confirmBroadcastNativeSelection()) return;
                  this.sourceLifecycleWatcher?.cancel?.();
                  this.sourceLifecycleWatcher = null;
@@ -236,20 +234,11 @@ class MovieDetailsPlayerHostMethods {
                     // Only reasons the page knows travel on; a frame's text never does.
                     const reason = ['region-blocked', 'provider-empty-page', 'provider-content-not-found', 'cdn-forbidden', 'provider-http-error'].includes(rawReason)
                         ? rawReason : undefined;
-                    const regionMessage = 'Этот источник не работает в вашем регионе.';
-                    const cdnForbiddenMessage = 'Сервер источника отклонил загрузку видео. Попробуйте другой источник.';
-                    const httpErrorMessage = httpStatus
-                        ? `Сервер источника временно недоступен (${httpStatus}). Попробуйте другой источник.`
-                        : 'Сервер источника временно недоступен. Попробуйте другой источник.';
-                    const stateMessage = reason === 'region-blocked'
-                        ? window.PlayerLocale?.t?.('source_region_blocked', {}, regionMessage) || regionMessage
-                        : reason === 'cdn-forbidden'
-                            ? window.PlayerLocale?.t?.('source_cdn_forbidden', {}, cdnForbiddenMessage) || cdnForbiddenMessage
-                            : reason === 'provider-http-error'
-                                ? (httpStatus
-                                    ? window.PlayerLocale?.t?.('source_http_error_status', { status: httpStatus }, httpErrorMessage) || httpErrorMessage
-                                    : window.PlayerLocale?.t?.('source_http_error', {}, httpErrorMessage) || httpErrorMessage)
-                                : undefined;
+                    const stateMessage = reason === 'region-blocked' ? say('source_region_blocked', 'Этот источник не работает в вашем регионе.')
+                        : reason === 'cdn-forbidden' ? say('source_cdn_forbidden', 'Сервер источника отклонил загрузку видео. Попробуйте другой источник.')
+                        : reason !== 'provider-http-error' ? undefined
+                        : httpStatus ? say('source_http_error_status', 'Сервер источника временно недоступен ({status}). Попробуйте другой источник.', { status: httpStatus })
+                        : say('source_http_error', 'Сервер источника временно недоступен. Попробуйте другой источник.');
                     this.setPlayerSourceState(state, {
                         reason,
                         message: stateMessage,
@@ -275,8 +264,8 @@ class MovieDetailsPlayerHostMethods {
                 this.noteSourceQuality?.(qualityProvider, event.data.height);
                 this.markSourceQuality?.(qualityProvider, event.data.height);
             } else if (event.data.type === 'PLAYER_EPISODE_ENDED') {
-                // A native-bridge frame saw the confirmed episode end: the same countdown
-                // as a reliable source's `ended` (subscribeEnded → AutoNextCoordinator).
+                // A frame saw the episode on screen end: the same countdown as a reliable
+                // source's `ended` (subscribeEnded → AutoNextCoordinator).
                 // Never in a broadcast or a watch room, never for a report the frame
                 // makes while it is being moved to another episode.
                 if (this.broadcastEpisode || this.broadcastLock || this.watchRoomController?.room) return;
@@ -305,9 +294,20 @@ class MovieDetailsPlayerHostMethods {
             } else if (event.data.type === 'PLAYER_EPISODE_NAVIGATE') {
                 await this.requestPlayerEpisodeNavigation(event.data.direction);
             } else if (event.data.type === 'PLAYER_CONTROLS_VISIBILITY') {
-                // «Кинозал»: the title bar fades with the player's own controls.
-                this.elements?.playerStage?.classList.toggle('is-quiet', event.data.visible === false);
-                if (this.getPlayerModal?.().isMini?.()) this.publishPlayerPresentation(true);
+                // «Кинозал»: the title bar fades with the player's own controls. The answer tells a
+                // frame loaded meanwhile where it stands: in the small window, in full screen.
+                const stage = this.elements?.playerStage;
+                stage?.classList.toggle('is-quiet', event.data.visible === false);
+                // One list over the picture at a time: the player's own takes the place of the title bar's.
+                if (event.data.menu === true && !stage?.classList.contains('has-player-menu')) this.closePlayerLists();
+                stage?.classList.toggle('has-player-menu', event.data.menu === true);
+                this.framePaused = event.data.paused === true;
+                if (this.getPlayerModal().isMini?.()) this.syncCinemaMiniPlayButton();
+                this.publishPlayerPresentation();
+            } else if (event.data.type === 'PLAYER_FULLSCREEN_TOGGLE') {
+                this.togglePlayerFullscreen();
+            } else if (event.data.type === 'PLAYER_ESCAPE') {
+                this.closeTopLayer();
             } else if (event.data.type === 'PLAYER_EPISODE_PICKER_TOGGLE') {
                 // The player's «Серии» button and its E key: the list in the header.
                 if (!this.broadcastEpisode && this.playerEpisodeNavigation?.picker === true) this.toggleEpisodePicker();
@@ -321,6 +321,8 @@ class MovieDetailsPlayerHostMethods {
                 if (!id || typeof event.data.enabled !== 'boolean' || !globalThis.WatchPreferences) return;
                 await globalThis.WatchPreferences.patch(id, { remember: event.data.enabled });
                 await this.publishPlayerRememberState();
+            } else if (event.data.type === 'PLAYER_LEVELS_SET') {
+                await this.keepPlayerLevels(event.data);
             } else if (event.data.type === 'PLAYER_SOURCE_SELECT') {
                 // A choice in that section is a press on the pill's button: the same switch path.
                 if (typeof event.data.value !== 'string') return;
@@ -342,13 +344,7 @@ class MovieDetailsPlayerHostMethods {
             } else if (event.data.type === 'PLAYER_OPENING_PRINTS') {
                 await this.rememberOpeningPrints(event.data);
             } else if (event.data.type === 'PLAYER_RATING_PROMPT') {
-                this.handlePlayerRatingPrompt(event.data, event);
-            } else if (event.data.type === 'PLAYER_RATE_SUBMIT') {
-                await this.submitInPlayerRating(event.data.rating, { mediaKey: event.data.mediaKey, sourceEvent: event });
-            } else if (event.data.type === 'PLAYER_RATE_OPEN_DIALOG') {
-                this.openInPlayerRatingDialog();
-            } else if (event.data.type === 'PLAYER_RATE_DISMISS') {
-                this.dismissPlayerRatingPrompt(event.data.mediaKey);
+                this.handlePlayerRatingPrompt(event.data);
             } else if (event.data.type === 'UPDATE_WATCHING_PROGRESS') {
                 if (this.broadcastEpisode && this.broadcastNativeSelectionReady === false) return;
                 const {
@@ -357,6 +353,7 @@ class MovieDetailsPlayerHostMethods {
                     seasonNumber,
                     episodeNumber,
                     timestamp,
+                    duration,
                     selectionVersion,
                     providerId,
                     origin
@@ -380,7 +377,7 @@ class MovieDetailsPlayerHostMethods {
                     && incomingSeasonNumber !== this.broadcastEpisode.seasonNumber)
                     || (incomingEpisodeNumber != null && incomingEpisodeNumber !== this.broadcastEpisode.episodeNumber))) {
                     this.unmountActivePlayer();
-                    this.setPlayerSourceState('unavailable', { message: 'Источник попытался переключить серию эфира.' });
+                    this.setPlayerSourceState('unavailable', { message: say('broadcast_episode_switched', 'Источник попытался переключить серию эфира.') });
                     return;
                 }
                 if (this.isExplicitPlaybackSelection(currentSelection)
@@ -400,6 +397,7 @@ class MovieDetailsPlayerHostMethods {
                         seasonNumber,
                         episodeNumber,
                         timestamp,
+                        duration,
                         selectionVersion,
                         providerId,
                         origin,
@@ -414,7 +412,7 @@ class MovieDetailsPlayerHostMethods {
                     if (this.broadcastEpisode && (actualSeason !== this.broadcastEpisode.seasonNumber
                         || actualEpisode !== this.broadcastEpisode.episodeNumber)) {
                         this.unmountActivePlayer();
-                        this.setPlayerSourceState('unavailable', { message: 'Источник попытался переключить серию эфира.' });
+                        this.setPlayerSourceState('unavailable', { message: say('broadcast_episode_switched', 'Источник попытался переключить серию эфира.') });
                     }
                     return;
                 }
@@ -482,7 +480,7 @@ class MovieDetailsPlayerHostMethods {
                 if (this.broadcastEpisode && (Number(event.data.activeSeasonNumber) !== this.broadcastEpisode.seasonNumber
                     || Number(event.data.activeEpisodeNumber) !== this.broadcastEpisode.episodeNumber)) {
                     this.unmountActivePlayer();
-                    this.setPlayerSourceState('unavailable', { message: 'Источник не подтвердил серию из программы эфира.' });
+                    this.setPlayerSourceState('unavailable', { message: say('broadcast_episode_unconfirmed', 'Источник не подтвердил серию из программы эфира.') });
                     return;
                 }
                 this.currentSeasonvarPlaybackState = event.data;
@@ -534,21 +532,23 @@ class MovieDetailsPlayerHostMethods {
     // frame navigates elsewhere, the browser drops them instead of leaking
     // playback state to the new document.
     /**
-     * Player shortcuts pressed while focus sits on the player stage outside the
-     * provider frame (after clicking around the iframe) are forwarded to the
-     * frame's player, so Space and the arrows work without clicking the video.
+     * Player shortcuts pressed while the focus is on the stage outside the provider frame are
+     * forwarded to the frame's player, so Space and the arrows work without clicking the video.
+     * The focus is on the page's body once the frame that had it gave way to the next episode's.
      */
     bindPlayerShortcutForwarding() {
         const stage = document.getElementById('playerStage');
         if (!stage || stage.dataset.shortcutForwarding === 'true') return;
         stage.dataset.shortcutForwarding = 'true';
-        stage.addEventListener('keydown', (event) => {
+        document.body.addEventListener('keydown', (event) => {
             if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
             const key = MovieDetailsManager.playerShortcutKey(event);
             if (!MovieDetailsManager.PLAYER_SHORTCUT_KEYS.has(key)) return;
             const target = event.target;
-            if (target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role="menu"]')) return;
-            if (key === ' ' && target?.closest?.('button,[role="button"]')) return;
+            if (!this.isVideoPlayerShown() || !(target === document.body || stage.contains(target))) return;
+            if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),dialog,[role="menu"]')) return;
+            // As inside the player: only a control reached by Tab keeps Space for itself.
+            if (key === ' ' && target.closest('button,[role="button"]')?.matches(':focus-visible')) return;
             const iframe = this.elements.videoContainer?.querySelector('iframe');
             if (!iframe || !this.postToPlayerFrame(iframe, { type: 'PLAYER_SHORTCUT', key })) return;
             event.preventDefault();
@@ -566,8 +566,44 @@ class MovieDetailsPlayerHostMethods {
         }
     }
 
+    /** To every frame of the player and to the player over this page's own video. */
+    tellPlayer(message) {
+        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
+        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
+        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
+            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
+        }
+    }
+
+    /** The title bar's button whose list is open; the torrent panel is a screen of its own. The stylesheet asks the same. */
+    getOpenPlayerList() {
+        return this.elements?.playerTopBar?.querySelector('[aria-expanded="true"]:not(#torrentEntryBtn)') || null;
+    }
+
+    closePlayerLists() {
+        if (!this.getOpenPlayerList()) return;
+        this.closeEpisodePicker?.();
+        this.watchEntryController?.close(false);
+        this.toggleWatchRoomPanel?.(false);
+        this.toggleTorrentDownloadPopover?.(false);
+    }
+
+    /** Esc over an open list. The ring of a focused button keeps the title bar over the film, so only Tab's own button is focused again. */
+    leavePlayerList() {
+        const button = this.getOpenPlayerList();
+        this.closePlayerLists();
+        if (button === this.tabbedListButton) button.focus();
+    }
+
+    /** The settings and the list of keys inside the player. The mark stays until the player says it closed them: its
+     *  late «open», already on the way, would otherwise count as a new one and close the list opened in their place. */
+    closePlayerMenu() {
+        if (this.elements?.playerStage?.classList.contains('has-player-menu')) this.tellPlayer({ type: 'PLAYER_MENU_CLOSE' });
+    }
+
     isTrustedPlayerMessage(event) {
         const playerMessageTypes = new Set([
+            'PLAYER_FRAME_HELLO',
             'PLAYER_READY',
             'PLAYER_SOURCE_STATE',
             'PLAYER_PLAYBACK_STARTED',
@@ -582,16 +618,16 @@ class MovieDetailsPlayerHostMethods {
             'PLAYER_SOURCE_LIST_REQUEST',
             'PLAYER_SOURCE_SELECT',
             'PLAYER_REMEMBER_SET',
+            'PLAYER_LEVELS_SET',
             'PLAYER_CONTROLS_VISIBILITY',
+            'PLAYER_FULLSCREEN_TOGGLE',
+            'PLAYER_ESCAPE',
             'PLAYER_EPISODE_NAVIGATION_REQUEST',
             'PLAYER_SKIP_SEGMENTS_REQUEST',
             'PLAYER_CREDITS_DETECTED',
             'PLAYER_EPISODE_MARKS',
             'PLAYER_OPENING_PRINTS',
             'PLAYER_RATING_PROMPT',
-            'PLAYER_RATE_SUBMIT',
-            'PLAYER_RATE_OPEN_DIALOG',
-            'PLAYER_RATE_DISMISS',
             'UPDATE_WATCHING_PROGRESS',
             'EPISODE_CHANGED',
             'PIP_ENTER',
@@ -655,12 +691,7 @@ class MovieDetailsPlayerHostMethods {
                 ? node.dataset.qualityText.trim().slice(0, 32) : null,
             signal: /^[0-4]$/.test(node.dataset.signal || '') ? Number(node.dataset.signal) : null
         })).filter(source => source.label);
-        const message = { type: 'PLAYER_SOURCE_LIST', sources };
-        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
-        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
-        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
-            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
-        }
+        this.tellPlayer({ type: 'PLAYER_SOURCE_LIST', sources });
     }
 
     /** Whether this title keeps the viewer's choice, for the switch under the player's settings. */
@@ -669,27 +700,60 @@ class MovieDetailsPlayerHostMethods {
         const id = movie?.kinopoiskId;
         const prefs = globalThis.WatchPreferences;
         const series = Boolean(movie?.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(movie?.type));
-        const message = !id || !prefs
+        this.tellPlayer(!id || !prefs
             ? { type: 'PLAYER_REMEMBER_STATE', enabled: null }
-            : { type: 'PLAYER_REMEMBER_STATE', enabled: await prefs.remembers(id), series };
-        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
-        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
-        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
-            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
+            : { type: 'PLAYER_REMEMBER_STATE', enabled: await prefs.remembers(id), series });
+    }
+
+    /** A broadcast and a watch room follow one clock: their speed is 1× and nobody's to keep. */
+    playsAtSharedSpeed() {
+        return Boolean(this.broadcastLock || this.broadcastEpisode || this.watchRoomController?.room);
+    }
+
+    /**
+     * The viewer's volume, one for every source, and this title's speed. A frame has only its
+     * site's storage, so alone each source has a volume of its own and every episode begins at 1×.
+     * A mute lasts while the page is open: the next episode stays silent, the next visit does not.
+     */
+    async publishPlayerLevels() {
+        const id = String(this.selectedMovie?.kinopoiskId || '');
+        if (this.playerRate?.movieId !== id) {
+            const kept = id ? await globalThis.WatchPreferences?.get(id) : null;
+            if (String(this.selectedMovie?.kinopoiskId || '') !== id) return;
+            // A speed chosen meanwhile is newer.
+            if (this.playerRate?.movieId !== id) this.playerRate = { movieId: id, rate: kept?.rate || 1 };
         }
+        this.tellPlayer({
+            type: 'PLAYER_LEVELS',
+            volume: window.PlayerMediaControls?.SavedVolume.read(window.localStorage) ?? null,
+            muted: this.playerMuted === true,
+            rate: this.playerRate.rate,
+            rateLocked: this.playsAtSharedSpeed()
+        });
+    }
+
+    /** What the viewer changed in the player: its volume or its speed. */
+    async keepPlayerLevels({ volume, muted, rate }) {
+        if (typeof muted === 'boolean') this.playerMuted = muted;
+        window.PlayerMediaControls?.SavedVolume.write(window.localStorage, volume);
+        const id = String(this.selectedMovie?.kinopoiskId || '');
+        if (!id || !(rate >= .25 && rate <= 4) || this.playsAtSharedSpeed()) return;
+        this.playerRate = { movieId: id, rate };
+        await globalThis.WatchPreferences?.patch(id, { rate });
     }
 
     showVideoModal() {
         this.updatePlayerHeaderTitle();
+        this.refreshWatchRoomControls?.();
         this.getPlayerModal().open();
     }
 
-    /** The episode the player is showing, as the skip controls know it. */
+    /** The episode the player is showing, as the skip controls know it; null for a special, whose marks nobody has. */
     getSkipSegmentsEpisode() {
         const selection = this.playbackController?.getSelection?.();
         const episode = Number(selection?.episodeNumber);
-        if (!this.selectedMovie || !Number.isInteger(episode) || episode < 1) return null;
-        const season = Number(selection.seasonNumber) > 0 ? Number(selection.seasonNumber) : 1;
+        const season = Number(selection?.seasonNumber ?? 1);
+        if (!this.selectedMovie || !Number.isInteger(episode) || episode < 1 || season < 1) return null;
         return { season, episode, key: `${this.selectedMovie.kinopoiskId}:${season}:${episode}` };
     }
 
@@ -770,7 +834,7 @@ class MovieDetailsPlayerHostMethods {
     notifySkipSegmentsEpisode(selection) {
         const episode = Number(selection?.episodeNumber);
         const key = Number.isInteger(episode) && episode > 0
-            ? `${this.selectedMovie?.kinopoiskId}:${Number(selection.seasonNumber) || 1}:${episode}` : null;
+            ? `${this.selectedMovie?.kinopoiskId}:${Number(selection.seasonNumber ?? 1)}:${episode}` : null;
         if (key === this.skipSegmentsEpisodeKey) return;
         this.skipSegmentsEpisodeKey = key;
         this.hidePlayerRatingPrompt?.();
@@ -893,16 +957,14 @@ class MovieDetailsPlayerHostMethods {
             const selection = this.playbackController?.getSelection?.();
             const episodeNumber = Number(selection?.episodeNumber);
             if (!Number.isInteger(episodeNumber) || episodeNumber < 1) return null;
-            const seasonNumber = Number(selection?.seasonNumber) > 0 ? Number(selection.seasonNumber) : 1;
+            const seasonNumber = Number(selection.seasonNumber ?? 1);
             const meta = this.findEpisodeMetaForRating?.(seasonNumber, episodeNumber) || null;
             if (meta && typeof this.isEpisodeReleasedForRating === 'function'
                 && !this.isEpisodeReleasedForRating(meta.episode, meta.seasonAirDate)) {
                 return null;
             }
             const existingScore = Number(this.getEpisodeRatingFor?.(seasonNumber, episodeNumber)?.r) || 0;
-            const subject = meta?.name
-                ? `S${seasonNumber}E${episodeNumber} · ${meta.name}`
-                : `Сезон ${seasonNumber}, Серия ${episodeNumber}`;
+            const subject = window.PlayerLocale.episodeName(seasonNumber, episodeNumber, meta?.name);
             return {
                 kind: 'episode',
                 mediaKey: `ep:${movieId}:${seasonNumber}:${episodeNumber}`,
@@ -910,7 +972,7 @@ class MovieDetailsPlayerHostMethods {
                 seasonNumber,
                 episodeNumber,
                 tmdbEpisodeId: meta?.tmdbEpisodeId || null,
-                eyebrow: window.PlayerLocale?.t?.('rate_episode', {}, 'Оценить серию') || 'Оценить серию',
+                eyebrow: say('rate_episode', 'Оценить серию'),
                 subject,
                 existingScore
             };
@@ -920,61 +982,27 @@ class MovieDetailsPlayerHostMethods {
             kind: 'film',
             mediaKey: `film:${movieId}`,
             movieId,
-            eyebrow: window.PlayerLocale?.t?.('rate_title', {}, 'Оценить произведение') || 'Оценить произведение',
+            eyebrow: say('rate_title', 'Оценить произведение'),
             subject: movie.name || movie.alternativeName || '',
             existingScore
         };
     }
 
-    publishPlayerRatingState(payload, sourceEvent = null) {
-        const message = { type: 'PLAYER_RATING_STATE', ...payload };
-        if (sourceEvent?.source) {
-            try {
-                if (sourceEvent.source === window) window.postMessage(message, window.location.origin);
-                else sourceEvent.source.postMessage(message, sourceEvent.origin);
-                return;
-            } catch { /* fall through to active surface */ }
-        }
-        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
-        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
-        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
-            try { window.postMessage(message, window.location.origin); } catch { /* ignore */ }
-        }
-    }
-
-    handlePlayerRatingPrompt(data = {}, sourceEvent = null) {
-        const active = data?.active === true;
-        if (!active) {
-            if (this.playerRatingPromptState?.saving) return;
-            if (!this.playerRatingPromptState?.saved) {
-                this.hidePlayerRatingPrompt();
-                this.publishPlayerRatingState({ eligible: false, active: false }, sourceEvent);
-            }
+    handlePlayerRatingPrompt(data = {}) {
+        if (data?.active !== true) {
+            if (!this.playerRatingPromptState?.saving && !this.playerRatingPromptState?.saved) this.hidePlayerRatingPrompt();
             return;
         }
         const ctx = this.getPlayerRatingContext();
         this.playerRatingDismissedKeys ||= new Set();
         if (!ctx || ctx.existingScore > 0 || this.playerRatingDismissedKeys.has(ctx.mediaKey)) {
             this.hidePlayerRatingPrompt();
-            this.publishPlayerRatingState({ eligible: false, active: false, mediaKey: ctx?.mediaKey || null }, sourceEvent);
             return;
         }
         if (this.playerRatingPromptState?.saving && this.playerRatingPromptState.mediaKey === ctx.mediaKey) {
             return;
         }
         this.renderPlayerRatingPrompt(ctx);
-        this.publishPlayerRatingState({
-            eligible: true,
-            active: true,
-            kind: ctx.kind,
-            mediaKey: ctx.mediaKey,
-            eyebrow: ctx.eyebrow,
-            subject: ctx.subject,
-            score: 0,
-            saving: false,
-            saved: false,
-            error: false
-        }, sourceEvent);
     }
 
     ensurePlayerRatingPromptBound() {
@@ -991,7 +1019,7 @@ class MovieDetailsPlayerHostMethods {
             btn.dataset.rating = String(value);
             btn.setAttribute('role', 'radio');
             btn.setAttribute('aria-checked', 'false');
-            btn.setAttribute('aria-label', `Оценка ${value} из 10`);
+            btn.setAttribute('aria-label', say('rate_option', 'Оценка {rating} из 10', { rating: value }));
             btn.textContent = String(value);
             scale.appendChild(btn);
         }
@@ -1009,18 +1037,18 @@ class MovieDetailsPlayerHostMethods {
             });
             if (this.elements.playerRatingHint) {
                 if (isSaving) {
-                    this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_saving', {}, 'Сохраняем…') || 'Сохраняем…';
+                    this.elements.playerRatingHint.textContent = say('rate_saving', 'Сохраняем…');
                 } else if (this.playerRatingPromptState?.error && preview <= 0) {
-                    this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_save_error', {}, 'Не удалось сохранить оценку') || 'Не удалось сохранить оценку';
+                    this.elements.playerRatingHint.textContent = say('rate_save_error', 'Не удалось сохранить оценку');
                 } else if (this.playerRatingPromptState?.saved && preview <= 0) {
                     const kind = this.playerRatingPromptState.kind;
                     this.elements.playerRatingHint.textContent = kind === 'episode'
-                        ? `Оценка серии: ${selected}/10`
-                        : `Ваша оценка: ${selected}/10`;
+                        ? say('episode_rated', 'Оценка серии: {rating}/10', { rating: selected })
+                        : say('title_rated', 'Ваша оценка: {rating}/10', { rating: selected });
                 } else {
                     this.elements.playerRatingHint.textContent = activeScore > 0
                         ? `${activeScore} / 10`
-                        : (window.PlayerLocale?.t?.('rate_choose', {}, 'Выберите оценку') || 'Выберите оценку');
+                        : say('rate_choose', 'Выберите оценку');
                 }
             }
         };
@@ -1084,7 +1112,7 @@ class MovieDetailsPlayerHostMethods {
         if (this.elements.playerRatingReviewBtn) {
             this.elements.playerRatingReviewBtn.hidden = ctx.kind !== 'film';
             this.elements.playerRatingReviewBtn.disabled = false;
-            this.elements.playerRatingReviewBtn.textContent = window.PlayerLocale?.t?.('rate_add_review', {}, 'Написать отзыв') || 'Написать отзыв';
+            this.elements.playerRatingReviewBtn.textContent = say('rate_add_review', 'Написать отзыв');
         }
         this.elements.playerRatingScale?.querySelectorAll('.player-rating-prompt__btn').forEach(btn => {
             btn.disabled = false;
@@ -1101,21 +1129,11 @@ class MovieDetailsPlayerHostMethods {
         }, delayMs);
     }
 
-    async submitInPlayerRating(rawRating, { mediaKey = null, sourceEvent = null } = {}) {
+    async submitInPlayerRating(rawRating, { mediaKey = null } = {}) {
         const rating = Number(rawRating);
-        if (!Number.isInteger(rating) || rating < 1 || rating > 10) {
-            if (sourceEvent && !this.playerRatingPromptState?.saving) {
-                this.publishPlayerRatingState({ eligible: false, active: false, saving: false }, sourceEvent);
-            }
-            return false;
-        }
+        if (!Number.isInteger(rating) || rating < 1 || rating > 10) return false;
         const ctx = this.getPlayerRatingContext();
-        if (!ctx || (mediaKey && mediaKey !== ctx.mediaKey)) {
-            if (sourceEvent && !this.playerRatingPromptState?.saving) {
-                this.publishPlayerRatingState({ eligible: false, active: false, saving: false, mediaKey: ctx?.mediaKey || null }, sourceEvent);
-            }
-            return false;
-        }
+        if (!ctx || (mediaKey && mediaKey !== ctx.mediaKey)) return false;
         if (this.playerRatingPromptState?.saving) return false;
 
         this.ensurePlayerRatingPromptBound();
@@ -1138,20 +1156,8 @@ class MovieDetailsPlayerHostMethods {
         }
         this._syncPlayerRatingPreview?.(0);
         if (this.elements?.playerRatingHint) {
-            this.elements.playerRatingHint.textContent = window.PlayerLocale?.t?.('rate_saving', {}, 'Сохраняем…') || 'Сохраняем…';
+            this.elements.playerRatingHint.textContent = say('rate_saving', 'Сохраняем…');
         }
-        this.publishPlayerRatingState({
-            eligible: true,
-            active: true,
-            kind: ctx.kind,
-            mediaKey: ctx.mediaKey,
-            eyebrow: ctx.eyebrow,
-            subject: ctx.subject,
-            score: rating,
-            saving: true,
-            saved: false,
-            error: false
-        }, sourceEvent);
 
         let savedOk = false;
         try {
@@ -1164,19 +1170,14 @@ class MovieDetailsPlayerHostMethods {
             } else {
                 await this.saveRating(this.selectedMovie, {
                     rating,
-                    comment: this.currentPersonalRating?.comment || '',
-                    review: '',
                     existingId: this.currentPersonalRating?.id || null,
-                    ratingChanged: true,
-                    commentChanged: false,
-                    reviewChanged: false
+                    ratingChanged: true
                 });
-                await this.refreshAfterRatingSave(this.selectedMovie);
                 savedOk = true;
             }
         } catch (error) {
             console.error('[MovieDetails] Failed to save in-player rating:', error);
-            if (typeof Utils !== 'undefined') Utils.showToast('Не удалось сохранить оценку', 'error');
+            if (typeof Utils !== 'undefined') Utils.showToast(say('rate_save_error', 'Не удалось сохранить оценку'), 'error');
         }
 
         if (!this.playerRatingPromptState || this.playerRatingPromptState.mediaKey !== ctx.mediaKey) return savedOk;
@@ -1199,47 +1200,20 @@ class MovieDetailsPlayerHostMethods {
             if (root) root.dataset.saved = 'true';
             if (this.elements?.playerRatingReviewBtn && ctx.kind === 'film') {
                 this.elements.playerRatingReviewBtn.hidden = false;
-                this.elements.playerRatingReviewBtn.textContent = window.PlayerLocale?.t?.('rate_add_comment', {}, 'Добавить комментарий') || 'Добавить комментарий';
+                this.elements.playerRatingReviewBtn.textContent = say('rate_add_comment', 'Добавить комментарий');
             }
             this._syncPlayerRatingPreview?.(0);
-            this.publishPlayerRatingState({
-                eligible: true,
-                active: true,
-                kind: ctx.kind,
-                mediaKey: ctx.mediaKey,
-                eyebrow: ctx.eyebrow,
-                subject: ctx.subject,
-                score: rating,
-                saving: false,
-                saved: true,
-                error: false
-            }, sourceEvent);
             this.schedulePlayerRatingAutoHide(ctx.kind === 'film' ? 6500 : 4500);
         } else {
             this.playerRatingPromptState.score = 0;
             this.playerRatingPromptState.error = true;
             this._syncPlayerRatingPreview?.(0);
-            this.publishPlayerRatingState({
-                eligible: true,
-                active: true,
-                kind: ctx.kind,
-                mediaKey: ctx.mediaKey,
-                eyebrow: ctx.eyebrow,
-                subject: ctx.subject,
-                score: 0,
-                saving: false,
-                saved: false,
-                error: true
-            }, sourceEvent);
         }
         return savedOk;
     }
 
     openInPlayerRatingDialog() {
         if (!this.selectedMovie || !this.currentUser) return;
-        if (typeof document !== 'undefined' && document.fullscreenElement) {
-            void document.exitFullscreen?.().catch(() => {});
-        }
         this.hidePlayerRatingPrompt();
         void this.showRatingModal?.(this.selectedMovie);
     }
@@ -1251,7 +1225,6 @@ class MovieDetailsPlayerHostMethods {
             this.playerRatingDismissedKeys.add(key);
         }
         this.hidePlayerRatingPrompt();
-        this.publishPlayerRatingState({ eligible: false, active: false, dismissed: true, mediaKey: key || null });
     }
 
     hidePlayerRatingPrompt() {
@@ -1268,8 +1241,10 @@ class MovieDetailsPlayerHostMethods {
 
     // Video Player Methods
     closeVideoModal() {
+        this.leaveFullscreen();
         this.hidePlayerRatingPrompt?.();
         this.closeEpisodePicker();
+        this.watchActivationPending = false; // «Смотреть» works again at once, whatever is still being searched
         if (this.isEmbedded && window.parent !== window) {
             this.unmountActivePlayer();
             this.destroyPlayer();
@@ -1297,6 +1272,7 @@ class MovieDetailsPlayerHostMethods {
     }
 
     async minimizePlayer(shouldPause = true, { mini = false } = {}) {
+        this.leaveFullscreen();
         this.closeEpisodePicker?.();
         await this.getPlayerModal().minimize({ pause: shouldPause, mini });
         this.syncMiniPlayerButton();
@@ -1324,7 +1300,7 @@ class MovieDetailsPlayerHostMethods {
         const button = this.elements?.minimizeVideoBtn;
         if (!button) return;
         const mini = Boolean(this.getPlayerModal().isMini?.());
-        const label = mini ? 'Развернуть плеер' : 'Свернуть плеер';
+        const label = mini ? say('expand_player', 'Развернуть плеер') : say('shrink_player', 'Свернуть плеер');
         button.setAttribute('aria-label', label);
         button.title = label;
         this.syncCinemaMiniBar(mini);
@@ -1332,25 +1308,34 @@ class MovieDetailsPlayerHostMethods {
     }
 
     /**
-     * Tells the player whether it sits in the mini window: there its own controls, centre
-     * button, skip button and settings stay hidden even on pause (the row under the picture
-     * has pause, expand and close). Sent again whenever a frame reports its controls, so a
-     * frame loaded while mini learns it too.
+     * Full screen is the page's own, not the source frame's: the cards, the lists and the windows
+     * stay over the picture, and the next episode opens without leaving it (player.css, :root:fullscreen).
+     */
+    togglePlayerFullscreen() {
+        if (document.fullscreenElement) this.leaveFullscreen();
+        else if (this.isVideoPlayerShown()) void document.documentElement.requestFullscreen().catch(error => console.warn('[PlayerHost] Full screen refused:', error.message));
+    }
+
+    leaveFullscreen() {
+        if (typeof document !== 'undefined' && document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    }
+
+    /**
+     * Tells the player where it stands. In the mini window its own controls, centre button,
+     * skip button and settings stay hidden even on pause (the row under the picture has pause,
+     * expand and close); in full screen its button shows the way back. Sent again whenever a
+     * frame reports its controls, so a frame loaded meanwhile learns it too.
      */
     publishPlayerPresentation(mini) {
         const inCorner = typeof mini === 'boolean' ? mini : Boolean(this.getPlayerModal?.().isMini?.());
-        const message = { type: 'PLAYER_PRESENTATION', mini: inCorner };
-        const frames = this.elements?.videoContainer?.querySelectorAll?.('iframe') || [];
-        Array.from(frames).forEach(frame => this.postToPlayerFrame(frame, message));
-        if (typeof window !== 'undefined' && typeof window.postMessage === 'function' && window.location?.origin) {
-            try { window.postMessage(message, window.location.origin); } catch { /* the page is closing */ }
-        }
+        this.tellPlayer({ type: 'PLAYER_PRESENTATION', mini: inCorner, fullscreen: Boolean(typeof document !== 'undefined' && document.fullscreenElement) });
     }
 
     /**
      * The mini window's row under the picture (mockup): the title, the episode or the year,
      * pause or play, «Развернуть», «Закрыть». The picture itself takes no clicks there, so
-     * the player's own controls stay asleep.
+     * the player's own controls stay asleep. After an episode the row counts down to the next
+     * one in place of the card, and ▶ starts it at once.
      */
     syncCinemaMiniBar(mini = Boolean(this.getPlayerModal().isMini?.())) {
         const doc = typeof document !== 'undefined' ? document : null;
@@ -1364,14 +1349,17 @@ class MovieDetailsPlayerHostMethods {
             doc.getElementById('cinemaMiniPlayBtn')?.addEventListener('click', () => this.toggleCinemaMiniPlayback());
         }
         if (!mini) return;
-        this.cinemaMiniPaused = false;
         const title = doc.getElementById('cinemaMiniTitle');
         if (title) title.textContent = this.elements?.videoTitle?.textContent || '';
         const meta = doc.getElementById('cinemaMiniMeta');
         if (meta) {
+            const next = this.autoNextCoordinator?.getState();
+            const seconds = next?.remainingSeconds;
             const episodes = this.elements?.playerNavControls?.style?.display === 'flex';
-            meta.textContent = (episodes ? this.elements?.playerEpisodesListBtnLabel?.textContent
-                : this.elements?.videoSubtitle?.textContent) || '';
+            meta.textContent = (next?.active
+                ? (seconds > 0 ? say('next_in', `Следующая через ${seconds} сек`, { seconds }) : say('next_episode', 'Следующая серия'))
+                : episodes ? this.elements?.playerEpisodesListBtnLabel?.textContent
+                    : this.elements?.videoSubtitle?.textContent) || '';
         }
         this.syncCinemaMiniPlayButton();
     }
@@ -1379,16 +1367,19 @@ class MovieDetailsPlayerHostMethods {
     syncCinemaMiniPlayButton() {
         const button = typeof document !== 'undefined' ? document.getElementById('cinemaMiniPlayBtn') : null;
         if (!button) return;
-        const video = this.elements?.videoContainer?.querySelector('video:not(.ghost-video)');
-        const paused = video ? video.paused : Boolean(this.cinemaMiniPaused);
+        const container = this.elements?.videoContainer;
+        const video = container?.querySelector('video:not(.ghost-video)');
+        const next = Boolean(this.autoNextCoordinator?.getState().active);
+        const paused = next || (video ? video.paused : !container?.querySelector('iframe') || Boolean(this.framePaused));
         button.dataset.paused = String(paused);
-        const label = paused ? 'Смотреть' : 'Пауза';
+        const label = next ? say('watch_now', 'Смотреть сейчас') : paused ? say('play', 'Смотреть') : say('pause', 'Пауза');
         button.setAttribute('aria-label', label);
         button.title = label;
     }
 
     /** A video of this page is asked directly; a provider's frame gets PAUSE or PLAYER_START. */
     async toggleCinemaMiniPlayback() {
+        if (this.autoNextCoordinator?.getState().active) return this.autoNextCoordinator.playNow();
         const video = this.elements?.videoContainer?.querySelector('video:not(.ghost-video)');
         if (video) {
             if (video.paused) await video.play().catch(() => {});
@@ -1396,10 +1387,11 @@ class MovieDetailsPlayerHostMethods {
         } else {
             const iframe = this.elements?.videoContainer?.querySelector('iframe[data-player-source-active="true"]')
                 || this.elements?.videoContainer?.querySelector('iframe');
-            if (!iframe) return;
-            if (this.cinemaMiniPaused) this.postToPlayerFrame(iframe, { type: 'PLAYER_START' });
+            // Nothing to play yet: a release or a source has to be chosen, and only the big window can.
+            if (!iframe) return this.restorePlayer();
+            if (this.framePaused) this.postToPlayerFrame(iframe, { type: 'PLAYER_START' });
             else await this.tryPauseVideo();
-            this.cinemaMiniPaused = !this.cinemaMiniPaused;
+            this.framePaused = !this.framePaused;
         }
         this.syncCinemaMiniPlayButton();
     }
@@ -1501,18 +1493,9 @@ class MovieDetailsPlayerHostMethods {
         this.stopTorrentProgressMonitoring();
         void this.revokeTorrentPlaybackSession();
         this.closeTorrentPicker();
-        this.resetHlsRecoveryState();
         this.torrentActiveContext = null;
         this.syncTorrentDownloadPill?.();
-        this.torrentHasPlaybackSnapshot = false;
         this.latestTorrentPlaybackProgress = { state: 'starting' };
-        this.torrentPlaybackAvailableDurationSeconds = null;
-        if (this.elements?.torrentPlaybackStatus) {
-            this.elements.torrentPlaybackStatus.hidden = true;
-            this.elements.torrentPlaybackStatus.innerHTML = '';
-            this.elements.torrentPlaybackStatus.dataset.view = '';
-            this.elements.torrentPlaybackStatus.removeAttribute('data-state');
-        }
         // unmountActivePlayer pauses and returns player DOM to its hidden registry container
         this.unmountActivePlayer();
 
@@ -1527,9 +1510,8 @@ class MovieDetailsPlayerHostMethods {
             this.currentHls = null;
         }
 
-        if (this.playbackController) {
-            this.playbackController.unmountActive();
-        }
+        // Ends the session: its place is saved, and a countdown to the next episode stops.
+        this.playbackController?.close();
 
         // Clear any remaining content that wasn't part of the registry (e.g. error placeholders)
         this.getPlayerSurface().clear();
@@ -1630,7 +1612,7 @@ class MovieDetailsPlayerHostMethods {
                 const selection = this.playbackController?.getSelection?.();
                 const altName = this.selectedMovie.alternativeName || null;
                 const searchResult = parser.searchBestMatch
-                    ? await parser.searchBestMatch(name, altName, this.selectedMovie.year, { mediaType: requestedMediaType })
+                    ? await parser.searchBestMatch(name, altName, this.selectedMovie.year, this.bestMatchOptions(this.selectedMovie, requestedMediaType))
                     : await parser.cachedSearch(name, this.selectedMovie.year, {
                         mediaType: requestedMediaType,
                         kinopoiskId: this.selectedMovie.kinopoiskId,
@@ -1716,22 +1698,7 @@ class MovieDetailsPlayerHostMethods {
                         }
                     }
 
-                    if (targetEpNum != null && sources && sources.length > 0) {
-                        const extractEp = (s) => (parser.extractEpisodeNumber
-                            ? parser.extractEpisodeNumber(s)
-                            : (typeof SeasonvarParser !== 'undefined' && SeasonvarParser.extractEpisodeNumber
-                                ? SeasonvarParser.extractEpisodeNumber(s)
-                                : null));
-                        let targetSource = sources.find(s => extractEp(s) === targetEpNum);
-                        if (!targetSource) {
-                            const idx = targetEpNum - 1;
-                            if (idx >= 0 && idx < sources.length) targetSource = sources[idx];
-                        }
-                        if (targetSource) {
-                            renderOptions.resolvedEpisodeUrl = targetSource.url;
-                            renderOptions.resolvedEpisodeNumber = targetEpNum;
-                        }
-                    }
+                    if (targetEpNum != null) renderOptions.resolvedEpisodeNumber = targetEpNum;
 
                     if (targetTimestamp > 0) {
                         renderOptions.resolvedTimestamp = targetTimestamp;
@@ -1837,33 +1804,9 @@ class MovieDetailsPlayerHostMethods {
                 if (selection.episodeNumber != null) {
                     renderOptions.episode = selection.episodeNumber;
                     renderOptions.resolvedEpisodeNumber = selection.episodeNumber;
-                    const isSourcesMatchingSeason = !entry.sourcesSeasonNumber || Number(entry.sourcesSeasonNumber) === Number(selection.seasonNumber);
-                    if (isSourcesMatchingSeason && entry.sources && entry.sources.length > 0) {
-                        const targetEpNum = Number(selection.episodeNumber);
-                        const extractEp = (s) => (parser.extractEpisodeNumber
-                            ? parser.extractEpisodeNumber(s)
-                            : (typeof SeasonvarParser !== 'undefined' && SeasonvarParser.extractEpisodeNumber
-                                ? SeasonvarParser.extractEpisodeNumber(s)
-                                : null));
-                        let targetSource = entry.sources.find(s => extractEp(s) === targetEpNum);
-                        if (!targetSource) {
-                            const idx = targetEpNum - 1;
-                            if (idx >= 0 && idx < entry.sources.length) targetSource = entry.sources[idx];
-                        }
-                        if (targetSource) {
-                            renderOptions.resolvedEpisodeUrl = targetSource.url;
-                        }
-                    } else {
-                        renderOptions.resolvedEpisodeUrl = null;
-                    }
                 }
-                if (!this.broadcastEpisode && selection.initialTimestamp > 0) {
-                    renderOptions.resolvedTimestamp = selection.initialTimestamp;
-                } else if (Number(entry.renderOptions?.resolvedEpisodeNumber) !== Number(selection.episodeNumber)
-                    || Number(entry.renderOptions?.resolvedSeasonNumber) !== Number(selection.seasonNumber)) {
-                    // A position read while preloading belongs to the episode it was read for.
-                    renderOptions.resolvedTimestamp = 0;
-                }
+                // The selection knows where to start; the position read while preloading is older.
+                renderOptions.resolvedTimestamp = this.broadcastEpisode ? 0 : selection.initialTimestamp || 0;
             }
 
             console.log('[SeasonPickerTrace] mountPlayer render request', {
@@ -1875,11 +1818,9 @@ class MovieDetailsPlayerHostMethods {
                 renderEpisode: renderOptions.episode,
                 resolvedSeasonUrl: renderOptions.resolvedSeasonUrl,
                 resolvedEpisodeNumber: renderOptions.resolvedEpisodeNumber,
-                resolvedEpisodeUrl: renderOptions.resolvedEpisodeUrl,
                 sourceCount: entry.sources?.length || 0
             });
 
-            if (parserId === 'hdrezka') renderOptions.onProviderDubChange = id => this.onProviderDubChange(id);
             const rendered = await parser.renderPlayer(this.elements.videoContainer, entry.sources, renderOptions);
             if (rendered === false) { this.populateSourceSelector(); return false; }
 
@@ -1979,7 +1920,7 @@ class MovieDetailsPlayerHostMethods {
             // reset player-cleaner wrapper so GhostPlayer/AudioContext/listeners dispose cleanly.
             if (this.elements?.videoContainer?.querySelector?.('video, iframe')) {
                 window._playerMounted = false;
-                try { window.postMessage({ type: 'RESET_PERMANENT_VIDEO' }, '*'); } catch { /* ignore */ }
+                window.MovieExtension_PlayerCleaner?.reset?.();
             }
             return;
         }
@@ -2013,12 +1954,9 @@ class MovieDetailsPlayerHostMethods {
             this.getPlayerSurface().clear();
         }
         
-        // BUG 3 FIX: Reset permanentVideo so PlayerCleaner starts fresh
-        // for the new source. KinoGo provides its own video element which
-        // PlayerCleaner will re-capture via the normal flow.
-        // Send reset to current window (player-cleaner runs here too)
-        window.postMessage({ type: 'RESET_PERMANENT_VIDEO' }, '*');
-        // Also send reset to all iframes
+        // The cleaner starts fresh for the new source: the page's own at once (a message to itself
+        // would take down the next player instead), those of the frames by a message.
+        window.MovieExtension_PlayerCleaner?.reset?.();
         try {
             const iframes = document.querySelectorAll('iframe');
             iframes.forEach(f => {
@@ -2091,16 +2029,17 @@ class MovieDetailsPlayerHostMethods {
     async renderCustomPlayer(url, isHls) {
         const torrentSession = this.torrentPlaybackSession;
         const torrentSessionId = torrentSession?.sessionId;
-        const torrentRequestId = this.torrentRequestId;
         const sourceRequestId = this.sourceSwitchRequestId;
         const isTorrentStream = Boolean(isHls && torrentSession?.preferHls
             && typeof torrentSessionId === 'string' && torrentSessionId
             && torrentSession.hlsUrl === url);
+        // A stream lives as long as its session: closing the torrent panel or
+        // searching in it again must not stop the start or the recovery.
         const isMountCurrent = () => this.currentVideoUrl === url
             && this.sourceSwitchRequestId === sourceRequestId
             && this.torrentPlaybackSession === torrentSession
-            && (!isTorrentStream || (this.torrentRequestId === torrentRequestId
-                && torrentSession.sessionId === torrentSessionId && torrentSession.hlsUrl === url));
+            && (!isTorrentStream
+                || (torrentSession.sessionId === torrentSessionId && torrentSession.hlsUrl === url));
         
         // Create wrapper and logic for custom controls
         const wrapper = document.createElement('div');
@@ -2142,7 +2081,7 @@ class MovieDetailsPlayerHostMethods {
                     && isMountCurrent();
                 // Torrent sessions answer 5xx while buffering, so they retry
                 // indefinitely; other direct streams use bounded recovery.
-                hls = window.HlsPlaybackFactory?.create(video, url, {
+                window.HlsPlaybackFactory?.create(video, url, {
                     policy: isTorrentStream ? 'persistent' : 'bounded',
                     networkProfile: isTorrentStream ? 'local' : 'remote',
                     localManifestUrl: isTorrentStream ? url : undefined,
@@ -2157,41 +2096,16 @@ class MovieDetailsPlayerHostMethods {
                         this.currentHls = instance;
                         video._movieExtensionHls = instance;
                         instance.on(Hls.Events.MANIFEST_PARSED, () => {
-                            if (!isCurrentPlayer()) return;
-                            this.hlsPlaybackState = '';
-                            this.renderTorrentPlaybackStatus();
-                            this.waitForTorrentPlaybackStart(video, isCurrentPlayer);
+                            if (isCurrentPlayer()) this.waitForTorrentPlaybackStart(video, isCurrentPlayer);
                         });
                         instance.on(Hls.Events.MEDIA_ATTACHED, () => {
                             if (isCurrentPlayer()) video.dispatchEvent(new Event('extension-player-source-ready', { bubbles: true }));
                         });
-                    },
-                    onRetryScheduled: ({ delaySeconds }) => {
-                        if (!isCurrentPlayer()) return;
-                        this.hlsPlaybackState = `Поток ждёт данные · повтор через ${delaySeconds} с`;
-                        this.renderTorrentPlaybackStatus();
-                    },
-                    onRecovered: () => {
-                        this.hlsPlaybackState = '';
-                        this.renderTorrentPlaybackStatus();
-                    },
-                    onFatal: () => {
-                        this.hlsPlaybackState = 'Поток не удалось запустить';
-                        this.renderTorrentPlaybackStatus();
                     }
-                }) || null;
-                if (hls) {
-                    // Retry timers live in the factory; only the status text is ours.
-                    video.addEventListener('playing', () => this.resetHlsRecoveryState());
-                } else {
-                    this.hlsPlaybackState = 'HLS не поддерживается в этом браузере';
-                    this.renderTorrentPlaybackStatus();
-                }
+                });
             } catch (e) {
                 if (!wrapper.isConnected || !isMountCurrent()) return;
                 console.error('Failed to load HLS library:', e);
-                this.hlsPlaybackState = 'Ошибка запуска потока';
-                this.renderTorrentPlaybackStatus();
             }
         }
 

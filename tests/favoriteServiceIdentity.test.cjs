@@ -23,17 +23,17 @@ async function run() {
     const service = new FavoriteService({ db });
 
     await assert.rejects(
-        service.addToFavorites('user-a', { movieId: 178720, kinopoiskId: 39231, name: 'Warehouse 13' }, 'plan_to_watch'),
+        service.setStatus('user-a', { movieId: 178720, kinopoiskId: 39231, name: 'Warehouse 13' }, 'plan_to_watch'),
         /conflicts with Kinopoisk ID/
     );
     assert.equal(collectionReads.length, 0, 'Conflicting identities are rejected before Firestore access');
     assert.equal(writes.length, 0);
     assert.equal(warnings.length, 1, 'Conflicting identities are logged');
 
-    await service.addToFavorites('user-a', { movieId: 178720, kinopoiskId: 178720, name: 'Firefly' }, 'plan_to_watch');
+    await service.setStatus('user-a', { movieId: '178720', kinopoiskId: 178720, name: 'Firefly' }, 'plan_to_watch');
     assert.equal(writes.length, 1);
     assert.equal(writes[0].id, 'user-a_178720');
-    assert.equal(writes[0].data.movieId, 178720);
+    assert.equal(writes[0].data.movieId, 178720, 'an ID from a card attribute is stored as a number');
     assert.equal(writes[0].data.status, 'plan_to_watch');
     console.warn = previousWarn;
     console.log('FavoriteService rejects inconsistent movieId and kinopoiskId before writing');

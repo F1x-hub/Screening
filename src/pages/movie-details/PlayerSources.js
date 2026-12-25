@@ -19,6 +19,13 @@ const FRAME_SITE_CHECK_MS = 10000;
 const SOURCE_PROBE_CACHE_KEY = 'movieExtension.sourceProbeV1';
 const SOURCE_PROBE_TTL_MS = 6 * 60 * 60 * 1000;
 
+/** A text of the player's group in the page's language. */
+const say = (key, fallback, params = {}) =>
+    (typeof window !== 'undefined' && window.PlayerLocale?.t?.(key, params, fallback)) || fallback;
+
+/** Whether «Запомнить выбор» is on for the title: off, its source is neither kept nor used. */
+const keepsChoice = async movieId => await globalThis.WatchPreferences?.remembers?.(movieId) !== false;
+
 class MovieDetailsPlayerSourcesMethods {
     // Video Player Methods
     getCachedSources(movieId, mediaType = null) {
@@ -47,8 +54,25 @@ class MovieDetailsPlayerSourcesMethods {
         } catch { return null; }
     }
 
-    async preloadSources(movie) {
-        if (!movie) return;
+    /** What a title is looked for by: the same film with other data is another search. */
+    sourceQuery(movie) {
+        return [movie.kinopoiskId, movie.name, movie.alternativeName, movie.year, movie.type || movie.isSeries, movie.tmdbId, ...this.seasonNames(movie)].join('|');
+    }
+
+    /** The first film on the page and its whole record are usually looked for by the same data: one search serves both. */
+    preloadSources(movie) {
+        if (!movie) return Promise.resolve();
+        const query = this.sourceQuery(movie);
+        if (this.sourcePreload?.query === query) return this.sourcePreload.done;
+        const preload = { query };
+        preload.done = this.findVideoSources(movie).finally(() => {
+            if (this.sourcePreload === preload) this.sourcePreload = null;
+        });
+        this.sourcePreload = preload;
+        return preload.done;
+    }
+
+    async findVideoSources(movie) {
         const requestedMediaType = movie.type || (movie.isSeries ? 'tv-series' : 'movie');
         const cached = this.getCachedSources(movie.kinopoiskId, requestedMediaType);
         if (cached) { 
@@ -97,6 +121,7 @@ class MovieDetailsPlayerSourcesMethods {
                 seasonNumber: this.playbackController?.getSelection?.()?.seasonNumber ?? null,
                 fallbackTitle: movie.alternativeName,
                 altName: movie.alternativeName || null,
+                seasonNames: this.seasonNames(movie),
                 onResult: (result, parser) => {
                     this.noteSourceSearchTime?.(movie, parser?.id, searchStartedAt);
                     pendingSourceTasks.push(collectSources(result, parser));
@@ -217,6 +242,7 @@ class MovieDetailsPlayerSourcesMethods {
             seasonNumber: this.playbackController?.getSelection?.()?.seasonNumber ?? null,
             fallbackTitle: movie.alternativeName,
             altName: movie.alternativeName || null,
+            seasonNames: this.seasonNames(movie),
             onResult: (result, parser) => {
                 const state = states.get(parser.id);
                 if (!state) return;
@@ -344,11 +370,20 @@ class MovieDetailsPlayerSourcesMethods {
 
     formatSourceLabel(source, index) {
         const parserName = source.parserId ? this.parserRegistry.get(source.parserId)?.name : null;
-        const label = String(source.name || `Источник ${index + 1}`).trim();
+        const label = String(source.name || `${say('source', 'Источник')} ${index + 1}`).trim();
         if (!parserName || label.toLocaleLowerCase().includes(parserName.toLocaleLowerCase())) {
             return label;
         }
         return `${parserName}: ${label}`;
+    }
+
+    seasonNames(movie) {
+        return Array.isArray(movie.seasons) ? movie.seasons.map(season => season?.name).filter(Boolean) : [];
+    }
+
+    /** One set of options for every searchBestMatch(), so that all of them share an answer. */
+    bestMatchOptions(movie, mediaType) {
+        return { mediaType, seasonNames: this.seasonNames(movie) };
     }
 
     /**
@@ -359,18 +394,24 @@ class MovieDetailsPlayerSourcesMethods {
      */
     probeSourceAvailability(movieId = this.selectedMovie?.kinopoiskId) {
         const key = String(movieId || '');
-        if (!key || !this.selectedMovie || !this.parserRegistry) return Promise.resolve();
-        if (this.sourceProbeMovieId === key && this.sourceProbePromise) return this.sourceProbePromise;
-        const PROBE_TIMEOUT_MS = 20000;
         const movie = this.selectedMovie;
+        if (!key || !movie || !this.parserRegistry) return Promise.resolve();
+        const query = this.sourceQuery(movie);
+        const isSearched = this.sourceProbeMovieId === key && Boolean(this.sourceProbePromise);
+        if (isSearched && this.sourceProbeQuery === query) return this.sourceProbePromise;
+        const PROBE_TIMEOUT_MS = 20000;
         this.sourceProbeMovieId = key;
+        this.sourceProbeQuery = query;
         this.sourceProbeDone = false;
-        this.sourceAvailability = new Map();
+        // The whole record brought the TMDB number or another title: the parsers remember what they were asked
+        // already, and a source found before stays in the list meanwhile.
+        this.sourceAvailability = new Map(isSearched ? [...this.sourceAvailability].filter(([, verdict]) => verdict === 'found') : []);
         const name = movie.name || movie.alternativeName;
         const altName = movie.alternativeName || null;
         const requestedMediaType = movie.type || (movie.isSeries ? 'tv-series' : null);
         const selection = this.playbackController?.getSelection?.();
-        const isCurrent = () => String(this.selectedMovie?.kinopoiskId) === key && this.sourceProbeMovieId === key;
+        const isCurrent = () => String(this.selectedMovie?.kinopoiskId) === key && this.sourceProbeMovieId === key
+            && this.sourceProbeQuery === query;
         let repaintQueued = false;
         const repaint = () => {
             if (repaintQueued) return;
@@ -384,7 +425,7 @@ class MovieDetailsPlayerSourcesMethods {
         const probeOne = async (parser) => {
             let result = null;
             if (parser.searchBestMatch) {
-                result = await parser.searchBestMatch(name, altName, movie.year, { mediaType: requestedMediaType });
+                result = await parser.searchBestMatch(name, altName, movie.year, this.bestMatchOptions(movie, requestedMediaType));
             } else {
                 const titles = [...new Set([name, altName].map(value => (typeof value === 'string' ? value.trim() : '')).filter(Boolean))];
                 // Both titles are asked at once; the first one's answer still wins.
@@ -423,9 +464,12 @@ class MovieDetailsPlayerSourcesMethods {
             if (found === null) failedProbes += 1;
             found = found === true;
             if (!isCurrent()) return;
-            this.sourceAvailability.set(id, found ? 'found' : parser.id === 'hdrezka' && parser.accessRequired ? 'access-required' : 'missing');
+            this.sourceAvailability.set(id, found ? 'found' : 'missing');
             repaint();
+            this.onSourceAnswer?.();
         })).then(() => {
+            // Asked again by better data meanwhile: whoever waits for this verdict waits for that one.
+            if (this.sourceProbeMovieId === key && this.sourceProbeQuery !== query) return this.sourceProbePromise;
             if (!isCurrent()) return;
             this.sourceProbeAllFailed = ids.length > 0 && failedProbes >= ids.length;
             this.sourceProbeDone = true;
@@ -479,7 +523,7 @@ class MovieDetailsPlayerSourcesMethods {
             { ...(values[setupKey] || {}), enabled }
         );
         this.mediaPlayerSetupState = storedSetup;
-        if (!enabled || storedSetup.status !== 'ready') {
+        if (!this.mediaPlayerService.constructor.isSetUp(storedSetup)) {
             this.mediaPlayerReady = false;
             if (this.activeSourceValue === MEDIA_PLAYER_TORRENT_SOURCE) {
                 this.activeSourceValue = '';
@@ -490,7 +534,7 @@ class MovieDetailsPlayerSourcesMethods {
 
         try {
             const runtimeSetup = await this.mediaPlayerService.getRuntimeReadiness();
-            if (requestId !== this.mediaPlayerReadinessRequestId) return false;
+            if (requestId !== this.mediaPlayerReadinessRequestId) return this.mediaPlayerReady;
             this.mediaPlayerSetupState = runtimeSetup;
             this.mediaPlayerReady = runtimeSetup?.enabled === true && runtimeSetup?.status === 'ready';
         } catch {
@@ -550,14 +594,13 @@ class MovieDetailsPlayerSourcesMethods {
 
         this.currentSources = this.normalizeVideoSources(this.currentSources);
 
-        // Reconcile buttons and HDRezka access controls in-place keyed by data-value
+        // Reconcile buttons in-place keyed by data-value
         // so background discovery callbacks never detach a button mid-click.
         const existingButtons = new Map();
         container.querySelectorAll('.source-btn').forEach(btn => {
             const val = btn.getAttribute('data-value');
             if (val && !existingButtons.has(val)) existingButtons.set(val, btn);
         });
-        const existingHdrezkaActions = container.querySelector('.hdrezka-access-actions');
         const existingNote = container.querySelector('.source-rail-note');
 
         const desiredNodes = [];
@@ -602,7 +645,7 @@ class MovieDetailsPlayerSourcesMethods {
         // MediaPlayer is a local backend source, not an iframe parser. Keep it
         // in the same provider rail while opening a dedicated torrent picker.
         if (this.mediaPlayerReady && this.isTorrentAvailable() && !this.proPlayerEnabled) {
-            upsertButton(MEDIA_PLAYER_TORRENT_SOURCE, 'Торрент', 'Торрент-раздачи через MediaPlayer');
+            upsertButton(MEDIA_PLAYER_TORRENT_SOURCE, say('torrent', 'Торрент'), say('torrents_by_mediaplayer', 'Торрент-раздачи через MediaPlayer'));
         }
 
         // Add URL buttons only for parsers without a canonical parser button.
@@ -616,52 +659,12 @@ class MovieDetailsPlayerSourcesMethods {
 
         const hasSourceButton = desiredNodes.length > 0;
 
-        // Access is an action, not a claim that the provider has this film.
-        const hdrezka = this.parserRegistry?.get?.('hdrezka');
-        const showHdrezkaAccess = Boolean(hdrezka?.accessRequired && hdrezka.supportsMedia(this.selectedMovie, this.selectedMovie?.type));
-        if (showHdrezkaAccess) {
-            const movieId = String(this.selectedMovie?.kinopoiskId || '');
-            const searchQuery = this.selectedMovie?.name || this.selectedMovie?.alternativeName || '';
-            const expectedHref = `https://hdrezka.co/search/?do=search&subaction=search&q=${encodeURIComponent(searchQuery)}`;
-            if (existingHdrezkaActions && existingHdrezkaActions.dataset.movieId === movieId) {
-                const accessLink = existingHdrezkaActions.querySelector('a');
-                if (accessLink && accessLink.href !== expectedHref) accessLink.href = expectedHref;
-                desiredNodes.push(existingHdrezkaActions);
-            } else {
-                const access = document.createElement('a');
-                access.className = 'btn btn-secondary';
-                access.href = expectedHref;
-                access.target = '_blank'; access.rel = 'noopener noreferrer';
-                access.textContent = 'Открыть HDRezka';
-                access.title = 'Откройте сайт и оставьте вкладку открытой, затем повторите поиск здесь';
-                access.addEventListener('click', event => {
-                    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !hdrezka.service?.openSite) return;
-                    event.preventDefault();
-                    const currentMovieId = String(this.selectedMovie?.kinopoiskId);
-                    void hdrezka.service.openSite(this.selectedMovie.name || this.selectedMovie.alternativeName || '').catch(() => {
-                        if (!access.isConnected || String(this.selectedMovie?.kinopoiskId) !== currentMovieId) return;
-                        access.title = 'Не удалось открыть сайт. Попробуйте ещё раз.';
-                        access.textContent = 'Повторить открытие HDRezka';
-                    });
-                });
-                const retry = document.createElement('button');
-                retry.type = 'button'; retry.className = 'btn btn-secondary';
-                retry.textContent = 'Повторить поиск HDRezka';
-                retry.addEventListener('click', () => { void this.retryHdrezkaSource(); });
-                const actions = document.createElement('div');
-                actions.className = 'hdrezka-access-actions';
-                actions.dataset.movieId = movieId;
-                actions.append(access, retry);
-                desiredNodes.push(actions);
-            }
-        }
-
         // While sources are being checked, or when none has the title, say so instead of an empty rail.
         if (!hasSourceButton) {
-            const noteText = showHdrezkaAccess
-                ? 'Для HDRezka откройте сайт и оставьте вкладку открытой.' : this.sourceProbeDone
-                ? 'Фильм не найден в источниках'
-                : 'Ищем фильм в источниках…';
+            const noteText = !this.sourceProbeDone
+                ? say('watch_searching', 'Поиск источников…') : this.isTorrentMovie()
+                ? say('no_watch_source', 'Этого фильма нет ни в одном источнике.')
+                : say('no_watch_source_series', 'Этого сериала нет ни в одном источнике.');
             const note = existingNote || document.createElement('span');
             if (!existingNote) {
                 note.className = 'source-rail-note';
@@ -733,43 +736,6 @@ class MovieDetailsPlayerSourcesMethods {
         control.hidden = false;
     }
 
-    async retryHdrezkaSource() {
-        const movie = this.selectedMovie;
-        const parser = this.parserRegistry?.get('hdrezka');
-        if (!movie || !parser) return;
-        const request = this.hdrezkaRetryGeneration = (this.hdrezkaRetryGeneration || 0) + 1;
-        const resumePlayback = this.activeSourceValue === 'parser:hdrezka';
-        const sourceRequestId = this.sourceSwitchRequestId;
-        parser.clearCache();
-        const id = String(movie.kinopoiskId);
-        let found = false;
-        for (const title of [...new Set([movie.name, movie.alternativeName].filter(Boolean))]) {
-            const result = await parser.cachedSearch(title, movie.year, { mediaType: movie.type, altName: movie.alternativeName || null });
-            if (String(this.selectedMovie?.kinopoiskId) !== id || request !== this.hdrezkaRetryGeneration) return;
-            if (result) {
-                try { found = Boolean((await parser.cachedVideoSources(result))?.length); }
-                catch { found = false; }
-                break;
-            }
-            if (found || parser.accessRequired) break;
-        }
-        if (String(this.selectedMovie?.kinopoiskId) !== id || request !== this.hdrezkaRetryGeneration) return;
-        this.sourceAvailability?.set('hdrezka', found ? 'found' : parser.accessRequired ? 'access-required' : 'missing');
-        if (found || parser.accessRequired) this.unavailableProviderIds?.delete?.('hdrezka');
-        this.populateSourceSelector();
-        if (found && resumePlayback && this.activeSourceValue === 'parser:hdrezka' && this.sourceSwitchRequestId === sourceRequestId) {
-            await this.changeVideoSource('parser:hdrezka', { manualRetry: true });
-        }
-    }
-
-    refreshHdrezkaAccessActions() {
-        if (!this.parserRegistry?.get('hdrezka')?.accessRequired) return false;
-        this.sourceAvailability?.set('hdrezka', 'access-required');
-        this.unavailableProviderIds?.delete?.('hdrezka');
-        this.populateSourceSelector();
-        return true;
-    }
-
     /**
      * A parser can change its dub state without a source switch: when the
      * native stream fails at runtime and its iframe takes over, the toolbar
@@ -814,17 +780,6 @@ class MovieDetailsPlayerSourcesMethods {
         const parser = state ? this.parserRegistry?.get?.(state.providerId) : null;
         if (!parser?.setPreferredTranslation || !translationId || translationId === state.activeTranslationId) return;
         parser.setPreferredTranslation(state.contextId, translationId, this.selectedMovie?.kinopoiskId);
-        if (state.providerId === 'hdrezka' && parser.changeTranslation) {
-            const video = this.elements.videoContainer.querySelector('video[data-progress-owner="canonical"]');
-            const selection = this.playbackController?.getSelection?.();
-            if (selection && Number.isFinite(video?.currentTime)) {
-                this.playbackController.setSelection({ ...selection, initialTimestamp: video.currentTime });
-            }
-            await parser.changeTranslation(this.elements.videoContainer, translationId);
-            // The parser publishes the completed state through the mounted
-            // player's event. Do not refresh a different provider after await.
-            return;
-        }
         await this.changeVideoSource(`parser:${state.providerId}`);
     }
 
@@ -917,7 +872,7 @@ class MovieDetailsPlayerSourcesMethods {
     /** «до 2160p», or the copy's kind the source named when it gives no height («WEB-DL»), or ''. */
     getSourceQualityText(providerId) {
         const height = this.getSourceQualityHeight(providerId);
-        if (height > 0) return `до ${height}p`;
+        if (height > 0) return say('source_quality_up_to', 'до {quality}', { quality: `${height}p` });
         return this.getSourceProbe(providerId)?.label || '';
     }
 
@@ -975,7 +930,6 @@ class MovieDetailsPlayerSourcesMethods {
      *             stloadi.live, allarknow.online): its player page, fetched as the parser's own
      *             probe is (the linkpp.ink mark gives it the site's Referer). Its `fileList`
      *             names each copy's kind and `uhd` for a 4K one: 2160p with `uhd`, else the kind;
-     *   HDRezka   one `streams` request through the open hdrezka.co tab: its [360p]…[1080p] list.
      * Collaps-family frames (*.ws/embed) answer a frame only, and Veoveo keeps its playlists
      * behind its own sign-in, so they stay without a picture. Results are kept six hours per
      * title in localStorage; the buttons update as answers come.
@@ -989,7 +943,7 @@ class MovieDetailsPlayerSourcesMethods {
         }
         const probes = this.sourceProbes;
         const isCurrent = () => this.sourceProbes === probes && String(this.selectedMovie?.kinopoiskId || '') === movieId;
-        // Every provider offered in the list, HDRezka too (its own player is not a frame source).
+        // Every provider offered in the list.
         const providers = [...new Set([...(this.elements?.sourceButtonsContainer?.querySelectorAll?.('.source-btn') || [])]
             .map(button => this.getSourceButtonProviderKey(button.dataset.value)).filter(Boolean))];
         const tasks = providers.filter(id => !(id in probes.byProvider) && !probes.running.has(id)).map(async providerId => {
@@ -1019,7 +973,6 @@ class MovieDetailsPlayerSourcesMethods {
     /** The one light request that tells a source's picture for this title, or null. */
     getSourceProbeJob(providerId) {
         const sources = (this.currentSources || []).filter(source => source?.parserId === providerId);
-        const first = sources[0];
         const height = value => window.SourceQualityMemory?.normalizeHeight?.(value) || 0;
         const fetchText = async url => {
             const response = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000) });
@@ -1034,33 +987,6 @@ class MovieDetailsPlayerSourcesMethods {
                 const best = Math.max(0, ...[...text.matchAll(/RESOLUTION=(\d+)x(\d+)/g)]
                     .map(([, width, tall]) => height(Math.max(Number(tall), Math.round(Number(width) * 9 / 16)))));
                 if (!best) throw new Error('no renditions');
-                return { height: best, label: '' };
-            };
-        }
-        if (providerId === 'hdrezka') {
-            const parser = this.parserRegistry?.get?.('hdrezka');
-            const movie = this.selectedMovie;
-            // While HDRezka itself plays, its player reports the real quality: no second streams request.
-            if (!parser?.service?.request || parser.accessRequired || !movie || this.activeSourceValue === 'parser:hdrezka') return null;
-            return async () => {
-                // Its page is not among the frame sources (HDRezka mounts its own player): the
-                // same search and details the player makes when it starts, then its streams.
-                let source = first?.type === 'custom' ? first : null;
-                if (!source) {
-                    const searchOpts = { mediaType: movie.type || 'movie', kinopoiskId: movie.kinopoiskId, tmdbId: movie.tmdbId || null, altName: movie.alternativeName || null };
-                    const found = parser.cachedSearch
-                        ? await parser.cachedSearch(movie.name || movie.alternativeName, movie.year, searchOpts)
-                        : await parser.search(movie.name || movie.alternativeName, movie.year, searchOpts);
-                    source = found
-                        ? (parser.cachedVideoSources ? await parser.cachedVideoSources(found) : await parser.getVideoSources(found))?.[0]
-                        : null;
-                }
-                const translationId = source?.metadata?.activeTranslationId;
-                if (!source?.url || !translationId) throw new Error('no page');
-                const details = await parser.service.request('streams', { url: source.url, translationId });
-                const ladder = window.HdrezkaProtocol?.qualities?.(details?.response) || [];
-                const best = Math.max(0, ...ladder.map(item => height(item.height)));
-                if (!best) throw new Error('no streams');
                 return { height: best, label: '' };
             };
         }
@@ -1210,10 +1136,6 @@ class MovieDetailsPlayerSourcesMethods {
         return found || Boolean(this.proPlayerEnabled && value === 'mediaplayer:torrent' && this.mediaPlayerReady && this.isTorrentAvailable());
     }
 
-    resetHlsRecoveryState() {
-        this.hlsPlaybackState = '';
-    }
-
     beginSourceSwitchRequest() {
         this.sourceLifecycleWatcher?.cancel?.();
         this.sourceLifecycleWatcher = null;
@@ -1229,13 +1151,15 @@ class MovieDetailsPlayerSourcesMethods {
     setPlayerSourceState(state, options = {}) {
         const lifecycle = window.PlayerSourceLifecycle;
         if (!lifecycle || !this.elements.videoContainer) return;
-        this.observePlayerMetrics?.(state, { requestId: this.sourceSwitchRequestId,
+        const lacksEpisode = options.reason === 'episode-unavailable';
+        if (lacksEpisode) this.noteEpisodeMissing?.(this.activeSourceValue);
+        else this.observePlayerMetrics?.(state, { requestId: this.sourceSwitchRequestId,
             parserId: this.getSourceButtonProviderKey(this.activeSourceValue), reason: options.reason || state });
-        if (this.proPlayerEnabled && !this.watchRoomController?.room && options.reason !== 'access-required' && ['error', 'unavailable'].includes(state)) {
+        if (this.proPlayerEnabled && !this.watchRoomController?.room && ['error', 'unavailable'].includes(state)) {
             options = { ...options, onTryOther: () => this.tryOtherWatchSource() };
             // A source without this one episode still plays the title: the viewer picks
             // another episode or presses «Другой источник», never a silent switch.
-            if (options.reason !== 'episode-unavailable') {
+            if (!lacksEpisode) {
                 const requestId = this.sourceSwitchRequestId;
                 void this.handleWatchSourceFailure(this.activeSourceValue, requestId, options.reason || state);
                 // The run has moved on by itself (the next source is loading) or has ended
@@ -1279,10 +1203,13 @@ class MovieDetailsPlayerSourcesMethods {
             onLifecycleState: (state, detail) => {
                 if (!isRequestCurrent()) return;
                 this.syncWatchEntry?.();
+                if (detail?.reason === 'episode-unavailable') {
+                    this.noteEpisodeMissing?.(url);
+                    return;
+                }
                 this.observePlayerMetrics?.(state, { requestId, parserId, reason: detail?.reason || state });
                 if (state === 'error' || state === 'unavailable') {
                     this.invalidateSourceCache(movieId);
-                    if (parserId === 'hdrezka' && this.refreshHdrezkaAccessActions()) return;
                     void this.handleWatchSourceFailure?.(url, requestId, detail?.reason || state);
                 }
             }
@@ -1361,7 +1288,7 @@ class MovieDetailsPlayerSourcesMethods {
         const isRequestCurrent = () => this.isSourceSwitchRequestCurrent(requestId, movieId);
 
         this.invalidateSourceCache(movieId);
-        this.setPlayerSourceState('loading', { message: 'Повторный поиск источников…' });
+        this.setPlayerSourceState('loading', { message: say('searching_again', 'Ищем источники заново…') });
 
         if (parserId) {
             const parser = this.parserRegistry.get(parserId);
@@ -1379,6 +1306,7 @@ class MovieDetailsPlayerSourcesMethods {
 
         this.parserRegistry.getAll().forEach(parser => parser.clearCache?.());
         this.currentSources = [];
+        this.sourcePreload = null;
         await this.preloadSources(movie);
         if (!isRequestCurrent()) return false;
 
@@ -1387,7 +1315,7 @@ class MovieDetailsPlayerSourcesMethods {
         if (replacement) return this.changeVideoSource(replacement.url);
 
         this.setPlayerSourceState('unavailable', {
-            message: 'Новые доступные источники не найдены.',
+            message: say('no_other_source', 'Других источников не нашлось.'),
             onRetry: () => this.forceResearchSources(failedUrl)
         });
         return false;
@@ -1404,11 +1332,9 @@ class MovieDetailsPlayerSourcesMethods {
         }
         if (this.proPlayerEnabled && userInitiated && !fromWatchRoom && this.watchRoomController?.room
             && !['owner', 'controller'].includes(this.watchRoomController.role)) return false;
-        if (url === MEDIA_PLAYER_TORRENT_SOURCE) {
-            if (!this.mediaPlayerReady && !(await this.refreshMediaPlayerReadiness())) return false;
-            return this.openTorrentPicker();
-        }
+        if (url === MEDIA_PLAYER_TORRENT_SOURCE) return this.openTorrentPicker();
         this.closeEpisodePicker();
+        if (this.refuseSpecialOnline?.()) return false;
 
         const movieId = String(this.selectedMovie?.kinopoiskId || '');
         const requestId = this.beginSourceSwitchRequest();
@@ -1416,6 +1342,7 @@ class MovieDetailsPlayerSourcesMethods {
             await this.revokeTorrentPlaybackSession();
             if (!this.isSourceSwitchRequestCurrent(requestId, movieId)) return false;
         }
+        if (userInitiated) this.closeTorrentPicker?.();
         this.manualRefreshRequestId = manualRetry ? requestId : null;
         this.sourceRefreshGeneration = (this.sourceRefreshGeneration || 0) + 1;
         if (this.proPlayerEnabled) {
@@ -1537,7 +1464,7 @@ class MovieDetailsPlayerSourcesMethods {
         const parser = this.parserRegistry.get(parserId);
         if (!parser) {
             console.error(`[Player] Parser "${parserId}" was not found`, { available: this.parserRegistry.getIds() });
-            this.renderPlayerPlaceholder(`Парсер "${parserId}" не найден`);
+            this.renderPlayerPlaceholder(say('source_failed', 'Не удалось загрузить источник.'));
             return false;
         }
 
@@ -1556,7 +1483,8 @@ class MovieDetailsPlayerSourcesMethods {
             existingEpisodeCount: entry.sources?.length || 0
         });
 
-        this.setPlayerSourceState('loading', { message: `Загрузка ${parser.name}…` });
+        const named = { source: parser.name };
+        this.setPlayerSourceState('loading', { message: say('loading_source_named', `Загрузка «${parser.name}»…`, named) });
         
         try {
             const name = targetMovie.name || targetMovie.alternativeName;
@@ -1603,9 +1531,8 @@ class MovieDetailsPlayerSourcesMethods {
             } else if (!reusedDiscoveredSources) {
                 // Use enhanced search if available (e.g. SeasonvarParser.searchBestMatch)
                 if (parser.searchBestMatch) {
-                    searchResult = await parser.searchBestMatch(name, targetMovie.alternativeName, targetMovie.year, {
-                        mediaType: requestedMediaType
-                    });
+                    searchResult = await parser.searchBestMatch(name, targetMovie.alternativeName, targetMovie.year,
+                        this.bestMatchOptions(targetMovie, requestedMediaType));
                 } else {
                     const searchTraceLabel = parserId === 'kinogo' ? '[KinogoSearchTrace]' : '[PlayerSearchTrace]';
                     console.log(`${searchTraceLabel} MovieDetails search dispatch`, {
@@ -1634,7 +1561,7 @@ class MovieDetailsPlayerSourcesMethods {
                             seasonNumber: selection?.seasonNumber ?? null,
                             altName: targetMovie.alternativeName || null
                         });
-                        if (searchResult || parserId === 'hdrezka' && parser.accessRequired) break;
+                        if (searchResult) break;
                     }
                 }
 
@@ -1651,16 +1578,8 @@ class MovieDetailsPlayerSourcesMethods {
                 if (String(this.selectedMovie?.kinopoiskId) !== movieId || this.playerRegistry[parserId] !== entry || !isRequestCurrent()) return false;
 
                 if (!searchResult) {
-                    if (parserId === 'hdrezka' && this.refreshHdrezkaAccessActions()) {
-                        this.setPlayerSourceState('error', {
-                            reason: 'access-required',
-                            message: 'Для HDRezka откройте сайт и оставьте вкладку открытой, затем повторите поиск.',
-                            onRetry: () => this.retryHdrezkaSource()
-                        });
-                        return false;
-                    }
                     this.setPlayerSourceState('unavailable', {
-                        message: `Ничего не найдено на ${parser.name}.`,
+                        message: say('not_on_source', `На «${parser.name}» этого видео нет.`, named),
                         onRetry: () => this.changeVideoSource(`parser:${parserId}`),
                         onResearch: () => this.forceResearchSources(`parser:${parserId}`, parserId)
                     });
@@ -1723,7 +1642,7 @@ class MovieDetailsPlayerSourcesMethods {
 
             if (!sources || sources.length === 0) {
                 this.setPlayerSourceState('unavailable', {
-                    message: `Источники не найдены на ${parser.name}.`,
+                    message: say('not_on_source', `На «${parser.name}» этого видео нет.`, named),
                     onRetry: () => this.changeVideoSource(`parser:${parserId}`),
                     onResearch: () => this.forceResearchSources(`parser:${parserId}`, parserId)
                 });
@@ -1738,37 +1657,12 @@ class MovieDetailsPlayerSourcesMethods {
             // DO NOT overwrite currentSources with episodes!
             this.currentEpisodes = sources;
 
-            // Part 7, 8, 9: Episode resolution
-            let resolvedEpisodeUrl = null;
-            let resolvedEpisodeNumber = null;
-            if (selection?.episodeNumber != null && sources && sources.length > 0) {
-                const targetEpNum = Number(selection.episodeNumber);
-                const extractEp = (s) => (parser.extractEpisodeNumber
-                    ? parser.extractEpisodeNumber(s)
-                    : (typeof SeasonvarParser !== 'undefined' && SeasonvarParser.extractEpisodeNumber
-                        ? SeasonvarParser.extractEpisodeNumber(s)
-                        : null));
-                let targetSource = sources.find(s => extractEp(s) === targetEpNum);
-                if (!targetSource) {
-                    const idx = targetEpNum - 1;
-                    if (idx >= 0 && idx < sources.length) {
-                        targetSource = sources[idx];
-                    }
-                }
-                if (targetSource) {
-                    resolvedEpisodeUrl = targetSource.url;
-                    resolvedEpisodeNumber = targetEpNum;
-                }
-            }
-
             console.log('[SeasonPickerTrace] Seasonvar resolution', {
                 parserId,
                 requestedSeason: selection?.seasonNumber,
                 requestedEpisode: selection?.episodeNumber,
                 effectiveSeasonUrl,
                 loadedEpisodeCount: sources?.length || 0,
-                resolvedEpisodeNumber,
-                resolvedEpisodeUrl,
                 firstEpisodeUrl: sources?.[0]?.url || null
             });
             if (parserId === 'kinogo') {
@@ -1777,8 +1671,6 @@ class MovieDetailsPlayerSourcesMethods {
                     requestedEpisode: selection?.episodeNumber ?? null,
                     effectiveSeasonUrl,
                     loadedSourceCount: sources?.length || 0,
-                    resolvedEpisodeNumber,
-                    resolvedEpisodeUrl,
                     firstSourceUrl: sources?.[0]?.url || null
                 })}`);
             }
@@ -1793,9 +1685,8 @@ class MovieDetailsPlayerSourcesMethods {
                 season: selection?.seasonNumber ?? null,
                 episode: selection?.episodeNumber ?? null,
                 resolvedSeasonNumber: selection?.seasonNumber ?? null,
-                resolvedEpisodeNumber: resolvedEpisodeNumber,
+                resolvedEpisodeNumber: selection?.episodeNumber ?? null,
                 resolvedSeasonUrl: effectiveSeasonUrl,
-                resolvedEpisodeUrl: resolvedEpisodeUrl,
                 resolvedTimestamp: this.broadcastEpisode ? 0 : (selection?.initialTimestamp || 0),
                 currentSourcesUrl: effectiveSeasonUrl,
                 onPlayerReady: () => {
@@ -1813,7 +1704,6 @@ class MovieDetailsPlayerSourcesMethods {
 
             if (parser.getPlayerType() === 'custom' || parser.renderPlayer !== BaseParserService.prototype.renderPlayer) {
                 // Parser has custom rendering (like Seasonvar with episode selector)
-                if (parserId === 'hdrezka') renderOptions.onProviderDubChange = id => this.onProviderDubChange(id);
                 const rendered = await parser.renderPlayer(this.elements.videoContainer, sources, renderOptions);
                 if (rendered === false) { this.populateSourceSelector(); return false; }
             } else {
@@ -1868,14 +1758,14 @@ class MovieDetailsPlayerSourcesMethods {
         } catch (e) {
             console.error(`[MovieDetails] ${parser.name} load error:`, e);
             if (isRequestCurrent()) {
-                const accessRequired = parserId === 'hdrezka' && this.refreshHdrezkaAccessActions();
-                if (parserId === 'hdrezka' && !accessRequired) this.populateSourceSelector();
-                if (!accessRequired) this.unavailableProviderIds?.add?.(parserId);
+                this.unavailableProviderIds?.add?.(parserId);
                 this.invalidateSourceCache(movieId);
                 this.setPlayerSourceState('error', {
-                    reason: accessRequired ? 'access-required' : 'provider-unavailable',
-                    message: accessRequired ? 'Для HDRezka откройте сайт и оставьте вкладку открытой, затем повторите поиск.' : `Ошибка загрузки ${parser.name}: ${e.message}`,
-                    onRetry: () => accessRequired ? this.retryHdrezkaSource() : this.changeVideoSource(`parser:${parserId}`),
+                    reason: 'provider-unavailable',
+                    message: navigator.onLine === false
+                        ? say('no_internet', 'Нет подключения к интернету.')
+                        : say('source_load_failed', `Не удалось получить видео с «${parser.name}».`, named),
+                    onRetry: () => this.changeVideoSource(`parser:${parserId}`),
                     onResearch: () => this.forceResearchSources(`parser:${parserId}`, parserId)
                 });
                 this.updatePlayerNavigationControls();
@@ -1940,9 +1830,8 @@ class MovieDetailsPlayerSourcesMethods {
             console.warn('[MovieDetails] The source site does not open:', origin);
             this.sourceLifecycleWatcher?.cancel?.();
             this.sourceLifecycleWatcher = null;
-            const fallback = 'Сайт источника не открывается в этом браузере.';
             window.PlayerSourceLifecycle?.setState(container, 'unavailable', {
-                message: window.PlayerLocale?.t?.('source_unreachable', {}, fallback) || fallback,
+                message: say('source_unreachable', 'Сайт источника не открывается в этом браузере.'),
                 onRetry: lifecycleOptions.onRetry,
                 onResearch: lifecycleOptions.onResearch,
                 onTryOther: lifecycleOptions.onTryOther
@@ -1953,7 +1842,7 @@ class MovieDetailsPlayerSourcesMethods {
     }
 
     async getLastSource(movieId) {
-        if (!movieId) return null;
+        if (!movieId || !await keepsChoice(movieId)) return null;
         try {
             const key = `lastSource_${movieId}`;
             const result = await chrome.storage.local.get([key]);
@@ -1974,7 +1863,7 @@ class MovieDetailsPlayerSourcesMethods {
     }
 
     async saveLastSource(movieId, sourceKey) {
-        if (!movieId || !sourceKey) return;
+        if (!movieId || !sourceKey || !await keepsChoice(movieId)) return;
         try {
             const key = `lastSource_${movieId}`;
             const data = {

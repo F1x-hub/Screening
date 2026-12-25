@@ -65,9 +65,6 @@ async function main() {
             }), true, 'all provider rows fit without hidden vertical clipping');
             await page.screenshot({ path: path.join(out, `${theme}-${width}.png`) });
             assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, `popover fits ${theme}/${width}: ${JSON.stringify(box)}`);
-            await page.keyboard.press('Escape');
-            assert.equal(await page.evaluate(() => document.activeElement.id), 'sourcePopoverToggle');
-            await page.locator('#sourcePopoverToggle').click();
             await page.locator('#outside').click();
             assert.equal(await page.locator('#sourcePopoverToggle').getAttribute('aria-expanded'), 'false');
             await page.evaluate(async () => {
@@ -78,8 +75,8 @@ async function main() {
             await page.locator('.player-diagnostics-trigger').click();
             await page.locator('dialog[open]').waitFor();
             assert.equal(await page.locator('dialog[open]').count(), 1);
-            await page.waitForFunction(() => document.querySelector('.player-diagnostics-summary')?.textContent.includes('готовности источника: 1'));
-            assert.ok((await page.locator('.player-diagnostics-summary').textContent()).includes('это не ошибка воспроизведения'));
+            await page.waitForFunction(() => document.querySelector('.player-diagnostics-summary') && document.querySelector('.player-diagnostics-summary tbody'));
+            assert.deepEqual(await page.locator('.player-diagnostics-summary tbody tr').first().locator('th, td').allTextContents(), ['kinogo', '1', '0', '0', '—', '—']);
             assert.equal(await page.locator('.player-diagnostics-dialog details').evaluate(node => node.open), false);
             await page.keyboard.press('Tab');
             await page.keyboard.press('Tab');
@@ -90,15 +87,12 @@ async function main() {
                 await PlayerMetrics.record('ttff', { providerId: 'animego', durationMs: 800 });
                 await manager.playerDiagnosticsPanel.refresh();
             });
-            const qoeSummary = await page.locator('.player-diagnostics-summary').textContent();
-            assert.ok(qoeSummary.includes('animego — Остановок для буферизации: 1'));
-            assert.ok(qoeSummary.includes('animego — Всего буферизация: 900 мс'));
-            assert.ok(qoeSummary.includes('animego (exact) — TTFF p50 / p95: 1000 мс / 1000 мс'));
-            assert.ok(qoeSummary.includes('kinogo (unknown) — TTFF p50 / p95: Нет данных'));
+            assert.deepEqual((await page.locator('.player-diagnostics-summary tbody tr').last().locator('th, td').allTextContents())
+                .map(text => text.replace(',', '.')), ['animego', '0', '0', '0', '0.8 с', '1 · 0.9 с']);
             await page.screenshot({ path: path.join(out, `diagnostics-${theme}-${width}.png`) });
             await page.locator('dialog [data-action="close"]').scrollIntoViewIfNeeded();
             const closeBox = await page.locator('dialog [data-action="close"]').boundingBox();
-            assert.ok(closeBox && closeBox.y >= 0 && closeBox.y + closeBox.height <= 780, 'long QoE summary leaves dialog controls reachable by scrolling');
+            assert.ok(closeBox && closeBox.y >= 0 && closeBox.y + closeBox.height <= 780, 'the report leaves the controls of the window reachable');
             await page.keyboard.press('Escape');
             await page.close();
         }

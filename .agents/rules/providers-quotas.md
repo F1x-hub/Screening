@@ -7,21 +7,32 @@
   `kinopoiskProxy` answers `KP_QUOTA_EXHAUSTED`, `KinopoiskService` maps it to
   `QuotaExhaustedError`, and `IdMappingService` leaves the remaining candidates unresolved without
   new attempts.
-- **Kinopoisk search**: `KinopoiskService` keeps Kinopoisk's own result order. GraphQL
-  (`KinopoiskGraphqlService`) answers first; its query texts are byte-exact copies of the site's,
-  since the server rejects others, and `tests/kinopoiskGraphqlService.test.cjs` pins them by
-  checksum. Hidden offscreen frames are the fallback: `SEARCH_FRAME_SLOTS` (2) run in parallel
+- **Kinopoisk search** (`KinopoiskService.searchMovies`): a first page without filters is Kinopoisk's
+  own search and keeps its order; later pages and filters are the API's (`searchByApi`).
+  Suggestions (`KinopoiskGraphqlService`, 0.2-0.7 s) are waited for alone for 1.5 s. When they fail,
+  stay silent or know no such title, the hidden search page and the API are asked side by side and
+  the first to find something wins; after a failure at once the page has 1.2 s alone, which spares
+  the quota. The API may be silent for `API_WAIT_MS`. Nobody answering throws, and is never an
+  empty list. `cardsOnly` takes the suggestions as they are and costs no API request (the popup, Random,
+  Admin); `cardsFirst` adds the whole films as a promise. A suggestion's `posterUrl` is the
+  untouched picture, up to 2 MB: draw it through `Utils.pictureAt`.
+- **Kinopoisk GraphQL**: the query texts are byte-exact copies of the site's, since the server rejects
+  others, so no field can be added; `tests/kinopoiskGraphqlService.test.cjs` pins them by checksum.
+- **Kinopoisk lists by ID** (`getMoviesByIdsBatch`, `getFilmCardsByIds`) name their fields with
+  `selectFields`: thirty whole films are megabytes, and the proxy refuses answers over 2 MB.
+- **Hidden Kinopoisk frames**: `SEARCH_FRAME_SLOTS` (2) run in parallel
   and results are routed by `requestId`. The scraper acts only in frames carrying
   `#agy_req_<id>`, and the ID ends at the first character that cannot belong to it because
   Kinopoisk appends `?socialAlias=...` for signed-in users. Among same-named results only the one
   whose localized and original titles both match counts; a nearer year alone decides nothing. A
   «ничего не найдено» page answers at once, and rating-required searches wait for the result
   cards' ratings to hydrate.
-- **Kinopoisk HTML pages** (film, awards, video, search): `fetch` them with
+- **Kinopoisk HTML pages** (film, awards, video): `fetch` them with
   `credentials: 'include'`. A request without Kinopoisk's cookies gets a 302 to
   `sso.passport.yandex.ru/push`, which the extension has no host permission for, so it fails
   with a CORS error. That 302 sets `disable_server_sso_redirect`, so one retry after a failed
-  first attempt passes.
+  first attempt passes. The search page's HTML holds no results: only a frame that runs its scripts
+  sees them.
 - **TMDB**: all requests go through `TMDBService`, and through `tmdbProxy` unless the ignored local
   config supplies a token. Requests abort after 12 s, and a page sends at most
   `TMDB_PROXY_MAX_CONCURRENT` (6) proxy requests at once because the proxy cold-starts instances
@@ -48,8 +59,8 @@
   twelve-year genre trend counts films whose genre is known (US table or cached match, read with
   `matchFilms(..., { search: false })`). Background answers repaint through requestAnimationFrame
   (a hidden tab repaints once visible); `render()` must never cause another repaint by itself,
-  skips identical markup and updates the panel in place (`paint`/`morphChildren`: rows keyed by
-  `data-mk`, bars by `data-key`), so focus, selection and posters survive; never go back to
+  skips identical markup and updates the panel in place (`repaint` from `shared/utils/repaint.js`,
+  rows and bars keyed by `data-key`), so focus, selection and posters survive; never go back to
   `innerHTML` replacement. Repaints wait while a pointer is down, because a button replaced
   between mousedown and mouseup loses its click. Data requests live in `requestData()`;
   «Рекорды» errors are per scope. Bar charts are drawn at their measured width (ResizeObserver),

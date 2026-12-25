@@ -158,8 +158,8 @@ class TitlePage {
 
     /** Leaves the player first: it saves its position while it goes away. */
     async putBack() {
-        await this.chrome.send('Page.navigate', { url: `${ORIGIN}/src/pages/update/update_instructions.html` }, this.session);
-        await this.waitFor(`location.pathname.endsWith('update_instructions.html') && document.readyState === 'complete'`, 10000);
+        await this.chrome.send('Page.navigate', { url: `${ORIGIN}/manifest.json` }, this.session);
+        await this.waitFor(`location.pathname === '/manifest.json' && document.readyState === 'complete'`, 10000);
         await this.eval(`(async () => {
             const kept = ${JSON.stringify(this.kept)};
             await chrome.storage.local.remove(kept.keys);
@@ -303,7 +303,7 @@ async function runTitle(chrome, id) {
 async function reloadExtension(chrome) {
     console.log('Reloading the extension.');
     const page = new TitlePage(chrome, 0);
-    const { targetId } = await chrome.send('Target.createTarget', { url: `${ORIGIN}/src/pages/update/update_instructions.html`, newWindow: true, width: 500, height: 400 });
+    const { targetId } = await chrome.send('Target.createTarget', { url: `${ORIGIN}/manifest.json`, newWindow: true, width: 500, height: 400 });
     page.session = (await chrome.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
     await sleep(800);
     await page.eval(`(setTimeout(() => chrome.runtime.reload(), 50), 'reloading')`);
@@ -313,7 +313,7 @@ async function reloadExtension(chrome) {
     // first title would fail on it: wait until a fresh page has the extension's APIs.
     const deadline = Date.now() + 20000;
     for (;;) {
-        const probe = await chrome.send('Target.createTarget', { url: `${ORIGIN}/src/pages/update/update_instructions.html`, newWindow: true, width: 500, height: 400 });
+        const probe = await chrome.send('Target.createTarget', { url: `${ORIGIN}/manifest.json`, newWindow: true, width: 500, height: 400 });
         let ready = false;
         try {
             const session = (await chrome.send('Target.attachToTarget', { targetId: probe.targetId, flatten: true })).sessionId;

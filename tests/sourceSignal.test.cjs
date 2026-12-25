@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 global.window = global;
+require('../src/shared/services/player/PlayerLocale.js');
 global.SourceQualityMemory = { normalizeHeight: value => (Number(value) >= 144 && Number(value) <= 4320 ? Math.round(Number(value)) : 0) };
 const { MovieDetailsPlayerSourcesMethods } = require(path.join(__dirname, '../src/pages/movie-details/PlayerSources.js'));
 
@@ -54,7 +55,7 @@ page.noteSourceSearchTime({ kinopoiskId: 404900 }, 'rutube', 500);
 page.noteSourceSearchTime({ kinopoiskId: 404900 }, 'rutube', 0);
 assert.deepEqual(page.sourceSearchTimes, { movieId: '404900', byProvider: { rutube: 1000 } });
 
-// Which sources can be asked: Rutube's playlist, HDRezka's streams, the Alloha balancer's page.
+// Which sources can be asked: Rutube's playlist, the Alloha balancer's page.
 page.parserRegistry = { get: () => null };
 page.currentSources = [
     { parserId: 'rutube', type: 'hls', url: 'https://bl.rutube.ru/route/x.m3u8' },
@@ -67,6 +68,5 @@ assert.equal(typeof page.getSourceProbeJob('rutube'), 'function');
 assert.equal(typeof page.getSourceProbeJob('alloha'), 'function');
 assert.equal(page.getSourceProbeJob('kinogo'), null, 'KinoGo plays its Collaps frame first: nothing to ask');
 assert.equal(page.getSourceProbeJob('veoveo'), null);
-assert.equal(page.getSourceProbeJob('hdrezka'), null, 'no HDRezka source, no request');
 
 console.log('sourceSignal.test.cjs: quality from the source then memory, a signal that tells sources apart');

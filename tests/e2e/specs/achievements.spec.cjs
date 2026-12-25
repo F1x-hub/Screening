@@ -37,13 +37,11 @@ async function seedRatings(uid, count) {
     }
 }
 
-async function prepare(page, extension, theme, { pending = false } = {}) {
-    await page.evaluate(([uid, mark]) => {
+async function prepare(page, extension, theme) {
+    await page.evaluate(uid => {
         localStorage.removeItem(`achievementsSyncedAt_${uid}`);
-        const writes = [chrome.storage.sync.set({ language: 'ru' })];
-        if (mark) writes.push(chrome.storage.local.set({ [`achievementsPending_${uid}`]: Date.now() }));
-        return Promise.all(writes);
-    }, [extension.user.uid, pending]);
+        return chrome.storage.sync.set({ language: 'ru' });
+    }, extension.user.uid);
     await setTheme(page, theme);
 }
 
@@ -118,7 +116,9 @@ test('a change on another page is counted there and announced with a way to the 
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await seedRatings(uid, 6);
-    await prepare(page, extension, 'dark', { pending: true });
+    await prepare(page, extension, 'dark');
+    // Right before leaving: Home counts a change by itself once it has been quiet for a few seconds.
+    await page.evaluate(uid => chrome.storage.local.set({ [`achievementsPending_${uid}`]: Date.now() }), uid);
     await page.goto(extension.url(RATINGS));
 
     const toast = page.locator('.utils-toast').filter({ hasText: 'Достижения подсчитаны по вашей истории' });

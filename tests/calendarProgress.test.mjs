@@ -201,7 +201,7 @@ assert.equal(normalizeProgress({ season: null, episode: 3 }).season, null);
             return { episodes: id === 50 ? { '1:8': { r: 9 } } : {} };
         }
     };
-    assert.deepEqual(await readRatedEpisodes(service, 'user-a', ['50', 50, '60', '70', 'x']), { 50: ['1:8'] });
+    assert.deepEqual(await readRatedEpisodes(service, 'user-a', ['50', 50, '60', '70', 'x']), { 50: ['1:8'], 60: [] });
     assert.deepEqual(await readRatedEpisodes(null, 'user-a', ['50']), {});
 }
 

@@ -8,6 +8,7 @@ import { bindWhatsNewSettings } from '../src/shared/components/WhatsNewSettings.
 import '../src/shared/services/WhatsNewPlaybackService.js';
 import gate from '../scripts/validate-whats-new.cjs';
 
+globalThis.Utils = { removeAfterExit: node => node.remove() };
 const Service = globalThis.WhatsNewService;
 const highlight = id => ({ id, title: { ru: `Заголовок ${id}`, en: `Title ${id}` }, text: { ru: 'Описание', en: 'Description' } });
 const entry = (version, count = 3) => ({ id: version, version, date: '2026-10-10', highlights: Array.from({ length: count }, (_, i) => highlight(String(i))) });
@@ -228,7 +229,7 @@ const unfinished = environment(unfinishedStore);
 await unfinished.dialog.open(); unfinished.dom.window.dispatchEvent(new unfinished.dom.window.Event('pagehide'));
 assert.equal(unfinishedStore.data.whatsNewV1.seenVersion, '1.3.5');
 await unfinished.dialog.open(); assert(unfinished.dialog.root); await unfinished.dialog.close(false);
-for (const path of ['admin/admin.html', 'options/options.html', 'update/update_instructions.html', 'offscreen/offscreen.html']) {
+for (const path of ['admin/admin.html', 'options/options.html', 'offscreen/offscreen.html']) {
     const env = environment(unfinishedStore, `https://extension.test/src/pages/${path}`);
     await env.dialog.open(); assert.equal(env.dialog.root, null);
 }
@@ -265,7 +266,9 @@ const broken = environment({ ...store(), async get() { throw new Error('storage 
 const originalWarn = console.warn; console.warn = () => {};
 try { await broken.dialog.open(); assert.equal(broken.dialog.root, null); } finally { console.warn = originalWarn; }
 const backdrop = environment(unfinishedStore); await backdrop.dialog.open();
-backdrop.dialog.root.click(); await new Promise(resolve => setImmediate(resolve));
+assert.equal(backdrop.dialog.root.tabIndex, -1, 'a press on the text keeps the focus, and with it Esc, in the window');
+backdrop.dialog.root.click(); assert(backdrop.dialog.root, 'a press that began inside the window does not close it');
+backdrop.dialog.root.dispatchEvent(new backdrop.document.defaultView.MouseEvent('mousedown')); await new Promise(resolve => setImmediate(resolve));
 assert.equal(backdrop.dialog.root, null);
 assert.equal(unfinishedStore.data.whatsNewV1.seenVersion, '1.3.6');
 
@@ -307,7 +310,10 @@ assert.equal(await make(store({whatsNewV1:{seenVersion:'1.3.5'}}), '1.3.6', [{..
 disposeSettings(); assert.equal(settingsStore.listeners.size, 0);
 assert.equal(locales.ru.whats_new.open_button, 'Открыть');
 assert.equal(locales.en.whats_new.open_button, 'Open');
-assert(!fs.readFileSync('src/shared/components/WhatsNewDialog.js', 'utf8').includes('innerHTML'));
+// The notes are text; the only markup is our own icons.
+assert.deepEqual(fs.readFileSync('src/shared/components/WhatsNewDialog.js', 'utf8').match(/^.*innerHTML.*$/gm).map(line => line.trim()), [
+    "close.innerHTML = globalThis.Icons?.CLOSE || '×';", "chevron.innerHTML = globalThis.Icons?.CHEVRON_RIGHT || '›';"
+]);
 const background = fs.readFileSync('src/background/background.js', 'utf8');
 assert(background.includes('observeInstallation(details)'), 'the installed version is recorded for What\'s New');
 assert(!background.includes('UpdateService'), 'the Extension Hub client confirms installs, not the old updater');

@@ -67,6 +67,8 @@ const vtt = 'WEBVTT\n\n00:00.000 --> 00:05.000\nFixture subtitle\n';
             panel.torrentPlaybackSession = { sessionId, hlsUrl: `${origin}/api/playback/sessions/${sessionId}/master.m3u8?token=${token}` };
             panel.statusErrors = [];
             panel.setTorrentSourceStatus = message => panel.statusErrors.push(message);
+            // Subtitles that fail are said over the film: its panel is closed while it plays.
+            Utils.showToast = message => { panel.statusErrors.push(message); return { dismiss() {} }; };
             panel.subtitleFor = (streamIndex, url) => ({ streamIndex, supported: true, language: streamIndex === 8 ? 'fr' : 'en',
                 url: url || `${origin}/api/playback/sessions/${sessionId}/subtitles/${streamIndex}.vtt?token=${token}` });
             panel.createVideo = () => {

@@ -241,31 +241,43 @@ html.season-newyear .popup-logo-img {
     background: linear-gradient(to bottom, var(--ny-sky-glow) 0, var(--ny-sky-fade) 560px);
 }
 
-.ny-sky__stars {
+/* The window's own width: a scrollbar that comes and goes with a dialog must not stretch the sky. */
+.ny-sky canvas,
+.ny-flight canvas,
+.ny-fx {
     position: absolute;
     top: 0;
     left: 0;
-    width: 100%;
+    width: 100vw;
     height: 720px;
 }
 
-.ny-sky__aurora {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
+.ny-sky .ny-sky__aurora {
     height: 620px;
     filter: blur(5px);
     -webkit-mask-image: linear-gradient(to bottom, #000000 56%, transparent 96%);
     mask-image: linear-gradient(to bottom, #000000 56%, transparent 96%);
 }
 
-.ny-sky__santa {
+/* Santa's sky lies in the page rather than in the window: scrolled during a pass, the page takes him along. */
+.ny-flight {
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
+    z-index: -1;
     width: 100%;
-    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
     visibility: hidden;
+}
+
+.ny-flight.is-on {
+    visibility: visible;
+}
+
+.ny-flight canvas {
+    top: var(--ny-flight-top, 0);
+    height: 100vh;
 }
 
 /*
@@ -374,8 +386,20 @@ html.season-newyear .popup-logo-img {
     aspect-ratio: 272 / 1124;
     background-repeat: no-repeat;
     background-size: 100% 100%;
-    will-change: transform;
-    animation: ny-fade-in 0.9s ease both;
+    /* It leans after the pointer (fx.js sets `translate`) and drifts up as the page scrolls. */
+    will-change: transform, translate;
+    transition: translate 0.9s cubic-bezier(0.22, 0.7, 0.3, 1);
+    animation: ny-fade-in 0.9s ease both, ny-wing-drift linear both;
+    animation-timeline: auto, scroll(root);
+    animation-range: normal, 0 2200px;
+}
+
+.ny-wing__far {
+    animation-range: normal, 0 5700px;
+}
+
+@keyframes ny-wing-drift {
+    to { transform: translateY(-40px); }
 }
 
 .season-newyear .ny-wing--left .ny-wing__far { background-image: url('../assets/seasonal/newyear/wing-far-left-dark.webp'); }
@@ -394,10 +418,7 @@ html.season-newyear .popup-logo-img {
 }
 
 .ny-fx {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
+    height: 100vh;
 }
 
 /* Snow on posters scrolls with the page, so it can never lag behind them. */
@@ -411,12 +432,16 @@ html.season-newyear .popup-logo-img {
     pointer-events: none;
 }
 
-.ny-piles canvas {
+/* One canvas for each card's snow; a row that scrolls sideways cuts and carries the snow of its cards. */
+.ny-piles canvas,
+.ny-piles__row {
     position: absolute;
     top: 0;
     left: 0;
-    display: block;
-    will-change: transform;
+}
+
+.ny-piles__row {
+    overflow: hidden;
 }
 
 /* ---------- Home: room in the sky for Santa, then the sign ---------- */
@@ -503,6 +528,12 @@ html.season-newyear .popup-logo-img {
     mask-image: linear-gradient(to bottom, #000000 56%, transparent 100%), linear-gradient(to right, rgba(0, 0, 0, 0.5), #000000 62%);
     -webkit-mask-composite: source-in;
     mask-composite: intersect;
+}
+
+.ny-marquee__aurora canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .ny-marquee__floor {
@@ -1382,7 +1413,8 @@ body.player-modal-open .ny-strip *::after {
         animation: none;
     }
 
-    .ny-tree__halo {
+    .ny-tree__halo,
+    .ny-wing__layer {
         transition: none;
     }
 }

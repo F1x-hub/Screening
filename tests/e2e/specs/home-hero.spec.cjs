@@ -1,6 +1,7 @@
 /**
  * Home's hero and «Популярное»: the tabs, the week's top that picks the film, and the
- * hero's actions. «Буду смотреть» must leave an existing bookmark's notes and heart alone.
+ * hero's actions. «Буду смотреть» must leave an existing bookmark's notes and heart alone,
+ * and «Отменить» puts back what a press replaced.
  */
 const { test, expect, emulator, waitForStillness } = require('../lib/fixtures.cjs');
 
@@ -47,6 +48,11 @@ test('popular tabs and the week top', async ({ page, extension }) => {
     await expect(page.locator('#home-hero-stage > [data-hero-index="2"] .home-hero__title')).toHaveText(name);
 });
 
+/** A bookmark this page did not make. */
+const seedBookmark = (extension, movieId, status) => emulator.putDocument(`favorites/${extension.user.uid}_${movieId}`, {
+    userId: extension.user.uid, movieId, movieTitle: 'Seeded', status, isFavorite: true, notes: 'keep me'
+});
+
 test('watchlist keeps an existing bookmark and adds a new one', async ({ page, extension }) => {
     await page.goto(extension.url(HOME));
     await waitForStillness(page);
@@ -64,28 +70,24 @@ test('watchlist keeps an existing bookmark and adds a new one', async ({ page, e
     await expect.poll(() => emulator.listDocuments('favorites')).toEqual([]);
 
     // An existing bookmark with notes and a heart: moved into the list, then back.
-    await page.evaluate(async ({ uid, movieId }) => {
-        const service = globalThis.firebaseManager.getFavoriteService();
-        await service.addToFavorites(uid, { movieId, name: 'Seeded', notes: 'keep me' }, 'watched', { isFavorite: true });
-    }, { uid: extension.user.uid, movieId });
+    await seedBookmark(extension, movieId, 'watched');
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => emulator.listDocuments('favorites')).toEqual([
         expect.objectContaining({ status: 'plan_to_watch', notes: 'keep me', isFavorite: true })
     ]);
-    await button.click();
+    await page.getByRole('button', { name: 'Отменить' }).last().click();
     await expect(button).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(() => emulator.listDocuments('favorites')).toEqual([
         expect.objectContaining({ status: 'watched', notes: 'keep me', isFavorite: true })
     ]);
 });
 
-test('watchlist shows the saved state and asks before deleting a note', async ({ page, extension }) => {
+test('watchlist shows the saved state, and taking a film out of the list keeps its heart', async ({ page, extension }) => {
     await page.goto(extension.url(HOME));
     await waitForStillness(page);
     const card = page.locator('#home-hero-stage > [data-hero-index="0"]');
     const button = card.locator('[data-hero-action="watchlist"]');
-    const dialog = page.getByRole('alertdialog', { name: 'Убрать из закладок?' });
 
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -96,25 +98,14 @@ test('watchlist shows the saved state and asks before deleting a note', async ({
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await expect(button).toHaveText('В списке');
 
-    // A bookmark this page did not make, with a note and a heart: taking it out of the
-    // list deletes it, so the page asks first.
-    await page.evaluate(async ({ uid, movieId }) => {
-        const service = globalThis.firebaseManager.getFavoriteService();
-        await service.addToFavorites(uid, { movieId, name: 'Seeded', notes: 'keep me' }, 'plan_to_watch', { isFavorite: true });
-    }, { uid: extension.user.uid, movieId });
+    await seedBookmark(extension, movieId, 'plan_to_watch');
     await page.reload();
     await expect(button).toHaveAttribute('aria-pressed', 'true');
     await button.click();
-    await expect(dialog).toBeVisible();
-    await dialog.locator('[data-confirm-dialog="cancel"]').click();
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(await emulator.listDocuments('favorites')).toEqual([
-        expect.objectContaining({ status: 'plan_to_watch', notes: 'keep me', isFavorite: true })
-    ]);
-    await button.click();
-    await dialog.locator('[data-confirm-dialog="confirm"]').click();
     await expect(button).toHaveAttribute('aria-pressed', 'false');
-    await expect.poll(() => emulator.listDocuments('favorites')).toEqual([]);
+    await expect.poll(() => emulator.listDocuments('favorites')).toEqual([
+        expect.objectContaining({ status: null, notes: 'keep me', isFavorite: true })
+    ]);
 
     // The next account must not inherit a pressed button.
     await button.click();
@@ -145,7 +136,7 @@ test('back from a film returns to the same tab, hero film and scroll position', 
     await page.locator('#popular-tab-series').click();
     await page.locator('[data-hero-select="2"]').click();
     await page.mouse.wheel(0, 320);
-    await expect.poll(() => page.evaluate(() => history.state?.homeView?.scrollY || 0)).toBeGreaterThan(200);
+    await expect.poll(() => page.evaluate(() => history.state?.place?.y || 0)).toBeGreaterThan(200);
     const scrollY = await page.evaluate(() => window.scrollY);
 
     await page.locator('#series-grid .movie-card-component .mc-poster-container').first().click();
@@ -238,7 +229,7 @@ test('no single Kinopoisk match offers the film page from «Буду смотр�
         home.dataController.homeMovieNavigationService.resolve = async () => null;
     });
     await card.locator('[data-hero-action="watchlist"]').click();
-    const toast = page.locator('.utils-toast').filter({ hasText: 'Не нашли этот фильм на Кинопоиске' });
+    const toast = page.locator('.utils-toast').filter({ hasText: /Не нашли «.+» на Кинопоиске/ });
     await expect(toast).toBeVisible();
     expect(await emulator.listDocuments('favorites')).toEqual([]);
     await toast.getByRole('button', { name: 'Открыть фильм' }).click();

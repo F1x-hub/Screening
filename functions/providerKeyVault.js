@@ -4,6 +4,8 @@ const { SecretManagerServiceClient } = require("@google-cloud/secret-manager");
 const MAX_SECRET_LENGTH = 4096;
 const PROVIDER_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 const KEY_ID_PATTERN = /^[a-f0-9-]{16,80}$/;
+const GRPC_NOT_FOUND = 5;
+const GRPC_FAILED_PRECONDITION = 9;
 
 function getFirebaseConfigProjectId() {
   const rawConfig = process.env.FIREBASE_CONFIG;
@@ -138,14 +140,17 @@ function createProviderKeyVault({ client = new SecretManagerServiceClient(), pro
       return Buffer.isBuffer(data) ? data.toString("utf8") : Buffer.from(data).toString("utf8");
     },
 
-    async disableVersion(versionName) {
-      const canonicalVersionName = normalizeSecretVersionReference(versionName, projectId);
-      return client.disableSecretVersion({ name: canonicalVersionName });
-    },
-
+    // Secret Manager refuses to destroy a version twice; one that is already gone counts as done.
     async destroyVersion(versionName) {
-      const canonicalVersionName = normalizeSecretVersionReference(versionName, projectId);
-      return client.destroySecretVersion({ name: canonicalVersionName });
+      const name = normalizeSecretVersionReference(versionName, projectId);
+      try {
+        await client.destroySecretVersion({ name });
+      } catch (error) {
+        if (error?.code === GRPC_NOT_FOUND) return;
+        if (error?.code !== GRPC_FAILED_PRECONDITION) throw error;
+        const [version] = await client.getSecretVersion({ name });
+        if (version?.state !== "DESTROYED") throw error;
+      }
     },
 
     async deleteSecret(secretNameValue) {

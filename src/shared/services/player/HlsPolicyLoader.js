@@ -11,7 +11,7 @@
         };
     }
 
-    function forProfile(profile = 'remote', { localManifestUrl, providerManifestUrl } = {}) {
+    function forProfile(profile = 'remote', { localManifestUrl } = {}) {
         // Decode before URL dot-segment normalization so encoded separators
         // cannot turn an in-directory URL into a sibling backend request.
         const scopeUrl = value => {
@@ -21,10 +21,10 @@
             return { origin: url.origin, pathname: path.pathname };
         };
         let localScope = null;
-        const scoped = profile === 'local' || profile === 'hdrezka';
+        const scoped = profile === 'local';
         if (scoped) {
             try {
-                const initial = global.UrlPolicy.check(profile === 'local' ? localManifestUrl : providerManifestUrl, { kind: 'manifest', profile });
+                const initial = global.UrlPolicy.check(localManifestUrl, { kind: 'manifest', profile });
                 if (initial.ok) {
                     const normalized = scopeUrl(initial.url);
                     const directory = new global.URL('.', normalized.origin + normalized.pathname).pathname;

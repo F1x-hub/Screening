@@ -51,8 +51,6 @@
     "https://*.solodcdn.com/*",
     "https://*.kodik-cdn.com/*",
     "https://*.kodik-storage.com/*",
-    "https://hdrezka.co/*",
-    "https://*.stream.voidboost.one/*",
     "https://www.kinopoisk.ru/*",
     "https://kinopoisk.ru/*",
     "https://*.kinopoisk.ru/*",
@@ -186,7 +184,6 @@
         "src/pages/calendar/calendar.html",
         "src/pages/collection/collection.html",
         "src/pages/profile/profile.html",
-        "src/pages/update/update_instructions.html",
         "src/pages/ratings/ratings.js",
         "src/popup/popup.html",
         "src/pages/settings/settings.html",
@@ -223,18 +220,6 @@
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "content_scripts": [
-    {
-      "matches": [
-        "https://hdrezka.co/*"
-      ],
-      "js": [
-        "src/shared/services/player/HdrezkaSessionService.js",
-        "content-scripts/hdrezka-session-bridge.js"
-      ],
-      "all_frames": true,
-      "world": "ISOLATED",
-      "run_at": "document_start"
-    },
     {
       "matches": [
         "https://www.kinopoisk.ru/new-search*",

@@ -40,7 +40,9 @@ body:has(> .news) { overflow-x: clip; overflow-y: visible; }
     align-items: start;
 }
 
-.news-bar { grid-area: bar; min-width: 0; margin-bottom: 24px; }
+.news-bar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; grid-area: bar; min-width: 0; margin-bottom: 24px; }
+.news-bar > :is(.news-tabs, .news-stale) { flex: 1 0 100%; }
+.news-types { min-width: 0; }
 .news-main { grid-area: feed; min-width: 0; }
 
 .news-side {
@@ -52,9 +54,19 @@ body:has(> .news) { overflow-x: clip; overflow-y: visible; }
 
 .news-side:empty { display: none; }
 
+/* A guest has nothing to search, filter or set. */
+.news[data-phase="signed-out"] :is(.page-header__actions, .news-bar) { display: none; }
+.news[data-phase="signed-out"] .news-layout { display: block; }
+
 /* ---------- Head: the title, the search and «Настроить» ---------- */
 .news-head { align-items: flex-end; }
 .news .page-header__sub strong { color: var(--ui-color-content); font-weight: 600; }
+
+@media (max-width: 480px) {
+    /* The date and «Прочитать все» take two lines here: both are held before the news arrive. */
+    .news .page-header__sub { min-height: 2lh; }
+}
+
 .news-search { width: 280px; cursor: var(--cursor-text, text); }
 .news-search__icon { display: inline-grid; flex: none; color: var(--ui-color-content-muted); }
 .news-search__icon svg { width: 16px; height: 16px; }
@@ -66,7 +78,12 @@ body:has(> .news) { overflow-x: clip; overflow-y: visible; }
    titles, so it is pressed next to a chosen section. */
 .news-tabs > .news-tab--mine { margin-inline-start: auto; }
 .news-tabs > .news-tab--mine svg { width: 16px; height: 16px; }
-.news-tabs > .news-tab--mine[aria-pressed="true"] { color: var(--ui-color-content); }
+
+/* A line of its own: the shared one stays under the chosen section. */
+.news-tabs > .news-tab--mine[aria-pressed="true"] {
+    anchor-name: none;
+    color: var(--ui-color-content);
+}
 
 .news-tabs > .news-tab--mine[aria-pressed="true"]::after {
     content: '';
@@ -81,23 +98,26 @@ body:has(> .news) { overflow-x: clip; overflow-y: visible; }
 
 .news-types:empty { display: none; }
 
-/* One quiet line: what the quick filters show or the settings hide; «Прочитать все» at its end. */
+/* One quiet line: what the quick filters show or the settings hide. Beside the chips while it
+   fits there, else under them. */
 .news .news-active {
     display: flex;
+    flex: 1 0 auto;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 12px;
-    min-height: 24px;
-    margin: 16px 0 0;
+    max-width: 100%;
+    min-height: 32px;
+    margin: 0;
     color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
 }
 
 .news .news-active:empty { display: none; }
-.news-active__end { margin-inline-start: auto; }
 
 .news-linkbtn {
-    min-height: 24px;
+    min-height: 32px;
+    margin-block: -6px;
     padding: 0 2px;
     border: 0;
     border-radius: var(--radius-sm);
@@ -575,7 +595,7 @@ body:has(> .news) { overflow-x: clip; overflow-y: visible; }
     place-items: center;
     width: 52px;
     height: 52px;
-    transform: translate(-50%, -50%);
+    translate: -50% -50%;
     border-radius: var(--radius-lg);
     background: rgba(9, 9, 11, 0.72);
     color: #fafafa;
@@ -785,6 +805,9 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
 }
 
 @media (max-width: 640px) {
+    .news-types { flex: 1 0 100%; }
+    .news .news-active { margin-top: 8px; }
+
     /* Phones: the picture goes above the text, so the text keeps the card's whole width. */
     .news-item__row { grid-template-columns: minmax(0, 1fr); padding: 12px; }
     .news-thumb,
@@ -863,6 +886,9 @@ button.news-play:focus-visible { outline: 2px solid var(--ui-color-content); out
     gap: 12px;
     padding: calc(14px + env(safe-area-inset-top, 0px)) 20px 14px;
     border-bottom: 1px solid var(--ui-color-border);
+    /* The panel clips, so it cannot keep the wheel itself. */
+    overflow: hidden;
+    overscroll-behavior: contain;
 }
 
 .news-panel__title {

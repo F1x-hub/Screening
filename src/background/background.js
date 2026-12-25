@@ -18,8 +18,6 @@ try {
     importScripts('../shared/services/WhatsNewPlaybackService.js');
     importScripts('../shared/services/KinopoiskGraphqlService.js');
     importScripts('../shared/services/ExternalRatingSync.js');
-    importScripts('../shared/services/player/HdrezkaProtocol.js');
-    importScripts('../shared/services/player/HdrezkaSessionService.js');
     importScripts('calendarReminders.js');
 } catch (e) {
     console.error('Failed to import scripts:', e);
@@ -72,39 +70,6 @@ if (typeof CalendarReminders !== 'undefined') {
         recordBgError('unhandledrejection', msg, reason?.stack, 'background.js');
     });
 })();
-
-// Hidden HTML discovery is separate from the closed CDN resolver. Only the
-// provider homepage, embedded by this extension, needs its X-Frame-Options
-// removed; other pages, CSP, origins and playback policies are unchanged.
-let _hdrezkaOffscreenInFlight = 0;
-
-if (typeof HdrezkaSiteSessionCoordinator !== 'undefined') {
-    let hdrezkaFrameRule;
-    const hdrezkaSiteSession = new HdrezkaSiteSessionCoordinator(chrome, async (action, input) => {
-        if (!hdrezkaFrameRule) {
-            hdrezkaFrameRule = chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [5070], addRules: [{
-                id: 5070, priority: 1,
-                action: { type: 'modifyHeaders', responseHeaders: [{ header: 'x-frame-options', operation: 'remove' }] },
-                condition: { regexFilter: '^https://hdrezka\\.co/(#movielist-hdrezka=[a-f0-9]+)?$', initiatorDomains: [chrome.runtime.id], resourceTypes: ['sub_frame'] }
-            }] }).catch(error => { hdrezkaFrameRule = null; throw error; });
-        }
-        await hdrezkaFrameRule;
-        cancelOffscreenIdleClose();
-        _hdrezkaOffscreenInFlight += 1;
-        try {
-            await ensureOffscreen();
-            return await chrome.runtime.sendMessage({ type: 'HDREZKA_OFFSCREEN_REQUEST', target: 'offscreen-hdrezka', action, input });
-        } finally {
-            _hdrezkaOffscreenInFlight = Math.max(0, _hdrezkaOffscreenInFlight - 1);
-            if (_hdrezkaOffscreenInFlight === 0) scheduleOffscreenIdleClose();
-        }
-    });
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-        if (!['HDREZKA_SITE_REQUEST', 'HDREZKA_OPEN_SITE'].includes(message?.type)) return false;
-        hdrezkaSiteSession.handleMessage(message, sender).then(sendResponse);
-        return true;
-    });
-}
 
 // External rating sync (IMDb, Kinopoisk): settings toggles, session detection
 // and per-provider retry queues.
@@ -195,8 +160,8 @@ void removeRetiredCollectionIconHistory();
 
 // Remove dead legacy cache versions and trim previously unbounded per-item caches once per schema sweep.
 const STORAGE_GC_MARKER_KEY = 'storageGcSweepVersion';
-const STORAGE_GC_VERSION = 1;
-const LEGACY_STORAGE_KEY_RE = /^(?:catalog_page_v[1-3]_|catalog_page_index_v[1-3]$|home_kp_html_mapping_v[1-4]$|home_discovery_cache_v1[0-5](?:_|$)|movie_card_ratings_v[1-3]$|ratings_sphere_poster_cache_meta_v1$|person_details_v[1-2]_|kp_movie_poster_html_v[1-2]_|the_numbers_box_office_v1_|tmdb_kp_mapping_cache_v1$)/;
+const STORAGE_GC_VERSION = 3;
+const LEGACY_STORAGE_KEY_RE = /^(?:average_ratings_(?:cache|timestamp|dict)$|averageRatings_|catalog_page_v[1-3]_|catalog_page_index_v[1-3]$|home_kp_html_mapping_v[1-4]$|home_discovery_cache_v1[0-5](?:_|$)|home_personal_preview_|home_rating_stats_v1_|home_community_top_v1$|movie_card_ratings_v[1-3]$|ratings_sphere_poster_cache_meta_v1$|person_details_v[1-2]_|kp_movie_poster_html_v[1-2]_|the_numbers_box_office_v1_|tmdb_kp_mapping_cache_v1$)/;
 
 async function runStorageGarbageCollection() {
     const storage = chrome?.storage?.local;
@@ -231,7 +196,7 @@ async function runStorageGarbageCollection() {
 
         await trimPrefix('local_movie_cache_', 120, 'local_movie_cache_index_v1',
             val => new Date(val?.lastUpdated || 0).getTime() || Number(val?.timestamp) || 0);
-        await trimPrefix('slim_movie_', 400, 'slim_movie_index_v1',
+        await trimPrefix('slim_movie_', 1000, 'slim_movie_index_v1',
             val => Number(val?.fetchedAt) || 0);
         await trimPrefix('kp_movie_poster_html_v3_', 250, 'kp_movie_poster_html_index_v3',
             val => Number(val?.timestamp) || 0);
@@ -256,6 +221,9 @@ chrome.runtime.onInstalled.addListener((details) => {
     updateIconFromStorage();
     setupAuthCheckAlarm();
     setupTheNumbersRefreshAlarm();
+    // Left in the browser by versions that had the HDRezka source: its request rule and found pages.
+    void chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [5070] }).catch(() => {});
+    void chrome.storage.local.remove('parserSearchCacheV1:hdrezka').catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
@@ -302,32 +270,16 @@ async function refreshTrackedTheNumbersMovies() {
 }
 
 // Listen for storage changes from other parts of the extension
-chrome.storage.onChanged.addListener(async (changes, areaName) => {
+chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'local') {
         if (changes.toolbarScheme && typeof IconUtils !== 'undefined') {
             IconUtils.updateExtensionIcon(changes.toolbarScheme.newValue);
         }
-        if (changes.animeRadioSource) {
-            const newSource = changes.animeRadioSource.newValue;
-            const STREAM_URLS = {
-                anison: 'https://pool.anison.fm/AniSonFM(320)?nocache=' + Date.now(),
-                radionami: 'https://relay.radionami.com/any-anime.ru'
-            };
-            if (newSource && STREAM_URLS[newSource]) {
-                try {
-                    const hasDoc = await chrome.offscreen.hasDocument();
-                    if (hasDoc) {
-                        await chrome.runtime.sendMessage({
-                            type: 'RADIO_SET_SOURCE', 
-                            streamUrl: STREAM_URLS[newSource],
-                            target: 'offscreen-radio' 
-                        });
-                    }
-                } catch (e) {
-                    console.error('[Background] Failed to update radio source:', e);
-                }
-            }
-        }
+        const onRadioError = error => console.error('[Background] The radio did not follow the settings:', error);
+        const stream = RADIO_STREAMS[changes.animeRadioSource?.newValue];
+        if (stream) handleRadioCommand({ type: 'RADIO_SET_SOURCE', streamUrl: stream() }).catch(onRadioError);
+        // Taken off the bar, it has no button left to stop it with.
+        if (changes.showAnimeRadio && !changes.showAnimeRadio.newValue) handleRadioCommand({ type: 'RADIO_STOP' }).catch(onRadioError);
     }
 });
 
@@ -448,30 +400,7 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         WhatsNewPlaybackService.inspect(chrome, sender.tab?.id).then(sendResponse).catch(() => sendResponse({ safe: false }));
         return true;
     }
-    if (message.action === 'getWatchlistByStatus') {
-        (async () => {
-            try {
-                const userRes = await chrome.storage.local.get(['user']);
-                const userId = userRes.user?.uid;
-                if (!userId) {
-                    return { success: true, items: [] };
-                }
-                const cacheKey = `bookmarks_cache_${userId}`;
-                const cached = await chrome.storage.local.get([cacheKey]);
-                const bookmarkList = cached[cacheKey]?.bookmarks || cached[cacheKey];
-                if (Array.isArray(bookmarkList)) {
-                    const status = message.status || 'watching';
-                    const items = bookmarkList.filter(item => item && (status === 'all' || item.status === status));
-                    return { success: true, items };
-                }
-                return { success: true, items: [] };
-            } catch (error) {
-                console.warn('[Background] Error loading items by status:', error);
-                return { success: false, error: error.message, items: [] };
-            }
-        })().then(sendResponse);
-        return true;
-    } else if (message.type === 'GET_ID_TOKEN') {
+    if (message.type === 'GET_ID_TOKEN') {
         getIdToken()
             .then(token => sendResponse({ success: true, token }))
             .catch(() => sendResponse({ success: false, error: 'AUTH_REQUIRED' }));
@@ -481,38 +410,14 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
             .then(token => sendResponse({ success: true, token: token }))
             .catch(error => sendResponse({ success: false, error: error.message }));
         return true;
-    } else if (message.type === 'CHECK_BOT_STATUS') {
-        fetch('https://movie-preview-bot.vercel.app/api/schedule')
-            .then(res => sendResponse({ ok: res.ok }))
-            .catch(() => sendResponse({ ok: false }));
-        return true;
-    } else if (message.type === 'SCHEDULE_ANNOUNCE') {
+    } else if (message.type === 'CHECK_BOT_STATUS' || message.type === 'SCHEDULE_ANNOUNCE') {
         // Only extension pages announce a screening, never a content script inside a site.
         if (sender.id !== chrome.runtime.id || sender.tab?.url && !sender.tab.url.startsWith(chrome.runtime.getURL(''))) {
             sendResponse({ success: false, error: 'forbidden' });
             return false;
         }
-        fetch('https://movie-preview-bot.vercel.app/api/schedule', {
-            method: 'POST',
-            headers: { 
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer KJjiiuj132ag'
-            },
-            body: JSON.stringify({
-                movie: message.movie,
-                scheduledAt: message.scheduledAt,
-                rawDateStr: message.rawDateStr,
-                // Optional poster with the screening stamp: { data: base64, contentType }.
-                ...(message.stampImage ? { stampImage: message.stampImage } : {})
-            })
-        })
-        .then(async (res) => {
-            const data = await res.json();
-            sendResponse({ success: res.ok, error: data.error });
-        })
-        .catch(err => {
-            sendResponse({ success: false, error: err.message });
-        });
+        const { type, ...announcement } = message;
+        askAnnounceBot(type === 'SCHEDULE_ANNOUNCE' ? announcement : null).then(sendResponse);
         return true;
     } else if (message.type === 'RADIO_GET_METADATA') {
         // Handle metadata fetch in background (not relay to offscreen)
@@ -605,6 +510,9 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
             });
         }
         return false;
+    } else if (message.type === 'ANIME_RADIO_CHANGED') {
+        if (!message.isPlaying) scheduleOffscreenIdleClose(15_000);
+        return false;
     } else if (message.target !== 'offscreen-radio' && message.type && message.type.startsWith('RADIO_')) {
         handleRadioCommand(message)
             .then(response => sendResponse(response))
@@ -619,9 +527,6 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
 // --- Offscreen Document Coordinator (Radio & Search Scraper) ---
 let _offscreenPromise = null;
 let _offscreenIdleTimer = null;
-let _radioVolume = 0.8;
-let _radioMuted = false;
-let _radioStreamUrl = '';
 const OFFSCREEN_IDLE_CLOSE_MS = 90_000;
 
 function cancelOffscreenIdleClose() {
@@ -635,15 +540,13 @@ function scheduleOffscreenIdleClose(delayMs = OFFSCREEN_IDLE_CLOSE_MS) {
     cancelOffscreenIdleClose();
     _offscreenIdleTimer = setTimeout(async () => {
         _offscreenIdleTimer = null;
-        if (_activeSearchRequests.size > 0 || _searchQueue.length > 0 || _hdrezkaOffscreenInFlight > 0) return;
+        if (_activeSearchRequests.size > 0 || _searchQueue.length > 0) return;
         try {
             const hasDoc = await chrome.offscreen.hasDocument();
             if (!hasDoc) return;
-            // Release any idle hidden HDRezka frame even if radio keeps the offscreen document open.
-            await chrome.runtime.sendMessage({ type: 'HDREZKA_OFFSCREEN_CLOSE', target: 'offscreen-hdrezka' }).catch(() => {});
             const state = await chrome.runtime.sendMessage({ type: 'RADIO_GET_STATE', target: 'offscreen-radio' }).catch(() => null);
             if (state?.isPlaying) return;
-            if (_activeSearchRequests.size > 0 || _searchQueue.length > 0 || _hdrezkaOffscreenInFlight > 0) return;
+            if (_activeSearchRequests.size > 0 || _searchQueue.length > 0) return;
             await chrome.offscreen.closeDocument();
         } catch {
             // Offscreen already closed or unavailable.
@@ -652,49 +555,24 @@ function scheduleOffscreenIdleClose(delayMs = OFFSCREEN_IDLE_CLOSE_MS) {
     _offscreenIdleTimer?.unref?.();
 }
 
+const RADIO_STREAMS = {
+    // A new address for every start: the server may answer an old one from a cache.
+    anison: () => `https://pool.anison.fm/AniSonFM(320)?nocache=${Date.now()}`,
+    radionami: () => 'https://relay.radionami.com/any-anime.ru'
+};
+
+/** The player lives in the offscreen page. This worker sleeps in between and remembers nothing: the pages keep the volume. */
 async function handleRadioCommand(message) {
-    const hasDoc = await chrome.offscreen.hasDocument();
-    if (message.type === 'RADIO_GET_STATE') {
-        if (!hasDoc) {
-            return { isPlaying: false, volume: _radioVolume, isMuted: _radioMuted, streamUrl: _radioStreamUrl };
-        }
-        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
-    }
-    if (message.type === 'RADIO_STOP') {
-        if (!hasDoc) return { success: true };
-        const res = await chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
-        scheduleOffscreenIdleClose(15_000);
-        return res;
-    }
-    if (message.type === 'RADIO_SET_VOLUME') {
-        _radioVolume = Math.min(1, Math.max(0, Number(message.volume) || 0));
-        if (!hasDoc) return { success: true };
-        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
-    }
-    if (message.type === 'RADIO_SET_MUTED') {
-        _radioMuted = Boolean(message.muted);
-        if (!hasDoc) return { success: true };
-        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
-    }
-    if (message.type === 'RADIO_SET_SOURCE') {
-        _radioStreamUrl = message.streamUrl || '';
-        if (!hasDoc) return { success: true, resumed: false };
-        return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
-    }
+    const command = { ...message, target: 'offscreen-radio' };
     if (message.type === 'RADIO_PLAY') {
+        const { animeRadioSource } = await chrome.storage.local.get('animeRadioSource');
+        command.streamUrl = (RADIO_STREAMS[animeRadioSource] || RADIO_STREAMS.anison)();
         cancelOffscreenIdleClose();
-        if (message.streamUrl) _radioStreamUrl = message.streamUrl;
         await ensureOffscreen();
-        return chrome.runtime.sendMessage({
-            ...message,
-            streamUrl: message.streamUrl || _radioStreamUrl,
-            volume: _radioVolume,
-            muted: _radioMuted,
-            target: 'offscreen-radio'
-        });
+    } else if (!await chrome.offscreen.hasDocument()) {
+        return { success: true, isPlaying: false };
     }
-    if (!hasDoc) return { success: false, error: 'Offscreen not active' };
-    return chrome.runtime.sendMessage({ ...message, target: 'offscreen-radio' });
+    return chrome.runtime.sendMessage(command);
 }
 // Hidden Kinopoisk frames work in parallel: one page load no longer waits for
 // the previous card's load. Two slots keep the request rate modest.
@@ -1234,6 +1112,39 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 // --- Spotify Integration ---
 let spotifyAccessToken = null;
 let spotifyTokenExpiration = 0;
+
+const SCREENING_ANNOUNCE_URL = 'https://us-central1-movielistdb-13208.cloudfunctions.net/screeningAnnounce';
+const ANNOUNCE_REFUSALS = {
+    AUTH_REQUIRED: 'Вход устарел. Войдите снова.',
+    ADMIN_REQUIRED: 'Анонсы отправляет только администратор.',
+    NOT_CONFIGURED: 'На сервере не задан секрет бота ANNOUNCE_BOT_SECRET.',
+    BOT_SECRET_REJECTED: 'Бот не принял секрет: ANNOUNCE_BOT_SECRET на сервере и API_SECRET на Vercel должны совпадать.',
+    BOT_UNAVAILABLE: 'Бот не отвечает.'
+};
+
+/**
+ * The announcement bot, through the function that checks the administrator and holds the bot's secret.
+ * @param {Object|null} announcement - null only asks whether the bot is there
+ * @returns {Promise<{ success: boolean, error?: string }>}
+ */
+async function askAnnounceBot(announcement = null) {
+    const token = await getIdToken().catch(() => null);
+    if (!token) return { success: false, error: ANNOUNCE_REFUSALS.AUTH_REQUIRED };
+    try {
+        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+        const response = await fetch(SCREENING_ANNOUNCE_URL, announcement
+            ? { method: 'POST', headers, body: JSON.stringify(announcement) }
+            : { headers });
+        if (response.ok) return { success: true };
+        const { code, message } = (await response.json().catch(() => null))?.error || {};
+        if (!code && response.status === 404) return { success: false, error: 'Функция screeningAnnounce не развёрнута на сервере.' };
+        return { success: false, error: ANNOUNCE_REFUSALS[code] || (code === 'BOT_REFUSED' && message) || 'Не удалось отправить анонс.' };
+    } catch (error) {
+        console.warn('[Background] Announcement bot:', error.message);
+        return { success: false, error: 'Нет связи с сервером. Повторите попытку.' };
+    }
+}
+// end of the announcement bot
 
 async function getSpotifyToken() {
     // Return valid cached token

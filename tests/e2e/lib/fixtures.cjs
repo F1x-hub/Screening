@@ -4,7 +4,7 @@ const { test: base, expect } = require('@playwright/test');
 const { launchExtensionContext } = require('../../helpers/extensionContext.cjs');
 const config = require('./config.cjs');
 const { installInitScripts } = require('./initScripts.cjs');
-const { installTmdb, emulator } = require('./externalWorld.cjs');
+const { installTmdb, installFirestoreRest, emulator } = require('./externalWorld.cjs');
 const { prepareUblockCopy, waitForUblockRules } = require('./ublock.cjs');
 const { kinopoiskMappings } = require('./catalog.cjs');
 const { startFilmstrip, renderFilmstrip, measureBrightness } = require('./filmstrip.cjs');
@@ -38,9 +38,9 @@ async function signIn(page, extensionId, user) {
     // The guard against ever testing on production data.
     if (projectId !== config.PROJECT_ID) throw new Error(`Refusing to run against Firebase project "${projectId}"`);
     // Every journey then starts the way a returning user's does: from the Home
-    // cache, with the personal preview and the name already known. The last two
+    // cache, with the lists and the name already known. The last two
     // come from Firestore, about 400 ms after the sign-in itself.
-    const returningUserKeys = ['authToken', 'home_discovery_cache_v16', `home_personal_preview_v2_${user.uid}`, 'userDisplayCache'];
+    const returningUserKeys = ['authToken', 'home_discovery_cache_v16', `bookmarks_cache_${user.uid}`, 'userDisplayCache'];
     for (const key of returningUserKeys) {
         await expect.poll(() => stored(page, key), `${key} is saved`).toBeTruthy();
     }
@@ -55,11 +55,12 @@ function watchForPageErrors(page, { ownCodeOnly = false } = {}) {
     return errors;
 }
 
-/** Loaded and still: images and finite animations have all finished. */
+/** Loaded and still: images and finite animations have all finished. What scrolling drives (the fading edges of the tabs) never ends. */
 async function waitForStillness(page, quietMs = 400) {
     await page.waitForFunction(ms => {
         const busy = () => [...document.images].some(image => image.loading !== 'lazy' && !image.complete)
             || document.getAnimations().some(animation => animation.playState === 'running'
+                && animation.timeline === document.timeline
                 && animation.effect?.getComputedTiming?.().iterations !== Infinity);
         const state = globalThis.__e2eStillSince ||= { since: performance.now() };
         if (busy()) state.since = performance.now();
@@ -67,6 +68,9 @@ async function waitForStillness(page, quietMs = 400) {
     }, quietMs, { polling: 100 });
     await page.evaluate(() => { delete globalThis.__e2eStillSince; });
 }
+
+/** What moved by itself since the page opened: `score` is the sum of the layout shifts no input explains. */
+const movedBy = async page => summarizeShifts((await page.evaluate(() => globalThis.__e2eMotion.read())).shifts);
 
 /** Takes effect on the next load, for specs where that load is the one being measured. */
 async function storeTheme(page, theme) {
@@ -138,6 +142,7 @@ const test = base.extend({
             live: liveNetwork
         });
         await installTmdb(harness.context);
+        await installFirestoreRest(harness.context);
         await seedReturningUser(harness.worker);
         const ublockState = ublockPath ? await waitForUblockRules(harness.context) : null;
         try {
@@ -240,4 +245,4 @@ const test = base.extend({
     }
 });
 
-module.exports = { test, expect, emulator, setTheme, storeTheme, stored, waitForStillness };
+module.exports = { test, expect, emulator, movedBy, setTheme, storeTheme, stored, waitForStillness };

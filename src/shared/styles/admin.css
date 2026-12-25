@@ -292,6 +292,10 @@ body.admin-page-body {
     gap: 4px 12px;
 }
 
+.pane-actions .result-count:empty {
+    display: none;
+}
+
 .admin-main p.result-count {
     margin: 0;
     line-height: 1.5;
@@ -1018,11 +1022,13 @@ body.admin-page-body {
 
 .reports-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
 }
 
 .report-card {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
 }
 
@@ -1052,6 +1058,26 @@ a.report-url:hover {
     text-decoration: underline;
 }
 
+.report-from,
+.report-page {
+    display: flex;
+    min-width: 0;
+}
+
+.report-actions .btn {
+    flex: none;
+}
+
+.report-page {
+    margin-right: auto;
+    font-size: var(--font-size-sm);
+}
+
+.report-target {
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+}
+
 .report-text {
     color: var(--ui-color-content);
     font-size: var(--font-size-md);
@@ -1063,14 +1089,24 @@ a.report-url:hover {
 .report-photo {
     width: 120px;
     height: 80px;
+    padding: 0;
+    border: 0;
     border-radius: var(--radius-md);
     background: var(--ui-color-surface-strong);
-    object-fit: contain;
+    overflow: hidden;
     cursor: zoom-in;
+}
+
+.report-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
 }
 
 .report-actions {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
     gap: 8px;
 }
@@ -2125,6 +2161,10 @@ a.report-url:hover {
     margin-bottom: 15px;
 }
 
+.live-planner__heading > .btn {
+    flex: none;
+}
+
 .live-planner__surface {
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-xl);
@@ -2970,7 +3010,15 @@ a.report-url:hover {
     }
 
     .live-planner__zoom .sort-control {
-        width: 100px;
+        width: 120px;
+    }
+
+    .report-actions {
+        flex-wrap: wrap;
+    }
+
+    .report-page {
+        flex: 1 1 100%;
     }
 
     .live-library .live-source__text small {
@@ -3092,6 +3140,51 @@ a.report-url:hover {
     .comment-reaction-delete {
         grid-column: 3;
         grid-row: 1 / span 2;
+    }
+
+    /* A request keeps who asks and the answer; the buttons go under the name. */
+    .approvals-table .col-extra,
+    .approvals-table thead .admin-text-right {
+        display: none;
+    }
+
+    .approvals-table:is(table),
+    .approvals-table :is(thead, tbody) {
+        display: block;
+    }
+
+    .approvals-table thead tr {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr);
+    }
+
+    .approvals-table.approvals-table .col-checkbox {
+        width: auto;
+    }
+
+    .approvals-table tbody tr:has(.col-actions) {
+        display: grid;
+        grid-template-columns: 40px minmax(0, 1fr);
+        align-items: center;
+        border-bottom: 1px solid var(--ui-color-border);
+    }
+
+    .approvals-table tbody tr:last-child {
+        border-bottom: 0;
+    }
+
+    .approvals-table.approvals-table tbody td {
+        border-bottom: 0;
+    }
+
+    .approvals-table.approvals-table tbody .col-actions {
+        grid-column: 2;
+        width: auto;
+        padding-top: 0;
+    }
+
+    .approvals-table .admin-actions--end {
+        justify-content: flex-start;
     }
 
     /* A key is a card of labelled rows instead of a seven-column table. */

@@ -1,3 +1,8 @@
+/**
+ * Home's personal parts: what this browser keeps of the saved account is on the page before Firebase
+ * confirms the sign-in, the database completes it, and a change of the account, of another tab or of the
+ * language is drawn in place. The renderer's own rules (keyed cards, focus, ratings kept on a card) follow.
+ */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -7,11 +12,8 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
-function deferred() {
-    let resolve, reject;
-    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-    return { promise, resolve, reject };
-}
+const offline = () => Promise.reject(Object.assign(new Error('offline'), { code: 'unavailable' }));
+const NUMBERS = { totalRatings: 2, averageRating: 8, watchingCount: 1 };
 function movie(id, title = `Movie ${id}`) {
     return {
         id: `favorite-${id}`, movieId: id, createdAt: 100000 - id,
@@ -19,6 +21,11 @@ function movie(id, title = `Movie ${id}`) {
             posterUrl: `https://image.tmdb.org/t/p/w342/${id}.jpg` }
     };
 }
+const watching = (id, title) => ({ ...movie(id, title), status: 'watching' });
+const planned = (id, title) => ({ ...movie(id, title), status: 'plan_to_watch' });
+const rating = (uid, movieId, score, seconds = movieId) => ({
+    id: `${uid}_${movieId}`, userId: uid, movieId, rating: score, createdAt: { __ts: [seconds, 0] }, updatedAt: { __ts: [seconds, 0] }
+});
 function personal(uid, watching = [movie(1), movie(2)], watchlist = [movie(3)]) {
     return {
         isAuthenticated: true, userId: uid, hasContent: watching.length + watchlist.length > 0,
@@ -26,38 +33,46 @@ function personal(uid, watching = [movie(1), movie(2)], watchlist = [movie(3)]) 
     };
 }
 
-// Only external IO and unrelated carousel/page-state helpers are controlled.
-// Cards, enrichment, renderer, data controller and lifecycle are real source.
-function harness() {
+/**
+ * Only the outside is controlled: the browser's storage, the database (`server`, with `hold` to delay or
+ * fail one kind of read) and Firebase's answer about the sign-in. Cards, enrichment, services, renderer,
+ * data controller and the page are the real source.
+ */
+function harness({ saved = null, visitor = Promise.resolve(saved && { uid: saved }) } = {}) {
     const dom = new JSDOM(read('src/pages/home/home.html'), { url: 'https://home.test/' });
-    const document = dom.window.document;
+    const { window } = dom;
+    const { document } = window;
     const store = {};
-    const writes = [];
-    const favoriteReads = [];
     const observers = [];
     const storageListeners = new Set();
     const timers = new Map();
     let timerId = 0;
-    let user = null;
-    let favoriteRead = async () => [];
-    let authRead = async () => user;
-    let storageRead = async keys => Object.fromEntries(keys.map(key => [key, structuredClone(store[key])]));
+    const announce = changes => storageListeners.forEach(listener => listener(changes, 'local'));
     const storage = {
-        get(keys, callback) {
-            const promise = storageRead(Array.isArray(keys) ? keys : [keys]);
-            promise.then(result => callback?.(result), () => callback?.({}));
-            return promise;
+        // The rating enrichment asks with a callback.
+        async get(keys, callback) {
+            const found = structuredClone(Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, store[key]])));
+            callback?.(found);
+            return found;
         },
+        getKeys: async () => Object.keys(store),
         async set(values, callback) {
-            const plain = structuredClone(values);
+            const plain = JSON.parse(JSON.stringify(values));
             Object.assign(store, plain);
-            writes.push(plain);
             callback?.();
+            announce(Object.fromEntries(Object.entries(plain).map(([key, newValue]) => [key, { newValue: structuredClone(newValue) }])));
         },
         async remove(keys, callback) {
-            for (const key of Array.isArray(keys) ? keys : [keys]) delete store[key];
+            for (const key of [].concat(keys)) delete store[key];
             callback?.();
+            announce(Object.fromEntries([].concat(keys).map(key => [key, {}])));
         }
+    };
+    const server = { bookmarks: {}, ratings: {}, community: [], hold: {}, asked: [] };
+    const answer = async (kind, uid, value) => {
+        server.asked.push(`${kind} ${uid}`);
+        await server.hold[kind]?.(uid);
+        return structuredClone(value());
     };
     class ControlledIntersectionObserver {
         constructor(callback) { this.callback = callback; this.targets = new Set(); observers.push(this); }
@@ -66,45 +81,79 @@ function harness() {
         disconnect() { this.targets.clear(); }
         emit(target, isIntersecting) { this.callback([{ target, isIntersecting }]); }
     }
-    const favoriteService = {
-        getFavorites(uid, status, sort, order, options) {
-            favoriteReads.push({ uid, status, options });
-            return favoriteRead(uid, status);
-        }
-    };
     const firebaseManager = {
-        isAuthReady: true,
-        getCurrentUser: () => user,
-        waitForAuthReady: timeout => authRead(timeout),
-        getFavoriteService: () => favoriteService,
+        savedUserId: async () => saved,
+        getVisitor: () => visitor,
+        getCurrentUser: () => null,
+        // A database behind the light reads and the SDK's one.
+        db: { collection: () => {
+            let uid;
+            const query = {
+                where(field, operator, value) { uid ??= value; return query; },
+                async get() {
+                    const list = await answer('bookmarks', uid, () => server.bookmarks[uid] || []);
+                    return { forEach: draw => list.forEach(({ id, ...data }) => draw({ id, data: () => data })) };
+                }
+            };
+            return query;
+        } },
+        countDocuments(collection, where) {
+            const [{ value: uid }, { value: status } = {}] = [].concat(where);
+            return answer('counts', uid, () => (status
+                ? (server.bookmarks[uid] || []).filter(item => item.status === status)
+                : server.ratings[uid] || []).length).catch(() => null);
+        },
+        async queryFields(collection, { where: [[, , uid], since] }) {
+            const rows = await answer('ratings', uid, () => server.ratings[uid] || []);
+            const text = value => new Date(value.__ts[0] * 1000).toISOString();
+            return { next: null, rows: rows.map(row => ({ ...row, createdAt: text(row.createdAt), updatedAt: text(row.updatedAt) }))
+                .filter(row => !since || (since[0] === 'updatedAt' && new Date(row.updatedAt) >= since[2])) };
+        },
+        getFavoriteService: () => (firebaseManager.favorites ||= new context.FavoriteService(firebaseManager)),
+        getRatingService: () => (firebaseManager.ratings ||= new context.RatingService(firebaseManager)),
         getKinopoiskService: () => ({}),
         getHomeCacheService: () => ({ getDiscoveryData: async () => ({ data: {} }) }),
-        getMovieCacheService: () => ({ getMoviesByAvgRating: async () => ({ movies: [] }), getMostRatedMovies: async () => [] })
+        getMovieCacheService: () => ({
+            getMoviesByAvgRating: async () => ({ movies: await answer('community', '', () => server.community) }),
+            getMostRatedMovies: async () => answer('community', '', () => []),
+            getLocalCachedMovies: async () => ({})
+        })
     };
-    dom.window.i18n = { get: key => key, currentLocale: 'ru' };
-    dom.window.firebaseManager = firebaseManager;
+    window.i18n = { get: key => key, currentLocale: 'ru' };
+    window.firebaseManager = firebaseManager;
     const context = vm.createContext({
-        window: dom.window, document, HTMLElement: dom.window.HTMLElement,
+        ProgressService: require('../src/shared/services/ProgressService.js').ProgressService,
+        window, document, HTMLElement: window.HTMLElement, MutationObserver: window.MutationObserver, localStorage: window.localStorage,
+        navigator: { locks: navigator.locks }, structuredClone,
         console: { log() {}, info() {}, warn() {}, error() {} },
+        firebase: { firestore: { Timestamp: class Timestamp {
+            constructor(seconds, nanoseconds) { Object.assign(this, { seconds, nanoseconds }); }
+            static fromMillis(ms) { return new Timestamp(Math.floor(ms / 1000), 0); }
+            toMillis() { return this.seconds * 1000; }
+        } } },
         chrome: {
-            storage: { local: storage, onChanged: {
-                addListener: listener => storageListeners.add(listener),
-                removeListener: listener => storageListeners.delete(listener)
-            } },
+            storage: { local: storage, onChanged: { addListener: listener => storageListeners.add(listener) } },
             runtime: { getURL: value => `https://home.test/${value}` }
         },
         IntersectionObserver: ControlledIntersectionObserver,
         setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; },
         clearTimeout: id => timers.delete(id),
         Utils: {
-            createPageStateManager: () => ({ showContent() {}, showError() {} }),
-            bindMovieCardNavigation() {},
-            extractKinopoiskId: item => Number(item?.kinopoiskId || item?.movieId) || null
-        }
+            createPageStateManager: () => ({ showContent() {}, showError(error) { throw error; } }),
+            keepPlace: () => ({}),
+            filmUrl: film => `https://home.test/film?movieId=${film.movieId}`,
+            extractKinopoiskId: item => Number(item?.kinopoiskId || item?.movieId) || null,
+            posterHtml: require('../src/shared/utils/Utils.js').posterHtml,
+            genreNames: require('../src/shared/utils/Utils.js').genreNames,
+            filmTitles: require('../src/shared/utils/Utils.js').filmTitles,
+            formatDecimal: require('../src/shared/utils/Utils.js').formatDecimal
+        },
+        TMDBService: require('../src/shared/services/TMDBService.js')
     });
     for (const [file, name] of [
         ['src/shared/components/MovieCard.js', 'MovieCard'],
         ['src/shared/services/FavoriteService.js', 'FavoriteService'],
+        ['src/shared/services/RatingService.js', 'RatingService'],
         ['src/shared/services/MovieRatingsEnrichmentService.js', 'MovieRatingsEnrichmentService'],
         ['src/pages/home/HomeDataController.js', 'HomeDataController'],
         ['src/pages/home/HomeRenderer.js', 'HomeRenderer']
@@ -115,10 +164,10 @@ function harness() {
     vm.runInContext(`${homeCode.slice(0, bootstrap)}\nglobalThis.HomePage = HomePage;`, context, { filename: 'home.js' });
     const page = new context.HomePage();
     const element = id => document.getElementById(id);
-    const cards = (id = 'personal-tier') => Array.from(element(id).querySelectorAll('.movie-card-component'));
+    const cards = (id = 'personal-tier') => Array.from(element(id)?.querySelectorAll('.movie-card-component') || []);
     const card = id => element('personal-tier').querySelector(`.movie-card-component[data-movie-id="${id}"]`);
     const mutations = (container, callback) => {
-        const observer = new dom.window.MutationObserver(() => {});
+        const observer = new window.MutationObserver(() => {});
         observer.observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
         callback();
         const records = observer.takeRecords();
@@ -126,195 +175,304 @@ function harness() {
         return records;
     };
     return {
-        dom, document, context, page, element, cards, card, mutations, store, writes, observers, favoriteReads,
-        user(value) { user = value; },
-        favorites(fn) { favoriteRead = fn; },
-        auth(fn) { authRead = fn; },
+        dom, document, context, page, element, cards, card, mutations, store, storage, observers, server,
+        /** The film IDs of a row, «watching» or «watchlist»; null when the row is not there. */
+        row: name => element(`home-${name}-grid`) && cards(`home-${name}-grid`).map(node => Number(node.dataset.movieId)),
+        numbers: () => Array.from(document.querySelectorAll('.home-stats-line strong'), node => node.textContent.trim()),
+        community: () => Array.from(document.querySelectorAll('#home-community-grid .home-list__item'), node => Number(new URL(node.href).searchParams.get('movieId'))),
+        reads: kind => server.asked.filter(line => line.startsWith(kind)).length,
+        /** What the browser keeps of an account after a visit: the server's lists as they are now. */
+        keep(uid, timestamp = Date.now()) {
+            const { bookmarks, ratings } = structuredClone({ bookmarks: server.bookmarks, ratings: server.ratings });
+            store[`bookmarks_cache_${uid}`] = { bookmarks: bookmarks[uid] || [], timestamp };
+            const syncedAt = 1000 * Math.max(1, ...(ratings[uid] || []).map(item => item.updatedAt.__ts[0]));
+            store[`profile_cache_ratings_${uid}`] = { v: 1, syncedAt, savedAt: timestamp, ratings: ratings[uid] || [] };
+        },
+        /** Lets everything that can go on do so: storage, locks, answers and the page's short timers. */
+        async settle() {
+            for (let turn = 0; turn < 24; turn += 1) {
+                await flush();
+                for (const [id, { fn, delay }] of [...timers]) if (delay <= 16 && timers.delete(id)) fn();
+            }
+        },
         locale(value) {
-            dom.window.i18n.currentLocale = value;
-            dom.window.i18n.get = key => `${value}:${key}`;
+            window.i18n.currentLocale = value;
+            window.i18n.get = key => `${value}:${key}`;
         },
-        storageRead(fn) { storageRead = fn; },
-        storageEvent(changes) { for (const listener of storageListeners) listener(changes, 'local'); },
-        authEvent(value) {
-            user = value;
-            dom.window.dispatchEvent(new dom.window.CustomEvent('authStateChanged', {
-                detail: { isAuthenticated: !!value, user: value }
-            }));
+        signIn(uid) {
+            visitor = Promise.resolve(uid && { uid });
+            window.dispatchEvent(new window.CustomEvent('authStateChanged', { detail: { isAuthenticated: Boolean(uid), user: uid && { uid } } }));
         },
-        dispose() { page.ratingEnricher?.dispose(); dom.window.close(); }
+        dispose() { page.ratingEnricher?.dispose(); window.close(); }
     };
 }
 
 async function run() {
-    // Skeleton mirrors the two actual sections, including real headers/count placeholders.
+    // What this browser keeps is the page's first frame, before Firebase answers; the same lists from the database change nothing.
     {
-        const h = harness();
-        h.page.renderer.renderPersonalSkeleton(h.element('personal-tier'));
+        const visitor = Promise.withResolvers();
+        const h = harness({ saved: 'a', visitor: visitor.promise });
+        h.server.bookmarks.a = [watching(1), watching(2), planned(3)];
+        h.server.ratings.a = [rating('a', 1, 7), rating('a', 5, 9)];
+        h.keep('a');
+        h.store.home_community_top_v2 = { timestamp: Date.now(), movies: [movie(9)] };
+        let shown = null;
+        h.page.page.showContent = () => { shown = [h.row('watching'), h.row('watchlist'), h.numbers(), h.community()]; };
+        const started = h.page.init();
+        await h.settle();
+        assert.deepEqual(shown, [[1, 2], [3], ['2', '8,0', '2'], [9]], 'the page is revealed complete');
+        assert.equal(h.reads('bookmarks'), 0, 'private lists wait for the sign-in');
+        const nodes = h.cards();
+        const records = h.mutations(h.element('personal-tier'), () => {});
+        visitor.resolve({ uid: 'a' });
+        await started;
+        await h.settle();
+        assert.equal(h.reads('counts a') > 1, true, 'the database confirms the copy by its numbers');
+        assert.equal(h.reads('bookmarks'), 0);
+        assert.deepEqual(h.cards(), nodes);
+        assert.equal(records.length, 0);
+        h.dispose();
+    }
+
+    // Changed on another computer: the numbers disagree, the lists are read, and only what changed is drawn.
+    {
+        const h = harness({ saved: 'a' });
+        h.server.bookmarks.a = [watching(1), planned(3)];
+        h.keep('a');
+        h.server.bookmarks.a = [watching(1), watching(4), planned(3)];
+        h.server.ratings.a = [rating('a', 8, 6)];
+        await h.page.init();
+        const first = h.card(1);
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.row('watchlist'), h.numbers()], [[1, 4], [3], ['1', '6,0', '2']]);
+        assert.equal(h.card(1), first);
+        h.dispose();
+    }
+
+    // The first visit: every part holds its place and fills it when its own answer comes.
+    {
+        const held = { bookmarks: Promise.withResolvers(), community: Promise.withResolvers() };
+        const h = harness({ saved: 'a' });
+        h.server.hold = { bookmarks: () => held.bookmarks.promise, community: () => held.community.promise };
+        h.server.bookmarks.a = [watching(4)];
+        h.server.ratings.a = [rating('a', 8, 6)];
+        h.server.community = [{ ...movie(9), avgRating: 9, ratingsCount: 3 }];
+        void h.page.init();
+        await h.settle();
         assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
-        assert.equal(h.element('personal-tier').querySelectorAll('.section-header h2').length, 2);
-        const counts = h.element('personal-tier').querySelectorAll('.section-header__count');
-        assert.equal(counts.length, 2, 'Both headers reserve their count-badge space');
-        for (const count of counts) assert.notEqual(count.textContent.trim(), '0', 'Loading must not claim a zero total');
-        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
-        assert.ok(h.element('home-watchlist-grid').querySelector('.home-skeleton-card'));
+        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card') && h.element('home-watchlist-grid').querySelector('.home-skeleton-card'));
+        assert.equal(h.element('homeSignInBtn'), null);
+        assert.equal(h.document.querySelectorAll('.home-list__skeleton').length, 5);
+        assert.equal(h.element('home-community-grid').getAttribute('aria-busy'), 'true');
+        assert.deepEqual(h.numbers(), ['1', '6,0', '—'], 'a number that is not known is not a zero');
+        held.bookmarks.resolve();
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.row('watchlist'), h.numbers()], [[4], null, ['1', '6,0', '1']]);
+        assert.equal(h.document.querySelectorAll('.home-list__skeleton').length, 5, 'one answer does not end the wait for another');
+        held.community.resolve();
+        await h.settle();
+        assert.deepEqual([h.community(), h.element('home-community-grid').getAttribute('aria-busy')], [[9], 'false']);
+        assert.deepEqual(Object.keys(h.store.bookmarks_cache_a), ['bookmarks', 'timestamp'], 'the next visit has them');
         h.dispose();
     }
 
-    // The dashboard placeholder is the real frame: the stats line, one row per community pick, no invented totals.
+    // Nothing in the lists yet: a way to begin, and the community keeps its place while it loads.
     {
-        const h = harness();
-        const section = h.element('dashboard-section');
-        h.page.renderer.renderDashboardSkeleton(section);
-        assert.equal(section.hidden, false, 'The placeholder takes its space');
-        assert.equal(section.getAttribute('aria-busy'), 'true');
-        assert.equal(section.querySelectorAll('.home-stats-line__part').length, 3);
-        assert.equal(section.querySelectorAll('#home-community-grid .home-list__skeleton').length, 5);
-        for (const value of section.querySelectorAll('.home-stats-line strong')) {
-            assert.notEqual(value.textContent.trim(), '0', 'Loading must not claim a zero total');
-        }
-        h.page.renderer.renderDashboard({ isAuthenticated: true, communityTop: [movie(9)] }, section);
-        assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.querySelector('.home-list__skeleton'), null);
-        h.page.renderer.renderDashboardSkeleton(section);
-        h.page.renderer.renderDashboard({ isAuthenticated: false }, section);
-        assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.hidden, true, 'A guest has no dashboard');
-        h.dispose();
-    }
-
-    // An empty personal tier answering first cannot leave the dashboard's space empty, which pulled Films into view.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        h.favorites(async () => []);
-        const reply = deferred();
-        h.page.dataController.fetchDashboardData = () => reply.promise;
-        const dashboard = h.page.updateDashboard({ uid: 'a' });
-        await h.page.updatePersonalTier({ uid: 'a' });
-        const section = h.element('dashboard-section');
+        const community = Promise.withResolvers();
+        const h = harness({ saved: 'a' });
+        h.server.hold.community = () => community.promise;
+        void h.page.init();
+        await h.settle();
         assert.ok(h.element('personal-tier').querySelector('.home-cta-card a[href*="catalog"]'));
-        assert.equal(section.hidden, false, 'The dashboard still holds its space');
-        assert.equal(section.getAttribute('aria-busy'), 'true');
-        reply.resolve({ isAuthenticated: true, userId: 'a', stats: null, communityTop: [] });
-        await dashboard;
-        assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.querySelector('.home-list__skeleton'), null);
+        assert.equal(h.element('dashboard-section').hidden, false);
+        assert.equal(h.document.querySelectorAll('.home-list__skeleton').length, 5);
+        community.resolve();
+        await h.settle();
+        assert.equal(h.document.querySelector('.home-community-empty').textContent.trim(), 'Пока нет оцененных фильмов');
         h.dispose();
     }
 
-    // Unresolved auth reserves the dashboard before the page is revealed; a confirmed guest releases it.
+    // The saved sign-in turns out to be over: what the browser kept leaves the page, the place stays.
     {
-        const h = harness();
-        const auth = deferred();
-        h.user({ uid: 'a' });
-        h.dom.window.firebaseManager.isAuthReady = false;
-        h.auth(() => auth.promise);
-        const init = h.page.init();
-        await flush();
-        const section = h.element('dashboard-section');
-        assert.equal(section.getAttribute('aria-busy'), 'true');
-        assert.equal(section.hidden, false);
-        h.user(null);
-        h.dom.window.firebaseManager.isAuthReady = true;
-        auth.resolve(null);
-        await init;
-        assert.equal(section.hidden, true);
-        assert.equal(section.querySelector('.home-list__skeleton'), null);
+        const visitor = Promise.withResolvers();
+        const h = harness({ saved: 'a', visitor: visitor.promise });
+        h.server.bookmarks.a = [watching(40, 'Private A')];
+        h.server.ratings.a = [rating('a', 1, 7)];
+        h.keep('a');
+        const started = h.page.init();
+        await h.settle();
+        assert.deepEqual(h.row('watching'), [40]);
+        visitor.resolve(null);
+        await started;
+        await h.settle();
+        assert.equal(h.cards().length, 0);
+        assert.ok(h.element('homeSignInBtn'));
+        assert.equal(h.element('dashboard-section').hidden, true, 'a guest has no numbers');
+        assert.equal(h.reads('bookmarks'), 0);
         h.dispose();
     }
 
-    // Switching accounts replaces the previous user's stats at once instead of showing them until the new reply.
+    // No answer about the sign-in, or a silent database: the kept lists stay; with none kept the row says so.
     {
-        const h = harness();
-        h.user({ uid: 'a' });
-        h.favorites(async () => []);
-        const section = h.element('dashboard-section');
-        await h.page.updatePersonalTier({ uid: 'a' });
-        h.page.renderer.renderDashboard({
-            isAuthenticated: true, userId: 'a', communityTop: [],
-            stats: { totalRatings: 77, averageRating: '9.0', watchingCount: 1 }
-        }, section);
-        assert.match(section.textContent, /77/);
-        await h.page.updatePersonalTier({ uid: 'b' });
-        assert.doesNotMatch(section.textContent, /77/);
-        assert.equal(section.getAttribute('aria-busy'), 'true');
+        const h = harness({ saved: 'a', visitor: offline() });
+        h.server.bookmarks.a = [watching(40)];
+        h.keep('a');
+        await h.page.init();
+        await h.settle();
+        assert.deepEqual(h.row('watching'), [40]);
+        assert.equal(h.document.querySelector('[role="alert"]'), null);
         h.dispose();
+
+        const empty = harness({ saved: 'a' });
+        empty.server.hold = { bookmarks: offline, ratings: offline, community: offline };
+        await empty.page.init();
+        await empty.settle();
+        const banner = () => empty.element('personal-tier').querySelector('[role="alert"]');
+        assert.ok(banner());
+        assert.equal(empty.document.querySelector('.home-community-empty span').textContent, 'Не удалось загрузить выбор сообщества');
+        assert.deepEqual(empty.numbers(), ['—', '—', '—']);
+        empty.server.hold = {};
+        empty.server.bookmarks.a = [watching(6)];
+        empty.server.community = [{ ...movie(9), avgRating: 9, ratingsCount: 3 }];
+        empty.element('home-community-grid').querySelector('[data-retry]').click();
+        await empty.settle();
+        assert.deepEqual([empty.row('watching'), empty.community(), empty.numbers()[2], banner()], [[6], [9], '1', null], 'one press asks for all of it');
+        empty.dispose();
     }
 
-    // A failed request ends the placeholder, but only the latest request may, and it never removes a loaded dashboard.
+    // A sign-in confirmed late, after its deadline: what failed without it is asked again.
     {
-        const h = harness();
-        const section = h.element('dashboard-section');
-        const stale = deferred();
-        const latest = deferred();
-        const replies = [stale.promise, latest.promise];
-        h.page.dataController.fetchDashboardData = () => replies.shift();
-        h.page.renderer.renderDashboardSkeleton(section);
-        const staleTask = h.page.updateDashboard('a');
-        const latestTask = h.page.updateDashboard('a');
-        stale.reject(new Error('stale'));
-        await staleTask;
-        assert.equal(section.getAttribute('aria-busy'), 'true', 'A stale failure cannot end the newer request');
-        latest.reject(new Error('down'));
-        await latestTask;
-        assert.equal(section.hasAttribute('aria-busy'), false);
-        assert.equal(section.hidden, true, 'A placeholder cannot outlive its request');
-
-        h.page.dataController.fetchDashboardData = async () => ({ isAuthenticated: true, userId: 'a', stats: null, communityTop: [] });
-        await h.page.updateDashboard('a');
-        h.page.dataController.fetchDashboardData = async () => { throw new Error('down'); };
-        await h.page.updateDashboard('a');
-        assert.equal(section.hidden, false, 'A failed refresh keeps the loaded dashboard');
-        assert.ok(section.querySelector('.home-stats-line'));
+        const h = harness({ saved: 'a', visitor: offline() });
+        h.server.bookmarks.a = [watching(6)];
+        await h.page.init();
+        await h.settle();
+        assert.ok(h.element('personal-tier').querySelector('[role="alert"]'));
+        h.signIn('a');
+        await h.settle();
+        assert.deepEqual(h.row('watching'), [6]);
         h.dispose();
     }
 
-    // Preview persistence projects at most fourteen cards per list and excludes private bookmark notes.
+    // Nobody saved: the invitation holds its place unseen until Firebase says who is there, so Films cannot move.
     {
-        const h = harness();
-        const watching = Array.from({ length: 17 }, (_, index) => ({ ...movie(index + 100), notes: 'PRIVATE_NOTES', token: 'AUTH_DATA' }));
-        const watchlist = Array.from({ length: 16 }, (_, index) => movie(index + 200));
-        const data = personal('a', watching, watchlist);
-        await h.page.dataController.savePersonalPreview('a', data);
-        const cached = h.store.home_personal_preview_v2_a.data;
-        assert.equal(cached.watching.length, 14);
-        assert.equal(cached.watchlist.length, 14);
-        assert.equal(cached.watchingTotal, 17);
-        assert.equal(cached.watchlistTotal, 16);
-        assert.ok(!JSON.stringify(cached).includes('PRIVATE_NOTES'));
-        assert.ok(!JSON.stringify(cached).includes('AUTH_DATA'));
-        await h.page.dataController.savePersonalPreview('a', { ...data, watchingTotal: Infinity, watchlistTotal: 'bad' });
-        assert.equal(h.store.home_personal_preview_v2_a.data.watchingTotal, 14);
-        assert.equal(h.store.home_personal_preview_v2_a.data.watchlistTotal, 14);
+        const visitor = Promise.withResolvers();
+        const h = harness({ visitor: visitor.promise });
+        const started = h.page.init();
+        await h.settle();
+        const held = h.element('personal-tier').querySelector('.home-cta-card');
+        assert.ok(held?.classList.contains('home-cta-card--reserved'), 'the place is taken before the page is revealed');
+        assert.equal(h.element('homeSignInBtn'), null, 'nobody is offered to sign in yet');
+        visitor.resolve(null);
+        await started;
+        const card = h.element('personal-tier').querySelector('.home-cta-card');
+        assert.equal(card.classList.contains('home-cta-card--reserved'), false);
+        let opened = 0;
+        h.page.handleAuthModal = () => { opened += 1; };
+        h.element('homeSignInBtn').click();
+        assert.equal(opened, 1, 'the revealed invitation works');
+
+        // A sign-in replaces it, whichever tab it happened in.
+        h.server.bookmarks.b = [watching(90)];
+        h.signIn('b');
+        await h.settle();
+        assert.equal(h.element('personal-tier').querySelector('.home-cta-card'), null);
+        assert.deepEqual(h.row('watching'), [90]);
         h.dispose();
     }
 
-    // The actual FavoriteService invalidator clears both views for one uid and publishes a new revision.
+    // Another account: nothing of the first one stays, and its late answers are dropped.
     {
-        const h = harness();
-        h.store.bookmarks_cache_a = { old: true };
-        h.store.bookmarks_cache_b = { keep: true };
-        h.store.home_personal_preview_v1_a = { legacy: true };
-        await h.page.dataController.savePersonalPreview('a', personal('a'));
-        await h.page.dataController.savePersonalPreview('b', personal('b'));
-        const service = new h.context.FavoriteService({ db: {} });
-        await service.invalidateBookmarksCache('a');
-        assert.equal(h.store.bookmarks_cache_a, undefined);
-        assert.equal(h.store.home_personal_preview_v1_a, undefined);
-        assert.equal(h.store.home_personal_preview_v2_a, undefined);
-        assert.ok(h.store.bookmarks_cache_b);
-        assert.ok(h.store.home_personal_preview_v2_b);
-        const revision = h.store.home_personal_preview_revision_a;
-        assert.equal(typeof revision, 'string');
-        assert.ok(revision.length);
-        await service.invalidateBookmarksCache('a');
-        assert.notEqual(h.store.home_personal_preview_revision_a, revision);
+        const late = Promise.withResolvers();
+        const h = harness({ saved: 'a' });
+        h.server.hold.bookmarks = uid => uid === 'a' && late.promise;
+        h.server.bookmarks = { a: [watching(10, 'Private A'), watching(11)], b: [watching(20)] };
+        h.server.ratings = { a: [rating('a', 1, 9), rating('a', 2, 9)], b: [rating('b', 1, 4)] };
+        h.keep('a');
+        h.store.bookmarks_cache_a.bookmarks.pop();
+        void h.page.init();
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.numbers()], [[10], ['2', '9,0', '1']]);
+        h.signIn('b');
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.numbers()], [[20], ['1', '4,0', '1']]);
+        late.resolve();
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.numbers()], [[20], ['1', '4,0', '1']]);
+        assert.ok(!h.element('personal-tier').textContent.includes('Private A'));
+        h.signIn(null);
+        await h.settle();
+        assert.equal(h.cards().length, 0);
+        assert.ok(h.element('homeSignInBtn'));
         h.dispose();
     }
 
-    // Personal Home trusts the bookmark movieId over stale nested/legacy IDs,
-    // skips the obsolete preview key, and rejects a conflicting rating record.
+    // A bookmark, a score or a position changed on another page is drawn here without reading the database.
+    {
+        const h = harness({ saved: 'a' });
+        h.server.bookmarks.a = [watching(1), watching(2), planned(3)];
+        h.server.ratings.a = [rating('a', 1, 7)];
+        h.keep('a');
+        await h.page.init();
+        await h.settle();
+        const asked = h.server.asked.length;
+        const first = h.card(1);
+        const { FavoriteService } = h.context;
+        await FavoriteService.changeCopy('bookmarks', 'a', list => [planned(7), ...list.filter(item => item.movieId !== 3)]);
+        await h.context.window.firebaseManager.getRatingService().changeKeptRating('a', { id: 'a_7', movieId: 7, rating: 9 });
+        await h.storage.set({ watching_progress_2: { timestamp: 3725, updatedAt: Date.now() } });
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.row('watchlist'), h.numbers()], [[2, 1], [7], ['2', '8,0', '2']]);
+        assert.equal(h.card(1), first);
+        assert.equal(h.card(2).querySelector('.mc-meta-subtitle').textContent, 'Остановились на 1:02:05');
+        assert.equal(h.server.asked.length, asked);
+
+        // Nobody can say what changed: the copy is emptied and the list is read.
+        h.server.bookmarks.a = [watching(8)];
+        await FavoriteService.changeCopy('bookmarks', 'a', () => null);
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.row('watchlist')], [[8], null]);
+        assert.ok(h.reads('bookmarks') > 0);
+        h.dispose();
+    }
+
+    // «Продолжить просмотр» holds fourteen films, the last played first; its number counts all of them.
+    {
+        const h = harness({ saved: 'a' });
+        h.server.bookmarks.a = [...Array.from({ length: 17 }, (_, index) => watching(index + 100)), ...Array.from({ length: 16 }, (_, index) => planned(index + 200))];
+        h.keep('a');
+        h.store.watching_progress_116 = { season: 1, episode: 2, updatedAt: Date.now() };
+        await h.page.init();
+        assert.equal(h.row('watching').length, 14);
+        assert.equal(h.row('watching')[0], 116);
+        assert.equal(h.row('watchlist').length, 14);
+        assert.deepEqual(Array.from(h.document.querySelectorAll('#personal-tier .section-header__count'), node => node.textContent), ['17', '16']);
+        h.dispose();
+    }
+
+    // Another language: the headers change in place, held or filled, and no card is lost.
+    {
+        const bookmarks = Promise.withResolvers();
+        const h = harness({ saved: 'a' });
+        h.server.hold.bookmarks = () => bookmarks.promise;
+        h.server.bookmarks.a = [watching(1), planned(3)];
+        void h.page.init();
+        await h.settle();
+        const nodesOf = selector => Array.from(h.element('personal-tier').querySelectorAll(selector));
+        const held = ['.home-section', '.home-skeleton-card', '.section-header__count'].map(selector => [selector, nodesOf(selector)]);
+        h.locale('en');
+        h.page.handleLocaleChange('en');
+        await h.settle();
+        for (const [selector, nodes] of held) assert.deepEqual(nodesOf(selector), nodes, selector);
+        assert.deepEqual(nodesOf('h2').map(node => node.textContent), ['en:home.continue_watching', 'en:home.watchlist']);
+        assert.equal(h.element('community-title').textContent, 'en:home.dashboard.community');
+        bookmarks.resolve();
+        await h.settle();
+        assert.deepEqual([h.row('watching'), h.row('watchlist')], [[1], [3]]);
+        assert.equal(h.document.documentElement.lang, 'en');
+        h.dispose();
+    }
+
+    // The bookmark's own film ID wins over an older one inside it, and no rating of the other film is shown.
     {
         const h = harness();
         const bookmark = {
@@ -329,16 +487,7 @@ async function run() {
                 kpRating: 8.7, imdbRating: 8.9, isTmdbOnly: true
             }
         };
-        const legacyData = personal('a', [bookmark], []);
-        h.store.home_personal_preview_v1_a = {
-            schemaVersion: 1, userId: 'a', timestamp: Date.now(), data: legacyData
-        };
-        assert.equal(await h.page.dataController.getPersonalPreview('a'), null,
-            'A v1 preview containing a possibly stale identity is never read');
-
-        await h.page.dataController.savePersonalPreview('a', legacyData);
-        const warmPreview = await h.page.dataController.getPersonalPreview('a');
-        h.page.renderer.renderPersonalTier(warmPreview, h.element('personal-tier'));
+        h.page.renderer.renderPersonalTier(personal('a', [bookmark], []), h.element('personal-tier'));
         const card = h.card(412366);
         assert.ok(card, 'The personal card is keyed by the bookmark ID');
         assert.equal(card.dataset.movieId, '412366');
@@ -368,37 +517,42 @@ async function run() {
         h.dispose();
     }
 
-    // Successful bookmark mutations call that same invalidator, not just the helper in isolation.
+    // Skeleton mirrors the two actual sections, including real headers/count placeholders.
     {
         const h = harness();
-        const documents = [];
-        h.context.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } };
-        const service = new h.context.FavoriteService({ db: {
-            collection(name) {
-                assert.equal(name, 'favorites');
-                return { doc(id) {
-                    documents.push(id);
-                    return {
-                        async get() { return { exists: true }; },
-                        async set() {}, async update() {}, async delete() {}
-                    };
-                } };
-            }
-        } });
-        for (const mutate of [
-            () => service.addToFavorites('a', { movieId: 1, name: 'Saved' }, 'watching'),
-            () => service.updateStatus('a', 1, 'plan_to_watch'),
-            () => service.removeFromFavorites('a', 1)
-        ]) {
-            h.store.bookmarks_cache_a = { old: true };
-            await h.page.dataController.savePersonalPreview('a', personal('a'));
-            const previous = h.store.home_personal_preview_revision_a;
-            await mutate();
-            assert.equal(h.store.bookmarks_cache_a, undefined);
-            assert.equal(h.store.home_personal_preview_v2_a, undefined);
-            assert.notEqual(h.store.home_personal_preview_revision_a, previous);
-        }
-        assert.deepEqual(documents, ['a_1', 'a_1', 'a_1']);
+        h.page.renderer.renderPersonalSkeleton(h.element('personal-tier'));
+        assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
+        assert.equal(h.element('personal-tier').querySelectorAll('.section-header h2').length, 2);
+        const counts = h.element('personal-tier').querySelectorAll('.section-header__count');
+        assert.equal(counts.length, 2, 'Both headers reserve their count-badge space');
+        for (const count of counts) assert.notEqual(count.textContent.trim(), '0', 'Loading must not claim a zero total');
+        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
+        assert.ok(h.element('home-watchlist-grid').querySelector('.home-skeleton-card'));
+        h.dispose();
+    }
+
+    // The dashboard is one frame that fills: rows hold the height of the community's picks, and equal answers write nothing.
+    {
+        const h = harness();
+        const { renderer } = h.page;
+        const section = h.element('dashboard-section');
+        const draw = data => renderer.renderDashboard({ isAuthenticated: true, stats: { totalRatings: '—', averageRating: '—', watchingCount: '—' }, communityTop: null, ...data }, section);
+        draw();
+        assert.equal(section.hidden, false);
+        assert.equal(section.querySelectorAll('.home-stats-line__part').length, 3);
+        assert.equal(section.querySelectorAll('.home-list__skeleton').length, 5);
+        assert.deepEqual(h.numbers(), ['—', '—', '—'], 'nothing is claimed while it loads');
+        const list = h.element('home-community-grid');
+        draw({ stats: NUMBERS, communityTop: [movie(9)] });
+        assert.equal(h.element('home-community-grid'), list);
+        assert.deepEqual([h.community(), h.numbers()], [[9], ['2', '8,0', '1']]);
+        const link = list.querySelector('a');
+        const records = h.mutations(section, () => draw({ stats: { ...NUMBERS }, communityTop: [movie(9)] }));
+        assert.equal(records.length, 0);
+        draw({ stats: { ...NUMBERS, totalRatings: 3 }, communityTop: [movie(9)] });
+        assert.equal(list.querySelector('a'), link, 'a new number leaves the list alone');
+        renderer.renderDashboard({ isAuthenticated: false }, section);
+        assert.equal(section.hidden, true);
         h.dispose();
     }
 
@@ -412,11 +566,10 @@ async function run() {
             assert.equal(h.page.ratingEnricher.trackedCards.has(card), true, 'Rendering the second list must not release cards in the first');
             assert.equal(h.observers.some(observer => observer.targets.has(card)), true);
         }
-        h.page.renderer.renderDashboard({ isAuthenticated: true, communityTop: [movie(9)] }, h.element('dashboard-section'));
+        h.page.renderer.renderDashboard({ isAuthenticated: true, stats: NUMBERS, communityTop: [movie(9)] }, h.element('dashboard-section'));
         const rows = h.element('dashboard-section').querySelectorAll('#home-community-grid .home-list__item');
         assert.equal(rows.length, 1);
-        assert.equal(rows[0].dataset.action, 'view-details');
-        assert.equal(rows[0].dataset.movieId, '9', 'a community row carries the Kinopoisk ID it opens');
+        assert.equal(rows[0].href, 'https://home.test/film?movieId=9', 'a community row is a link to its film');
         h.dispose();
     }
 
@@ -438,29 +591,6 @@ async function run() {
             h.page.renderer.renderPersonalTier(structuredClone(data), h.element('personal-tier'));
         });
         assert.equal(records.length, 0, 'Localized non-content state avoids writes when text is unchanged');
-        h.dispose();
-    }
-
-    // The real locale lifecycle patches existing cold headers without replacing their skeleton geometry.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        h.dom.window.firebaseManager.isAuthReady = false;
-        await h.page.preparePersonalTier();
-        const sections = Array.from(h.element('personal-tier').querySelectorAll('.home-section'));
-        const skeletons = Array.from(h.element('personal-tier').querySelectorAll('.home-skeleton-card'));
-        const counts = Array.from(h.element('personal-tier').querySelectorAll('.section-header__count'));
-        assert.equal(sections.length, 2);
-        h.locale('en');
-        h.page.handleLocaleChange('en');
-        await flush();
-        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.home-section')), sections);
-        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.home-skeleton-card')), skeletons);
-        assert.deepEqual(Array.from(h.element('personal-tier').querySelectorAll('.section-header__count')), counts);
-        assert.ok(sections[0].querySelector('h2').textContent.includes('en:home.continue_watching'));
-        assert.ok(sections[1].querySelector('h2').textContent.includes('en:home.watchlist'));
-        assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
-        assert.equal(h.favoriteReads.length, 0, 'Locale refresh cannot bypass pending auth to start private reads');
         h.dispose();
     }
 
@@ -512,300 +642,6 @@ async function run() {
         assert.ok(h.card(2).textContent.includes('Changed peer'));
         assert.equal(ratings.innerHTML, ratingMarkup, 'Peer updates must not erase enriched provider ratings');
         assert.equal(first.dataset.ratingsState, 'ready');
-        h.dispose();
-    }
-
-    // Real controller owns a validated uid-scoped, versioned preview cache.
-    {
-        const h = harness();
-        const controller = h.page.dataController;
-        const data = personal('a');
-        await controller.savePersonalPreview('a', data);
-        const envelope = h.store.home_personal_preview_v2_a;
-        assert.equal(envelope.schemaVersion, 2);
-        assert.equal(envelope.userId, 'a');
-        assert.ok(Math.abs(Date.now() - envelope.timestamp) < 2000);
-        assert.equal((await controller.getPersonalPreview('a')).userId, 'a');
-        assert.equal(await controller.getPersonalPreview('b'), null);
-        for (const invalid of [
-            { ...envelope, schemaVersion: 1 }, { ...envelope, userId: 'b' },
-            { ...envelope, timestamp: Date.now() - 24 * 60 * 60 * 1000 - 1 },
-            { ...envelope, data: null }
-        ]) {
-            h.store.home_personal_preview_v2_a = invalid;
-            assert.equal(await controller.getPersonalPreview('a'), null);
-        }
-        h.store.home_personal_preview_v2_a = envelope;
-        await controller.invalidatePersonalPreview('a');
-        assert.equal(h.store.home_personal_preview_v2_a, undefined);
-        h.dispose();
-    }
-
-    // No warm cache: the real page shows both skeleton sections before bookmarks resolve.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        const pending = deferred();
-        h.favorites(() => pending.promise);
-        const task = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        assert.equal(h.element('personal-tier').getAttribute('aria-busy'), 'true');
-        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
-        assert.ok(h.element('home-watchlist-grid').querySelector('.home-skeleton-card'));
-        const repeated = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        assert.equal(h.favoriteReads.length, 2, 'Same uid pending updates share the two bookmark reads');
-        pending.resolve([movie(4)]);
-        await Promise.all([task, repeated]);
-        assert.ok(h.card(4));
-        h.dispose();
-    }
-
-    // In-memory list reuse is cleared explicitly after mutations rather than hiding stale data.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        h.favorites(async (uid, status) => status === 'watching' ? [movie(1)] : []);
-        await h.page.dataController.fetchPersonalData('a');
-        await h.page.dataController.fetchPersonalData('a');
-        assert.equal(h.favoriteReads.length, 2);
-        h.page.dataController.clearFavoriteLists('a');
-        await h.page.dataController.fetchPersonalData('a');
-        assert.equal(h.favoriteReads.length, 4);
-        h.dispose();
-    }
-
-    // Warm preview is shown immediately; equal network data and a later failure keep its nodes.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        const data = personal('a', [movie(1), movie(2)], [movie(3)]);
-        for (const bookmark of [...data.watching, ...data.watchlist]) {
-            bookmark.notes = 'Private bookmark note';
-            bookmark.description = 'Unused description at bookmark level';
-            bookmark.movie.description = 'Unused description from provider';
-            bookmark.movie.genres = [{ genre: 'триллер' }];
-        }
-        await h.page.dataController.savePersonalPreview('a', data);
-        const requests = { watching: deferred(), plan_to_watch: deferred() };
-        h.favorites((uid, status) => requests[status].promise);
-        const task = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        const cached = h.cards();
-        assert.equal(cached.length, 3, 'Uid-matched warm preview precedes slow Firestore bookmarks');
-        h.page.ratingEnricher.applyRatings(cached[0], { kpId: 1, kpRating: 8.7, imdbRating: 8.1, status: 'resolved' });
-        requests.watching.resolve(data.watching);
-        requests.plan_to_watch.resolve(data.watchlist);
-        await task;
-        assert.deepEqual(h.cards(), cached, 'Authoritative identical bookmarks must not reset cached cards');
-        assert.equal(cached[0].dataset.kpRating, '8.7');
-        assert.equal(cached[0].dataset.ratingsState, 'ready');
-        h.page.dataController.clearFavoriteLists('a');
-        h.favorites(async () => { throw new Error('offline'); });
-        await h.page.updatePersonalTier({ uid: 'a' });
-        assert.deepEqual(h.cards(), cached, 'A network error must preserve already shown warm personal data');
-        h.dispose();
-    }
-
-    // Uid switch/sign-out clears the previous view immediately and drops late old bookmark replies.
-    {
-        const h = harness();
-        await h.page.dataController.savePersonalPreview('a', personal('a', [movie(10, 'Private A')], []));
-        await h.page.dataController.savePersonalPreview('b', personal('b', [movie(20, 'Private B')], []));
-        const aNetwork = deferred();
-        const bNetwork = deferred();
-        h.favorites((uid, status) => status === 'plan_to_watch' ? Promise.resolve([]) : (uid === 'a' ? aNetwork.promise : bNetwork.promise));
-        h.user({ uid: 'a' });
-        const aTask = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        assert.ok(h.card(10));
-        h.user({ uid: 'b' });
-        const bTask = h.page.updatePersonalTier({ uid: 'b' });
-        assert.ok(!h.element('personal-tier').textContent.includes('Private A'), 'Uid switch clears old personal cards before cache IO');
-        await flush();
-        assert.ok(h.card(20));
-        aNetwork.resolve([movie(11, 'Late private A')]);
-        await aTask;
-        assert.ok(!h.card(11));
-        h.user(null);
-        await h.page.updatePersonalTier(false);
-        assert.equal(h.cards().length, 0);
-        assert.ok(h.element('homeSignInBtn'));
-        bNetwork.resolve([movie(21, 'Late private B')]);
-        await bTask;
-        assert.equal(h.cards().length, 0);
-        assert.ok(h.element('homeSignInBtn'), 'Late signed-in reply cannot replace signed-out CTA');
-        h.dispose();
-    }
-
-    // A late auth bootstrap result cannot supersede a newer auth event from the real page lifecycle.
-    {
-        const h = harness();
-        const auth = deferred();
-        h.dom.window.firebaseManager.isAuthReady = false;
-        h.auth(() => auth.promise);
-        h.favorites(async (uid, status) => status === 'watching' ? [movie(uid === 'b' ? 30 : 31, uid)] : []);
-        const init = h.page.init();
-        await flush();
-        assert.equal(h.cards().length, 0);
-        assert.equal(h.element('homeSignInBtn'), null, 'Unknown pending auth must not flash the guest CTA');
-        h.authEvent({ uid: 'b' });
-        await flush();
-        assert.ok(h.card(30));
-        auth.resolve({ uid: 'a' });
-        await init;
-        assert.ok(h.card(30));
-        assert.ok(!h.card(31), 'Late initial auth must not show the previous user');
-        assert.ok(h.favoriteReads.every(request => request.uid === 'b'));
-        h.dispose();
-    }
-
-    // An optimistic currentUser does not authorize showing persisted personal data before auth is confirmed.
-    {
-        const h = harness();
-        await h.page.dataController.savePersonalPreview('a', personal('a', [movie(40, 'Unconfirmed private cache')], []));
-        const auth = deferred();
-        h.user({ uid: 'a' });
-        h.dom.window.firebaseManager.isAuthReady = false;
-        h.auth(() => auth.promise);
-        const init = h.page.init();
-        await flush();
-        assert.equal(h.cards().length, 0, 'An unconfirmed cached auth uid cannot reveal a warm personal preview');
-        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
-        assert.equal(h.favoriteReads.length, 0);
-        h.user(null);
-        h.dom.window.firebaseManager.isAuthReady = true;
-        auth.resolve(null);
-        await init;
-        assert.ok(h.element('homeSignInBtn'));
-        assert.equal(h.cards().length, 0);
-        h.dispose();
-    }
-
-    // With no saved session the invitation holds its place unseen until Firebase says who is there, so Films cannot move.
-    {
-        const h = harness();
-        const auth = deferred();
-        h.dom.window.firebaseManager.isAuthReady = false;
-        h.auth(() => auth.promise);
-        const init = h.page.init();
-        await flush();
-        const held = h.element('personal-tier').querySelector('.home-cta-card');
-        assert.ok(held?.classList.contains('home-cta-card--reserved'), 'The place is taken before the page is revealed');
-        assert.equal(h.element('homeSignInBtn'), null, 'Nobody is offered to sign in yet');
-        h.dom.window.firebaseManager.isAuthReady = true;
-        auth.resolve(null);
-        await init;
-        const card = h.element('personal-tier').querySelector('.home-cta-card');
-        assert.equal(card.classList.contains('home-cta-card--reserved'), false);
-        let opened = 0;
-        h.page.handleAuthModal = () => { opened += 1; };
-        h.element('homeSignInBtn').click();
-        assert.equal(opened, 1, 'The revealed invitation works');
-        h.dispose();
-    }
-
-    // The held place is not a promise: a session Firebase confirms replaces it, and no guest invitation appears.
-    {
-        const h = harness();
-        const auth = deferred();
-        h.dom.window.firebaseManager.isAuthReady = false;
-        h.auth(() => auth.promise);
-        h.favorites(async (uid, status) => status === 'watching' ? [movie(90)] : []);
-        const init = h.page.init();
-        await flush();
-        h.authEvent({ uid: 'a' });
-        await flush();
-        assert.equal(h.element('personal-tier').querySelector('.home-cta-card'), null);
-        assert.ok(h.card(90));
-        auth.resolve({ uid: 'a' });
-        await init;
-        h.dispose();
-    }
-
-    // A saved session reserves the signed-in layout, not the invitation's.
-    {
-        const h = harness();
-        h.store.isAuthenticated = true;
-        h.store.user = { uid: 'a' };
-        h.dom.window.firebaseManager.isAuthReady = false;
-        await h.page.preparePersonalTier();
-        assert.ok(h.element('home-watching-grid').querySelector('.home-skeleton-card'));
-        assert.equal(h.element('personal-tier').querySelector('.home-cta-card'), null);
-        h.dispose();
-    }
-
-    // Missing Firebase bootstrap is an unresolved session, not a confirmed guest.
-    {
-        const h = harness();
-        delete h.dom.window.firebaseManager;
-        h.page.dataController.firebaseManager = null;
-        await h.page.preparePersonalTier();
-        assert.equal(h.element('homeSignInBtn'), null);
-        assert.equal(h.element('personal-tier').querySelector('.home-cta-card'), null, 'No answer is coming, so nothing holds a place for it');
-        assert.equal(h.element('personal-tier').querySelector('.home-skeleton-card'), null);
-        assert.equal(h.cards().length, 0);
-        assert.equal(await h.page.resolveInitialUser(), undefined);
-        assert.equal(h.favoriteReads.length, 0);
-        h.dispose();
-    }
-
-    // A bookmark mutation during IO invalidates the old generation and refreshes the accepted preview.
-    {
-        const h = harness();
-        h.user({ uid: 'a' });
-        const oldNetwork = deferred();
-        const newNetwork = deferred();
-        let watchingReads = 0;
-        h.favorites((uid, status) => status === 'plan_to_watch' ? Promise.resolve([])
-            : (++watchingReads === 1 ? oldNetwork.promise : newNetwork.promise));
-        const oldTask = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        const service = new h.context.FavoriteService({ db: {} });
-        await service.invalidateBookmarksCache('a');
-        h.storageEvent({ home_personal_preview_revision_a: { newValue: h.store.home_personal_preview_revision_a } });
-        await flush();
-        assert.equal(watchingReads, 2, 'Mutation revision restarts in-memory bookmark reads');
-        const newTask = h.page.personalRequest.promise;
-        newNetwork.resolve([movie(70, 'After mutation')]);
-        await newTask;
-        const accepted = h.card(70);
-        assert.ok(accepted);
-        oldNetwork.resolve([movie(71, 'Old response')]);
-        await oldTask;
-        assert.equal(h.card(70), accepted);
-        assert.ok(!h.card(71));
-        assert.equal(h.store.home_personal_preview_v2_a.data.watching[0].movieId, 70, 'An old read cannot restore invalidated storage');
-        h.dispose();
-    }
-
-    // Delayed local-cache IO obeys the same uid generation guard as a network reply.
-    {
-        const h = harness();
-        await h.page.dataController.savePersonalPreview('a', personal('a', [movie(50, 'Delayed private cache')], []));
-        await h.page.dataController.savePersonalPreview('b', personal('b', [movie(60, 'Current cache')], []));
-        const aCache = deferred();
-        const bNetwork = deferred();
-        h.storageRead(async keys => {
-            if (keys.includes('home_personal_preview_v2_a')) return aCache.promise;
-            return Object.fromEntries(keys.map(key => [key, structuredClone(h.store[key])]));
-        });
-        h.favorites((uid, status) => status === 'plan_to_watch' ? Promise.resolve([])
-            : uid === 'a' ? Promise.resolve([movie(51, 'Superseded network')]) : bNetwork.promise);
-        h.user({ uid: 'a' });
-        const aTask = h.page.updatePersonalTier({ uid: 'a' });
-        await flush();
-        h.user({ uid: 'b' });
-        const bTask = h.page.updatePersonalTier({ uid: 'b' });
-        await flush();
-        assert.ok(h.card(60));
-        aCache.resolve({ home_personal_preview_v2_a: h.store.home_personal_preview_v2_a });
-        await aTask;
-        assert.ok(h.card(60));
-        assert.ok(!h.card(50));
-        assert.ok(h.favoriteReads.every(request => request.uid === 'b'), 'A superseded cache read cannot launch old-user network reads');
-        bNetwork.resolve([movie(60, 'Current cache')]);
-        await bTask;
         h.dispose();
     }
 
@@ -914,9 +750,13 @@ async function run() {
         h.dom.window.close();
     }
 
-    console.log('Home personal lifecycle: real renderer/enricher, keyed DOM/focus, skeletons, uid cache and auth/network races passed');
+    console.log('Home personal parts: kept first, confirmed or replaced, failures, other tabs, language and keyed cards passed');
 }
 
 const completion = run();
 module.exports = completion;
-if (require.main === module) completion.catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) {
+    // An answer that never comes would end the process quietly, as if everything had passed.
+    process.exitCode = 1;
+    completion.then(() => { process.exitCode = 0; }, error => console.error(error));
+}

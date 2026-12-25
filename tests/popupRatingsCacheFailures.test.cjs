@@ -6,7 +6,7 @@ const previousChrome = global.chrome;
 const originalConsole = global.console;
 const quietConsole = { ...originalConsole, log() {}, warn() {}, error() {}, group() {}, groupEnd() {} };
 const makeError = () => Object.assign(new Error('Firestore is unavailable'), { code: 'unavailable' });
-const rating = (id, movieId = 1) => ({ id, movieId, userId: 'viewer', userName: 'Viewer', rating: 8, comment: '', movie: { kinopoiskId: movieId, name: `Movie ${movieId}` } });
+const rating = (id, movieId = 1) => ({ id, movieId, userId: 'viewer', userName: 'Viewer', rating: 8, comment: '', movie: { name: `Movie ${movieId}` } });
 
 function deferred() {
     let resolve;
@@ -14,7 +14,7 @@ function deferred() {
     return { promise, resolve };
 }
 
-function fixture({ cached = null, cacheAge = 0, userId = null, rows = [], failure = null, gate = null } = {}) {
+function fixture({ cached = null, userId = null, rows = [], failure = null, gate = null } = {}) {
     const state = { rows, failure, gate, readCount: 0, queryCalls: [], removals: [] };
     const store = {};
     const writes = [];
@@ -35,8 +35,8 @@ function fixture({ cached = null, cacheAge = 0, userId = null, rows = [], failur
         }
     };
     const storage = {
+        getKeys: async () => Object.keys(store),
         async get(keys) {
-            if (keys === null) return structuredClone(store);
             const result = structuredClone(Object.fromEntries(keys.filter(key => Object.hasOwn(store, key)).map(key => [key, store[key]])));
             if (state.cacheReadGate) {
                 const gate = state.cacheReadGate;
@@ -62,7 +62,7 @@ function fixture({ cached = null, cacheAge = 0, userId = null, rows = [], failur
                 state.removeGate.started.resolve();
                 await state.removeGate.promise;
             }
-            keys.forEach(key => { delete store[key]; });
+            [keys].flat().forEach(key => { delete store[key]; });
         }
     };
     global.chrome = { storage: { local: storage } };
@@ -72,21 +72,27 @@ function fixture({ cached = null, cacheAge = 0, userId = null, rows = [], failur
         getCurrentUser: () => null,
         getUserService: () => ({ getUserProfilesByIds: async () => [] }),
         getMovieCacheService: () => ({
-            getBatchCachedMovies: async movieIds => {
+            getFilmCards: async (movieIds, moreFields) => {
+                state.filmFields = moreFields;
                 const gate = state.metadataGates?.get(String(movieIds[0]));
                 if (gate) {
                     gate.started.resolve();
                     await gate.promise;
                 }
-                return Object.fromEntries(movieIds.map(id => [id, { kinopoiskId: Number(id), name: `Movie ${id}` }]));
+                if (state.filmsFailure) throw state.filmsFailure;
+                return Object.fromEntries(movieIds.filter(id => !state.filmsWithoutDocument?.includes(id)).map(id => [id, { name: `Movie ${id}` }]));
             }
         }),
-        getKinopoiskService: () => ({ getMovieById: async () => { throw new Error('Fixture metadata is already cached'); } })
+        getKinopoiskService: () => ({
+            getFilmCardsByIds: async ids => {
+                (state.kinopoiskCalls ??= []).push(ids);
+                if (state.kinopoiskFailure) throw state.kinopoiskFailure;
+                return ids.map(id => ({ kinopoiskId: Number(id), name: `From Kinopoisk ${id}` }));
+            }
+        })
     });
     if (cached !== null) {
         store[cache.getCacheKey(userId)] = structuredClone(cached);
-        store[cache.getCacheTimestampKey(userId)] = Date.now() - cacheAge;
-        store[cache.getCacheHashKey(userId)] = cache.generateRatingsHash(cached);
         store[cache.CACHE_VERSION_KEY] = cache.CACHE_SCHEMA_VERSION;
     }
     return { service, cache, state, store, writes };
@@ -121,18 +127,13 @@ async function run() {
             assert.equal(Object.hasOwn(store, cache.CACHE_KEY), false);
         }
         {
-            const cached = [rating('stale_1')];
-            const { cache, writes, store, state } = fixture({ cached, cacheAge: 48 * 60 * 60 * 1000, failure, userId: 'viewer' });
-            const originalTimestamp = store[cache.getCacheTimestampKey('viewer')];
-            const result = await cache.getCachedRatingsWithBackgroundRefresh(1, null, 'viewer');
-            assert.deepEqual(result.ratings, cached, 'expired data remains available on a failed refresh');
-            assert.equal(result.isFromCache, true);
-            assert.equal(result.isStale, true);
-            assert.equal(result.refreshError, failure);
-            assert.equal(result.refreshPromise, null);
+            const cached = [rating('kept_1')];
+            const { cache, writes, state } = fixture({ cached, failure, userId: 'viewer' });
+            const result = await cache.getCachedRatingsWithBackgroundRefresh(1, 'viewer');
+            assert.deepEqual(result.ratings, cached);
+            await assert.rejects(result.refreshPromise, error => error === failure, 'the view learns that it was not refreshed');
             assert.equal(result.hasMore, true);
-            assert.equal(result.lastDocId, 'stale_1');
-            assert.equal(store[cache.getCacheTimestampKey('viewer')], originalTimestamp, 'offline fallback never renews stale cache age');
+            assert.equal(result.lastDocId, 'kept_1');
             assert.equal(writes.length, 0);
             assert.equal(state.readCount, 1);
         }
@@ -141,9 +142,7 @@ async function run() {
             const cached = [rating('cached_1')];
             const { cache, writes, store } = fixture({ cached, failure, gate });
             const result = await cache.getCachedRatingsWithBackgroundRefresh(1);
-            assert.deepEqual(result.ratings, cached, 'valid cache renders without waiting for the network');
-            assert.equal(result.isStale, false);
-            assert.equal(result.refreshError, null);
+            assert.deepEqual(result.ratings, cached, 'a kept page renders without waiting for the network');
             assert.ok(result.refreshPromise instanceof Promise);
             const rejection = assert.rejects(result.refreshPromise, error => error === failure, 'background failure remains observable by the view');
             gate.resolve();
@@ -168,35 +167,38 @@ async function run() {
             const { cache, store } = fixture({ rows: [] });
             const result = await cache.getCachedRatingsWithBackgroundRefresh(10);
             assert.deepEqual(result.ratings, []);
-            assert.equal(result.isFromCache, false);
-            assert.equal(result.isStale, false);
-            assert.equal(result.refreshError, null);
             assert.equal(result.refreshPromise, null);
             assert.equal(result.hasMore, false);
             assert.deepEqual(store[cache.CACHE_KEY], [], 'a genuinely successful empty response may be cached');
         }
         {
             const { cache, writes, store } = fixture({ cached: [rating('cached_1')], failure });
-            await assert.rejects(cache.getCachedRatingsWithBackgroundRefresh(10, 'cursor'), error => error === failure, 'pagination must not fall back to the first cached page');
+            await assert.rejects(cache.fetchAndCacheRatings(10, 'cursor'), error => error === failure, 'the next page is not the first one again');
             assert.equal(writes.length, 0);
             assert.equal(store[cache.CACHE_KEY][0].id, 'cached_1');
         }
         {
-            const { cache, store } = fixture({ cached: [rating('stale_1')], cacheAge: 48 * 60 * 60 * 1000, rows: [rating('fresh_2', 2)] });
-            const result = await cache.getCachedRatingsWithBackgroundRefresh(10);
-            assert.equal(result.ratings[0].id, 'fresh_2');
-            assert.equal(result.isFromCache, false);
-            assert.equal(result.isStale, false);
-            assert.equal(result.refreshError, null);
-            assert.equal(store[cache.CACHE_KEY][0].id, 'fresh_2');
-        }
-        {
-            const { cache, store } = fixture();
+            const { cache, store } = fixture({ rows: [rating('fresh_1')] });
             store[cache.CACHE_KEY] = { length: 3 };
-            store[cache.CACHE_TIMESTAMP_KEY] = Date.now();
             store[cache.CACHE_VERSION_KEY] = cache.CACHE_SCHEMA_VERSION;
             const result = await cache.getCachedRatingsWithBackgroundRefresh(10);
-            assert.equal(result.isFromCache, false, 'malformed cached data cannot become a stale page');
+            assert.deepEqual([result.ratings[0].id, result.refreshPromise], ['fresh_1', null], 'malformed kept data is no page');
+        }
+        {
+            // The films of a page come in one light read; one without a document yet, from Kinopoisk.
+            const { cache, state } = fixture({ rows: [rating('known', 1), rating('new', '2')] });
+            state.filmsWithoutDocument = ['2'];
+            const { ratings } = await cache.fetchAndCacheRatings(10);
+            assert.deepEqual(ratings.map(({ movie }) => movie.name), ['Movie 1', 'From Kinopoisk 2']);
+            assert.deepEqual([state.filmFields, state.kinopoiskCalls], [['avgRating', 'ratingsCount'], [['2']]]);
+            state.kinopoiskFailure = new Error('no quota');
+            assert.equal((await cache.fetchAndCacheRatings(10)).ratings.length, 2, 'a film nobody can name does not hide the others');
+        }
+        {
+            const { cache, state, store } = fixture({ rows: [rating('unnamed')] });
+            state.filmsFailure = failure;
+            await assert.rejects(cache.fetchAndCacheRatings(10), error => error === failure);
+            assert.equal(Object.hasOwn(store, cache.CACHE_KEY), false, 'a page without its films is not kept');
         }
         {
             const oldResponse = deferred();
@@ -243,7 +245,7 @@ async function run() {
             const response = deferred();
             const { cache, state, store, writes } = fixture({ cached: [rating('seed')] });
             state.responses = [{ rows: [rating('after_logout')], gate: response }];
-            const pending = cache.refreshCacheInBackground(10);
+            const pending = cache.fetchAndCacheRatings(10);
             await cache.clearCache();
             response.resolve();
             assert.equal((await pending).isSuperseded, true);
@@ -292,21 +294,6 @@ async function run() {
             assert.equal(store[cache.CACHE_KEY][0].id, 'new_manual');
         }
         {
-            const metadata = { ...deferred(), started: deferred() };
-            const legacy = rating('legacy_without_movie');
-            delete legacy.movie;
-            const { cache, state, store, writes } = fixture({ cached: [legacy], rows: [rating('new_manual', 2)] });
-            state.metadataGates = new Map([['1', metadata]]);
-            const repair = cache.getCachedRatingsWithBackgroundRefresh(10);
-            await metadata.started.promise;
-            await cache.fetchAndCacheRatings(10);
-            metadata.resolve();
-            assert.equal((await repair).isSuperseded, true);
-            assert.equal(store[cache.CACHE_KEY][0].id, 'new_manual', 'legacy metadata repair cannot overwrite a newer cache');
-            assert.equal(writes.length, 1);
-            assert.equal(state.readCount, 1);
-        }
-        {
             const globalResponse = deferred();
             const { cache, state, store } = fixture();
             state.responses = [{ rows: [rating('global')], gate: globalResponse }, { rows: [rating('personal', 2)] }];
@@ -329,16 +316,21 @@ async function run() {
             assert.equal(writes.length, 0);
         }
         {
+            // A rating changed in the popup drops both kept lists, and a list being read then is not kept.
             const response = deferred();
-            const { cache, state, store } = fixture({ cached: [rating('seed')] });
-            store[cache.AVERAGE_RATINGS_CACHE_KEY] = { 1: { average: 8, count: 1 } };
-            state.responses = [{ rows: [rating('obsolete_text')], gate: response }];
+            const { cache, service, state, store } = fixture({ cached: [rating('seed')] });
+            Object.assign(store, { recent_ratings_cache_viewer: [rating('own')], ratings_cache_viewer: 'page' });
+            state.responses = [{ rows: [rating('obsolete')], gate: response }];
             const pending = cache.fetchAndCacheRatings(10);
-            await cache.clearRatingTextCache('viewer');
+            const marked = [];
+            global.window = global;
+            global.RatingsCacheService = RatingsCacheService;
+            global.firebaseManager = { getRatingsCacheService: () => cache, markAchievementsPending: uid => { marked.push(uid); } };
+            await service.invalidateRatingsCache('viewer');
+            for (const name of ['window', 'RatingsCacheService', 'firebaseManager']) delete global[name];
             response.resolve();
             assert.equal((await pending).isSuperseded, true);
-            assert.equal(Object.hasOwn(store, cache.CACHE_KEY), false, 'text invalidation also cancels pending compact-feed writes');
-            assert.ok(store[cache.AVERAGE_RATINGS_CACHE_KEY], 'text invalidation preserves independent average data');
+            assert.deepEqual([Object.keys(store), marked], [['ratings_cache_viewer'], ['viewer']]);
         }
     } finally {
         global.console = originalConsole;

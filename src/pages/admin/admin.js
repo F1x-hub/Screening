@@ -9,6 +9,8 @@ class AdminPanelManager {
         this.currentUser = null;
         this.isAdmin = false;
         this.users = [];
+        this.usersReadAt = 0; // when the list was read from the database, 0 before the first one
+        this.usersRequest = null;
         // Set while a deletion is being confirmed or runs, so a second click waits.
         this.userToDelete = null;
         this.bulkDeleteInFlight = false;
@@ -26,14 +28,12 @@ class AdminPanelManager {
         // Pagination state for users
         this.userPagination = {
             currentPage: 1,
-            itemsPerPage: 20,
-            totalItems: 0,
-            lastVisibleDocs: [],
-            hasMore: true
+            itemsPerPage: 20
         };
         this.userSearchTerm = '';
         this.userStatusFilter = 'all';
         this.userSearchTimeout = null;
+        this.filteredUsers = [];
         this.displayedUsers = [];
         this.pendingUsers = [];
         this.selectedApprovalIds = new Set();
@@ -227,38 +227,64 @@ class AdminPanelManager {
         }
     }
 
-    async loadUsers() {
-        console.time('[Admin Perf] loadUsers total');
-        this.clearAdminError();
+    /**
+     * «Пользователи»: every account. What this browser keeps is shown at once, then the database's answer. The search,
+     * the tabs and the pages run over the whole list; the ratings and the messages take the names from it.
+     * @returns {Promise<boolean>} whether the database answered
+     */
+    loadUsers() {
+        this.usersRequest ??= this.readUsers().finally(() => { this.usersRequest = null; });
+        return this.usersRequest;
+    }
+
+    async readUsers() {
+        if (!this.users.length) this.renderUsersSkeleton();
+        await this.cacheService.hydrate();
+        const kept = this.cacheService.getCachedUsers();
+        if (!this.users.length && kept?.length) this.setUsers(kept, this.cacheService.usersReadAt());
         try {
-            await this.cacheService.hydrate();
-            console.time('[Admin Perf] loadUsers - Get Cache');
-            const cachedUsers = this.cacheService.getCachedUsers();
-            console.timeEnd('[Admin Perf] loadUsers - Get Cache');
-            
-            if (cachedUsers && cachedUsers.length > 0 && this.cacheService.isUsersCacheValid()) {
-                console.log(`[Admin] Using cached users`);
-                this.users = cachedUsers;
-                this.displayedUsers = this.users;
-                
-                this.renderUsers();
-                this.renderUserPagination();
-            } else if (cachedUsers && cachedUsers.length > 0) {
-                console.log(`[Admin] Users cache stale, rendering instantly then background sync`);
-                this.users = cachedUsers;
-                this.displayedUsers = this.users;
-                this.renderUsers();
-                this.renderUserPagination();
-                this.fetchUsersFromDb(true); // background update
-            } else {
-                await this.fetchUsersFromDb();
+            const users = await this.adminService.getUsers();
+            // The counters are not part of an account: the known ones stay until they are asked for again.
+            for (const user of users) {
+                const { ratingsCount, collectionCount, countedAt } = this.usersMap.get(user.id) || {};
+                Object.assign(user, { ratingsCount, collectionCount, countedAt });
             }
+            this.setUsers(users, Date.now());
+            this.setPendingUsers(users.filter(user => user.approvalStatus === 'pending'));
+            return true;
         } catch (error) {
             console.error('Error loading users:', error);
-            this.renderUsersError();
-            Utils.showToast('Не удалось загрузить пользователей. Повторите попытку.', 'error');
+            if (!this.users.length) this.renderUsersError();
+            return false;
         }
-        console.timeEnd('[Admin Perf] loadUsers total');
+    }
+
+    /** «Пользователи» opened or refreshed by hand: only then a failure is worth a notice. */
+    async refreshUsers() {
+        this.clearAdminError();
+        if (!await this.loadUsers()) Utils.showToast('Не удалось загрузить пользователей. Повторите попытку.', 'error');
+    }
+
+    /** Shows and keeps a list of accounts, newest first; those without a date stand last. */
+    setUsers(users, readAt) {
+        this.usersReadAt = readAt;
+        this.users = users.toSorted((a, b) => this.timeOf(b.createdAt) - this.timeOf(a.createdAt));
+        this.usersMap = new Map(this.users.map(user => [user.id, user]));
+        this.cacheService.saveUsersToCache(this.users, readAt);
+        const age = document.getElementById('usersAge');
+        if (age) age.textContent = this.formatReadTime(readAt);
+        this.applyUserFilters({ keepPage: true });
+        if (this.selectedUserId) this.renderUserDetail(this.findUser(this.selectedUserId));
+        if (this.ratings.length) {
+            this.populateRatingsUserFilter();
+            this.applyMoviesFilters({ keepPage: true });
+        }
+        if (this.reportsLoaded) this.renderReports(this.reports);
+        this.refreshAdminSearch?.();
+    }
+
+    findUser(userId) {
+        return this.usersMap.get(userId) || this.pendingUsers.find(user => user.id === userId) || null;
     }
 
     renderUsersSkeleton() {
@@ -283,90 +309,34 @@ class AdminPanelManager {
         }
     }
 
-    async fetchUsersFromDb(isBackground = false) {
-        let fetchLabel = `[Admin Perf] fetchUsersFromDb (background=${isBackground})`;
-        console.time(fetchLabel);
-        if (!isBackground) {
-            this.clearAdminError();
-            this.renderUsersSkeleton();
-        }
-        
-        try {
-            const lastDoc = this.userPagination.currentPage > 1 ? 
-                this.userPagination.lastVisibleDocs[this.userPagination.currentPage - 2] : null;
-
-            const result = await this.adminService.getUsersPage(lastDoc, this.userPagination.itemsPerPage);
-            this.users = result.users;
-
-            if (result.lastDoc) {
-                if (this.userPagination.currentPage > this.userPagination.lastVisibleDocs.length) {
-                    this.userPagination.lastVisibleDocs.push(result.lastDoc);
-                } else {
-                    this.userPagination.lastVisibleDocs[this.userPagination.currentPage - 1] = result.lastDoc;
-                }
-            }
-            this.userPagination.hasMore = result.hasMore;
-            this.displayedUsers = this.users;
-
-            // Cache first page
-            if (this.userPagination.currentPage === 1 && !this.userSearchTerm) {
-                console.time('[Admin Perf] Save users to cache');
-                this.cacheService.saveUsersToCache(this.users);
-                console.timeEnd('[Admin Perf] Save users to cache');
-            }
-
-            this.applyUserFilters();
-            this.hydrateUserCounts(this.users);
-        } catch (error) {
-            console.error('Error fetching users from DB:', error);
-            if (!isBackground) {
-                this.renderUsersError();
-                Utils.showToast('Не удалось загрузить пользователей. Повторите попытку.', 'error');
-            }
-        }
-        console.timeEnd(fetchLabel);
+    changeUserPage(action) {
+        const step = { next: 1, prev: -1 }[action];
+        this.userPagination.currentPage = step ? this.userPagination.currentPage + step : 1;
+        this.renderUsersPage();
+        document.querySelector('#pane-users .users-table-container')?.scrollTo?.({ top: 0 });
     }
 
-    async changeUserPage(action) {
-        if (action === 'next' && this.userPagination.hasMore) {
-            this.userPagination.currentPage++;
-            await this.fetchUsersFromDb();
-        } else if (action === 'prev' && this.userPagination.currentPage > 1) {
-            this.userPagination.currentPage--;
-            await this.fetchUsersFromDb();
-        } else if (action === 'first') {
-            this.userPagination.currentPage = 1;
-            this.userPagination.lastVisibleDocs = [];
-            await this.fetchUsersFromDb();
-        }
+    applyUserFilters({ keepPage = false } = {}) {
+        this.filteredUsers = this.users.filter(user => (
+            (this.userStatusFilter === 'all' || (user.approvalStatus || 'approved') === this.userStatusFilter)
+            && this.matchesSearch([user.displayName, user.email, user.id], this.userSearchTerm)
+        ));
+        if (!keepPage) this.userPagination.currentPage = 1;
+        this.renderUsersPage();
     }
 
-    applyUserFilters() {
-        let result = [...this.users];
+    getUsersPageCount() {
+        return Math.max(1, Math.ceil(this.filteredUsers.length / this.userPagination.itemsPerPage));
+    }
 
-        if (this.userStatusFilter && this.userStatusFilter !== 'all') {
-            result = result.filter(user => {
-                const status = user.approvalStatus || 'approved';
-                return status === this.userStatusFilter;
-            });
-        }
-
-        if (this.userSearchTerm) {
-            const term = this.userSearchTerm.toLowerCase();
-            result = result.filter(user => 
-                (user.displayName && user.displayName.toLowerCase().includes(term)) ||
-                (user.email && user.email.toLowerCase().includes(term)) ||
-                (user.id && user.id.toLowerCase().includes(term))
-            );
-        }
-
-        this.displayedUsers = result;
+    renderUsersPage() {
+        const { itemsPerPage } = this.userPagination;
+        const page = Math.max(1, Math.min(this.userPagination.currentPage, this.getUsersPageCount()));
+        this.userPagination.currentPage = page;
+        this.displayedUsers = this.filteredUsers.slice((page - 1) * itemsPerPage, page * itemsPerPage);
         this.renderUsers();
         this.renderUserPagination();
-    }
-
-    applyUserSearch() {
-        this.applyUserFilters();
+        void this.hydrateUserCounts(this.displayedUsers);
     }
 
     renderUsers() {
@@ -375,16 +345,7 @@ class AdminPanelManager {
         
         if (!tableBody) return;
 
-        // Update count
-        if (usersCount) {
-            const countLabel = this.formatRussianCount(
-                this.displayedUsers.length,
-                'пользователь',
-                'пользователя',
-                'пользователей'
-            );
-            usersCount.textContent = `${countLabel}${this.userPagination.currentPage > 1 ? ` (стр. ${this.userPagination.currentPage})` : ''}`;
-        }
+        if (usersCount) usersCount.textContent = this.formatShare(this.filteredUsers.length, this.users.length, ['пользователь', 'пользователя', 'пользователей']);
 
         // Clear existing rows
         tableBody.innerHTML = '';
@@ -421,16 +382,15 @@ class AdminPanelManager {
             const end = this.displayedUsers.length > 0
                 ? start + this.displayedUsers.length - 1
                 : 0;
-            pageInfo.innerHTML = `Показано <span id="user-range-start">${start}</span>-<span id="user-range-end">${end}</span> пользователей`;
+            pageInfo.innerHTML = `Показано <span id="user-range-start">${start}</span>–<span id="user-range-end">${end}</span> из ${this.filteredUsers.length}`;
         }
-        
-        if (pageNumbers) {
-            pageNumbers.textContent = `Страница ${this.userPagination.currentPage}`;
-        }
-        
-        if (prevBtn) prevBtn.disabled = this.userPagination.currentPage === 1;
-        if (firstBtn) firstBtn.disabled = this.userPagination.currentPage === 1;
-        if (nextBtn) nextBtn.disabled = !this.userPagination.hasMore;
+
+        const { currentPage } = this.userPagination;
+        const pageCount = this.getUsersPageCount();
+        if (pageNumbers) pageNumbers.textContent = `Страница ${currentPage} из ${pageCount}`;
+        if (prevBtn) prevBtn.disabled = currentPage === 1;
+        if (firstBtn) firstBtn.disabled = currentPage === 1;
+        if (nextBtn) nextBtn.disabled = currentPage === pageCount;
     }
 
     createUserRow(user) {
@@ -445,10 +405,7 @@ class AdminPanelManager {
         row.innerHTML = `
             <td>
                 <div class="user-info">
-                    <img src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}"
-                         alt=""
-                         class="user-avatar"
-                         loading="lazy">
+                    ${Utils.avatarHtml(name, user.photoURL, 'user-avatar', ' loading="lazy"')}
                     <div class="user-info-text">
                         <button class="user-row-open" type="button" data-user-id="${this.escapeHtml(user.id)}" aria-controls="userDetailPanel">
                             <span class="user-name">${this.escapeHtml(name)}</span>
@@ -470,13 +427,6 @@ class AdminPanelManager {
             this.selectUser(user.id);
         });
 
-        const avatar = row.querySelector('.user-avatar');
-        if (avatar) {
-            avatar.addEventListener('error', () => {
-                avatar.src = IconUtils.getCurrentThemeIconPath(48);
-            });
-        }
-
         return row;
     }
 
@@ -496,34 +446,31 @@ class AdminPanelManager {
         return formatted === '—' ? 'Неизвестно' : formatted;
     }
 
-    // Fills the counters of a page that has just been drawn, a few users at a time.
+    // Two queries a person: asked for the shown page only, a few people at a time, and good for a day.
     async hydrateUserCounts(users) {
-        const pending = (users || []).filter((user) => !Number.isFinite(user.ratingsCount) || !Number.isFinite(user.collectionCount));
-        if (!pending.length || !this.adminService?.getUserActivityCounts) return;
-        const token = Symbol('userCounts');
-        this.userCountsToken = token;
-        const batchSize = 5;
-        for (let index = 0; index < pending.length; index += batchSize) {
-            const batch = pending.slice(index, index + batchSize);
-            const results = await Promise.all(batch.map((user) => this.adminService.getUserActivityCounts(user.id)));
-            if (this.userCountsToken !== token) return;
-            batch.forEach((user, position) => {
-                const counts = results[position] || {};
-                if (Number.isFinite(counts.ratingsCount)) user.ratingsCount = counts.ratingsCount;
-                if (Number.isFinite(counts.collectionCount)) user.collectionCount = counts.collectionCount;
-                const row = document.querySelector(`#usersTableBody tr[data-user-id="${CSS.escape(user.id)}"]`);
-                if (row) {
-                    const ratingsCell = row.querySelector('[data-user-count="ratings"]');
-                    const collectionsCell = row.querySelector('[data-user-count="collections"]');
-                    if (ratingsCell) ratingsCell.innerHTML = Number.isFinite(user.ratingsCount) ? this.formatUserCount(user.ratingsCount) : '—';
-                    if (collectionsCell) collectionsCell.innerHTML = Number.isFinite(user.collectionCount) ? this.formatUserCount(user.collectionCount) : '—';
+        const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+        const pending = users.filter(user => !(user.countedAt > dayAgo)).map(user => user.id);
+        if (!pending.length) return;
+        const run = Symbol('userCounts');
+        this.userCountsRun = run;
+        for (let index = 0; index < pending.length && this.userCountsRun === run; index += 5) {
+            await Promise.all(pending.slice(index, index + 5).map(async (userId) => {
+                const { ratingsCount, collectionCount } = await this.adminService.getUserActivityCounts(userId);
+                // The list may have been read anew meanwhile.
+                const user = this.usersMap.get(userId);
+                if (!user) return;
+                if (Number.isFinite(ratingsCount)) user.ratingsCount = ratingsCount;
+                if (Number.isFinite(collectionCount)) user.collectionCount = collectionCount;
+                if (Number.isFinite(ratingsCount) && Number.isFinite(collectionCount)) user.countedAt = Date.now();
+                const row = document.querySelector(`#usersTableBody tr[data-user-id="${CSS.escape(userId)}"]`);
+                for (const [name, value] of [['ratings', user.ratingsCount], ['collections', user.collectionCount]]) {
+                    const cell = row?.querySelector(`[data-user-count="${name}"]`);
+                    if (cell) cell.innerHTML = Number.isFinite(value) ? this.formatUserCount(value) : '—';
                 }
-                if (this.selectedUserId === user.id) this.renderUserDetail(user);
-            });
+                if (this.selectedUserId === userId) this.renderUserDetail(user);
+            }));
         }
-        if (this.userPagination.currentPage === 1 && !this.userSearchTerm) {
-            this.cacheService?.saveUsersToCache(this.users);
-        }
+        this.cacheService.saveUsersToCache(this.users, this.usersReadAt);
     }
 
     selectUser(userId) {
@@ -531,9 +478,8 @@ class AdminPanelManager {
         document.querySelectorAll('#usersTableBody tr[data-user-id]').forEach((row) => {
             row.classList.toggle('is-selected', row.dataset.userId === userId);
         });
-        const user = this.users.find((candidate) => candidate.id === userId)
-            || this.pendingUsers.find((candidate) => candidate.id === userId);
-        this.renderUserDetail(user || null);
+        const user = this.findUser(userId);
+        this.renderUserDetail(user);
         // In one column the card sits under the table.
         if (user && window.matchMedia?.('(max-width: 1024px)').matches) {
             document.getElementById('userDetailPanel')?.scrollIntoView({ block: 'start' });
@@ -575,7 +521,7 @@ class AdminPanelManager {
 
         panel.innerHTML = `
             <div class="admin-user-head">
-                <img class="user-avatar user-avatar--large" src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}" alt="">
+                ${Utils.avatarHtml(name, user.photoURL, 'user-avatar user-avatar--large')}
                 <div class="admin-user-head-text">
                     <h3>${this.escapeHtml(name)}</h3>
                     <span>${this.escapeHtml(user.email || 'Нет email')}</span>
@@ -606,68 +552,56 @@ class AdminPanelManager {
         if (deleteBtn && !isCurrentUser) {
             deleteBtn.addEventListener('click', () => this.showDeleteConfirmation(user, deleteBtn));
         }
-        const avatar = panel.querySelector('.user-avatar');
-        avatar?.addEventListener('error', () => { avatar.src = IconUtils.getCurrentThemeIconPath(48); });
     }
 
-    async handleUserApprovalAction(userId, action, btn) {
-        try {
-            if (btn) btn.disabled = true;
-            let targetStatus = action;
-            if (action === 'block' || action === 'reject') targetStatus = 'rejected';
-            if (action === 'approve') targetStatus = 'approved';
-            if (action === 'pending') targetStatus = 'pending';
+    handleUserApprovalAction(userId, action, button) {
+        const status = { approve: 'approved', reject: 'rejected', pending: 'pending' }[action];
+        return Utils.whilePending(button, () => this.decideAccounts([this.findUser(userId)], status));
+    }
 
-            const targetUser = this.users.find(u => u.id === userId);
-            const success = await this.adminService.updateUserApprovalStatus(userId, targetStatus, this.currentUser.uid);
-            if (success) {
-                if (targetUser) {
-                    targetUser.approvalStatus = targetStatus;
-                }
-                this.cacheService.saveUsersToCache(this.users);
-                this.applyUserFilters();
-                if (this.selectedUserId === userId) this.renderUserDetail(targetUser || null);
-                await this.loadApprovals();
-                const statusLabels = { approved: 'одобрен', rejected: 'заблокирован / отклонён', pending: 'переведён в ожидание' };
-                Utils.showToast(`Пользователь ${targetUser?.displayName || userId} ${statusLabels[targetStatus] || targetStatus}`, 'success');
-            }
-        } catch (err) {
-            console.error('Error updating user approval status:', err);
-            Utils.showToast(`Ошибка обновления статуса: ${err.message}`, 'error');
-            if (btn) btn.disabled = false;
+    /**
+     * One decision about one account or several. Once it is saved the card, the tables and the counters change in place;
+     * «Отменить» brings the former status back.
+     */
+    async decideAccounts(accounts, status, { canUndo = true } = {}) {
+        const userIds = accounts.map(account => account.id);
+        const former = accounts[0].approvalStatus || 'approved';
+        try {
+            await this.adminService.batchUpdateUserApprovalStatus(userIds, status, this.currentUser.uid);
+        } catch (error) {
+            console.error('Error updating approval status:', error);
+            Utils.showToast('Не удалось изменить статус. Повторите попытку.', 'error');
+            return;
         }
+
+        const decided = new Set(userIds);
+        // The queue and the list of accounts can hold two records of one person.
+        for (const account of [...accounts, ...this.users]) if (decided.has(account.id)) account.approvalStatus = status;
+        const others = this.pendingUsers.filter(user => !decided.has(user.id));
+        this.setPendingUsers(status === 'pending' ? [...others, ...accounts] : others);
+        if (this.usersReadAt) this.setUsers(this.users, this.usersReadAt);
+
+        const verdict = { approved: 'одобрен', rejected: former === 'pending' ? 'отклонён' : 'заблокирован', pending: 'снова ждёт решения' }[status];
+        const message = userIds.length === 1
+            ? `Аккаунт «${accounts[0].displayName || accounts[0].email || 'без имени'}» ${verdict}`
+            : `${status === 'pending' ? 'Снова ждут решения' : 'Одобрено заявок'}: ${userIds.length}`;
+        Utils.showToast(message, 'success', undefined, canUndo ? {
+            actionLabel: 'Отменить',
+            onAction: () => this.decideAccounts(accounts, former, { canUndo: false })
+        } : {});
     }
 
     async loadApprovals() {
         this.clearAdminError();
         try {
-            const pendingUsers = await this.adminService.getPendingApprovals(100);
-            this.pendingUsers = pendingUsers || [];
-            this.selectedApprovalIds.clear();
-
-            // Update counts
-            const count = this.pendingUsers.length;
-            const navBadge = document.getElementById('adminNavApprovalsCount');
-            const headerBadge = document.getElementById('approvalsCount');
-            if (navBadge) {
-                navBadge.textContent = count > 0 ? String(count) : '';
-                navBadge.dataset.tone = count > 0 ? 'warning' : '';
-                navBadge.classList.remove('admin-nav-count-warning');
-            }
-            if (headerBadge) {
-                headerBadge.textContent = this.formatRussianCount(count, 'заявка', 'заявки', 'заявок');
-            }
-            const pendingTabCount = document.getElementById('userStatusCountPending');
-            if (pendingTabCount) pendingTabCount.textContent = count > 0 ? String(count) : '';
-            this.approvalsLoadFailed = false;
-
-            this.renderApprovalsTable();
-            this.updateBatchApproveButton();
-            this.renderOverview?.();
+            this.setPendingUsers(await this.adminService.getPendingApprovals());
+            // Somebody the list of accounts does not know as waiting: that list is older than the queue.
+            if (this.usersReadAt && this.pendingUsers.some(user => this.usersMap.get(user.id)?.approvalStatus !== 'pending')) void this.loadUsers();
         } catch (error) {
             console.error('Error loading approvals:', error);
-            this.pendingUsers = [];
-            this.selectedApprovalIds.clear();
+            Utils.showToast('Не удалось загрузить заявки. Повторите попытку.', 'error');
+            // A queue already on screen stays.
+            if (this.pendingUsers.length) return;
             const navBadge = document.getElementById('adminNavApprovalsCount');
             const headerBadge = document.getElementById('approvalsCount');
             if (navBadge) {
@@ -678,8 +612,31 @@ class AdminPanelManager {
             this.approvalsLoadFailed = true;
             this.renderApprovalsError();
             this.renderOverview?.();
-            Utils.showToast('Не удалось загрузить заявки. Повторите попытку.', 'error');
         }
+    }
+
+    /** Who waits for a decision, newest first: the queue, the numbers in the menu and on the tab «Ждут», the overview. */
+    setPendingUsers(users) {
+        this.pendingUsers = users.toSorted((a, b) => this.timeOf(b.createdAt) - this.timeOf(a.createdAt));
+        this.approvalsLoadFailed = false;
+        const waiting = new Set(this.pendingUsers.map(user => user.id));
+        this.selectedApprovalIds.forEach(userId => { if (!waiting.has(userId)) this.selectedApprovalIds.delete(userId); });
+
+        const count = waiting.size;
+        const navBadge = document.getElementById('adminNavApprovalsCount');
+        if (navBadge) {
+            navBadge.textContent = count > 0 ? String(count) : '';
+            navBadge.dataset.tone = count > 0 ? 'warning' : '';
+            navBadge.classList.remove('admin-nav-count-warning');
+        }
+        const headerBadge = document.getElementById('approvalsCount');
+        if (headerBadge) headerBadge.textContent = this.formatRussianCount(count, 'заявка', 'заявки', 'заявок');
+        const pendingTabCount = document.getElementById('userStatusCountPending');
+        if (pendingTabCount) pendingTabCount.textContent = count > 0 ? String(count) : '';
+
+        this.renderApprovalsTable();
+        this.updateBatchApproveButton();
+        this.renderOverview?.();
     }
 
     /** «Доли достижений»: the server recounts achievementStats/global from every profile. */
@@ -760,6 +717,11 @@ class AdminPanelManager {
         if (errorBox) {
             errorBox.hidden = false;
             errorBox.textContent = 'Не удалось получить статистику Firestore. Повторите попытку.';
+        }
+        // Figures read earlier stay, with the time they were read at.
+        if (!this.firestoreUsage) {
+            document.getElementById('firestoreUsageUpdated').textContent = '';
+            document.querySelectorAll('#firestoreUsageCards .tag').forEach((tag) => { tag.textContent = 'Недоступно'; });
         }
         if (navStatus) {
             navStatus.textContent = '!';
@@ -901,7 +863,7 @@ class AdminPanelManager {
         }
     }
 
-    getProviderKeyErrorMessage(error) {
+    getProviderKeyErrorMessage(error, fallback = 'Операция с API-ключом не выполнена. Повторите попытку.') {
         const messages = {
             AUTH_REQUIRED: 'Сессия администратора завершена. Войдите снова.',
             DUPLICATE_KEY: 'Такой ключ уже добавлен в реестр.',
@@ -912,14 +874,15 @@ class AdminPanelManager {
             SECRET_REVOKE_FAILED: 'Ключ отключён, но его не удалось полностью отозвать. Проверьте состояние позже.',
             KEY_NOT_FOUND: 'Ключ не найден. Обновите список.',
         };
-        return messages[error?.code] || 'Операция с API-ключом не выполнена. Повторите попытку.';
+        return messages[error?.code] || fallback;
     }
 
     renderProviderKeysError(error) {
         const errorBox = document.getElementById('providerKeysError');
         if (!errorBox) return;
         errorBox.hidden = false;
-        errorBox.textContent = this.getProviderKeyErrorMessage(error);
+        errorBox.textContent = this.getProviderKeyErrorMessage(error, 'Не удалось загрузить ключи. Повторите попытку.');
+        if (!this.providerKeysFetched) document.getElementById('providerKeysQuotaNote').textContent = 'Остаток неизвестен';
         const count = document.getElementById('adminNavProviderKeysCount');
         if (count) {
             count.textContent = '!';
@@ -1010,7 +973,7 @@ class AdminPanelManager {
             summary.dataset.state = 'exact';
             note.textContent = tmdbKeys.length
                 ? `TMDB: ${tmdbKeys.length} активн. · дневной остаток не публикуется`
-                : `${kinopoiskKeys.length} активных ключа · по последней проверке`;
+                : `${this.formatRussianCount(kinopoiskKeys.length, 'активный ключ', 'активных ключа', 'активных ключей')} · по последней проверке`;
             summary.setAttribute('aria-label', `Дневная квота Кинопоиска: осталось ${remaining} из ${limit}`);
             return;
         }
@@ -1664,6 +1627,22 @@ class AdminPanelManager {
         return `${count} ${Utils.selectRussianPlural(count, [one, few, many])}`;
     }
 
+    /** «57 пользователей», with a filter on «3 из 57 пользователей». */
+    formatShare(shown, total, [one, few, many]) {
+        return shown === total
+            ? this.formatRussianCount(total, one, few, many)
+            : `${shown} из ${total} ${Utils.selectRussianPlural(total, [few, many, many])}`;
+    }
+
+    /** «Обновлено в 19:20», with the day when it was not today. */
+    formatReadTime(time) {
+        if (!time) return '';
+        const read = new Date(time);
+        const clock = read.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        const day = read.toDateString() === new Date().toDateString() ? '' : `${read.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })} `;
+        return `Обновлено ${day}в ${clock}`;
+    }
+
     renderApprovalsTable() {
         const tableBody = document.getElementById('approvalsTableBody');
         if (!tableBody) return;
@@ -1672,7 +1651,7 @@ class AdminPanelManager {
         if (this.pendingUsers.length === 0) {
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="admin-note">
+                    <td colspan="5" class="admin-note">
                         Нет ожидающих заявок на одобрение
                     </td>
                 </tr>
@@ -1682,39 +1661,26 @@ class AdminPanelManager {
 
         this.pendingUsers.forEach(user => {
             const row = document.createElement('tr');
-            const joinDate = user.createdAt?.toDate ? 
-                user.createdAt.toDate().toLocaleDateString() : 
-                (user.createdAt ? new Date(user.createdAt).toLocaleDateString() : 'Неизвестно');
-
             const isChecked = this.selectedApprovalIds.has(user.id);
+            const name = user.displayName || 'Пользователь без имени';
 
             row.innerHTML = `
                 <td class="col-checkbox">
-                    <input type="checkbox" class="admin-checkbox approval-checkbox" data-user-id="${this.escapeHtml(user.id)}" ${isChecked ? 'checked' : ''}>
+                    <input type="checkbox" class="admin-checkbox approval-checkbox" aria-label="Выбрать заявку: ${this.escapeHtml(name)}" data-user-id="${this.escapeHtml(user.id)}" ${isChecked ? 'checked' : ''}>
                 </td>
                 <td>
                     <div class="user-info">
-                        <img src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}"
-                             alt="${this.escapeHtml(user.displayName || 'Пользователь')}"
-                             class="user-avatar"
-                             loading="lazy">
-                        <div>
-                            <div class="user-name">
-                                ${this.escapeHtml(user.displayName || 'Пользователь без имени')}
-                            </div>
+                        ${Utils.avatarHtml(name, user.photoURL, 'user-avatar', ' loading="lazy"')}
+                        <div class="user-info-text">
+                            <div class="user-name">${this.escapeHtml(name)}</div>
+                            <div class="user-email">${this.escapeHtml(user.email || 'Нет email')}</div>
                         </div>
                     </div>
                 </td>
-                <td>
-                    <div class="user-email">${this.escapeHtml(user.email || 'Нет email')}</div>
+                <td class="col-extra">
+                    <div class="admin-code" title="${this.escapeHtml(user.id)}">${this.escapeHtml(user.id.length > 12 ? `${user.id.slice(0, 12)}…` : user.id)}</div>
                 </td>
-                <td>
-                    <div class="admin-code">${this.escapeHtml(user.id.substring(0, 12))}...</div>
-                </td>
-                <td>${joinDate}</td>
-                <td>
-                    <span class="tag tag--warning">Ожидает</span>
-                </td>
+                <td class="col-extra">${this.formatUserJoinDate(user)}</td>
                 <td class="col-actions">
                     <div class="admin-actions admin-actions--end">
                         <button class="btn btn-primary btn-sm btn-approve-sm" data-action="approve" data-user-id="${user.id}">Одобрить</button>
@@ -1723,13 +1689,6 @@ class AdminPanelManager {
                     </div>
                 </td>
             `;
-
-            const avatar = row.querySelector('.user-avatar');
-            if (avatar) {
-                avatar.addEventListener('error', () => {
-                    avatar.src = IconUtils.getCurrentThemeIconPath(48);
-                });
-            }
 
             // Checkbox change listener
             const checkbox = row.querySelector('.approval-checkbox');
@@ -1779,27 +1738,8 @@ class AdminPanelManager {
     }
 
     async handleBatchApprove() {
-        if (this.selectedApprovalIds.size === 0) return;
-        const userIds = Array.from(this.selectedApprovalIds);
-        try {
-            const batchBtn = document.getElementById('batchApproveBtn');
-            if (batchBtn) {
-                batchBtn.disabled = true;
-                batchBtn.innerHTML = 'Одобрение...';
-            }
-
-            const success = await this.adminService.batchApproveUsers(userIds, this.currentUser.uid);
-            if (success) {
-                Utils.showToast(`Одобрено заявок: ${userIds.length}`, 'success');
-                await this.loadApprovals();
-                await this.fetchUsersFromDb();
-            }
-        } catch (error) {
-            console.error('Error in batch approve:', error);
-            Utils.showToast(`Ошибка пакетного одобрения: ${error.message}`, 'error');
-        } finally {
-            this.updateBatchApproveButton();
-        }
+        await Utils.whilePending(document.getElementById('batchApproveBtn'), () => this.decideAccounts(this.pendingUsers.filter(user => this.selectedApprovalIds.has(user.id)), 'approved'));
+        this.updateBatchApproveButton();
     }
 
     renderTableState(tableBodyId, colspan, message, retryLabel, onRetry) {
@@ -1838,7 +1778,7 @@ class AdminPanelManager {
             5,
             'Не удалось загрузить пользователей.',
             'Повторить',
-            () => this.fetchUsersFromDb()
+            () => this.refreshUsers()
         );
     }
 
@@ -1857,8 +1797,9 @@ class AdminPanelManager {
         this.userToDelete = user;
         try {
             let preview;
+            const read = () => this.adminService.getUserDeletionPreview(user.id);
             try {
-                preview = await this.adminService.getUserDeletionPreview(user.id);
+                preview = await (triggerButton ? Utils.whilePending(triggerButton, read) : read());
             } catch (error) {
                 console.error('Error getting deletion preview:', error);
                 Utils.showToast('Не удалось получить данные пользователя. Повторите попытку.', 'error');
@@ -1893,21 +1834,27 @@ class AdminPanelManager {
                 return;
             }
             Utils.showToast(`Пользователь «${user.displayName || 'без имени'}» удалён`, 'success');
-            if (this.selectedUserId === user.id) this.selectUser(null);
-            // The cached page still lists the deleted account.
-            this.cacheService?.clearUsersCache();
-            await this.loadUsers();
+            this.forgetUser(user.id);
         } finally {
             this.setDeleteButtonBusy(triggerButton, false);
             this.userToDelete = null;
         }
     }
 
+    /** A deleted account leaves the list, the queue and the ratings at once, and what this browser keeps of them. */
+    forgetUser(userId) {
+        if (this.selectedUserId === userId) this.selectUser(null);
+        this.setPendingUsers(this.pendingUsers.filter(user => user.id !== userId));
+        this.cacheService.dropRatingsOf(userId);
+        this.ratings = this.ratings.filter(rating => rating.userId !== userId);
+        if (this.usersReadAt) this.setUsers(this.users.filter(user => user.id !== userId), this.usersReadAt);
+    }
+
     setDeleteButtonBusy(button, busy) {
         if (!button?.isConnected) return;
         if (busy) {
             button.dataset.idleLabel = button.textContent;
-            button.textContent = 'Удаление...';
+            button.textContent = 'Удаление…';
         } else if (button.dataset.idleLabel) {
             button.textContent = button.dataset.idleLabel;
             delete button.dataset.idleLabel;
@@ -1958,8 +1905,8 @@ class AdminPanelManager {
                 clearTimeout(this.userSearchTimeout);
                 this.userSearchTimeout = setTimeout(() => {
                     this.userSearchTerm = userSearchInput.value.trim();
-                    this.applyUserSearch();
-                }, 300);
+                    this.applyUserFilters();
+                }, 120);
             });
         }
 
@@ -1978,7 +1925,11 @@ class AdminPanelManager {
         // Approvals Pane Listeners
         const refreshApprovalsBtn = document.getElementById('refreshApprovalsBtn');
         if (refreshApprovalsBtn) {
-            refreshApprovalsBtn.addEventListener('click', () => this.loadApprovals());
+            refreshApprovalsBtn.addEventListener('click', () => Utils.whilePending(refreshApprovalsBtn, () => this.loadApprovals()));
+        }
+        const refreshUsersBtn = document.getElementById('refreshUsersBtn');
+        if (refreshUsersBtn) {
+            refreshUsersBtn.addEventListener('click', () => Utils.whilePending(refreshUsersBtn, () => this.refreshUsers()));
         }
 
         const refreshFirestoreUsageBtn = document.getElementById('refreshFirestoreUsageBtn');
@@ -2065,7 +2016,7 @@ class AdminPanelManager {
 
         const addProviderKeyModal = document.getElementById('addProviderKeyModal');
         if (addProviderKeyModal) {
-            addProviderKeyModal.addEventListener('click', (event) => {
+            addProviderKeyModal.addEventListener('mousedown', (event) => {
                 if (event.target === addProviderKeyModal) this.closeAddProviderKeyModal();
             });
         }
@@ -2110,9 +2061,7 @@ class AdminPanelManager {
         if (userPageSizeSelect) {
             userPageSizeSelect.addEventListener('change', (e) => {
                 this.userPagination.itemsPerPage = parseInt(e.target.value, 10);
-                this.userPagination.currentPage = 1;
-                this.userPagination.lastVisibleDocs = [];
-                this.fetchUsersFromDb();
+                this.applyUserFilters();
             });
         }
 
@@ -2216,7 +2165,7 @@ class AdminPanelManager {
         document.getElementById('ratingEditForm')?.addEventListener('submit', (event) => this.handleRatingEditSubmit(event));
         document.getElementById('ratingEditCancel')?.addEventListener('click', () => this.closeRatingEditor());
         document.getElementById('ratingEditClose')?.addEventListener('click', () => this.closeRatingEditor());
-        document.getElementById('ratingEditModal')?.addEventListener('click', (event) => {
+        document.getElementById('ratingEditModal')?.addEventListener('mousedown', (event) => {
             if (event.target === event.currentTarget) this.closeRatingEditor();
         });
         ['ratingEditComment', 'ratingEditReview'].forEach((id) => {
@@ -2294,36 +2243,42 @@ class AdminPanelManager {
 
     // «Оценки каталога»: one row per rating. Every filter runs over all loaded ratings,
     // not over one page of the movies cache, and the pages are cut after filtering.
-    async loadMovies() {
-        console.time('[Admin Perf] loadMovies total');
+    /**
+     * What this browser keeps is shown at once; when it is older than a day, or with `fresh`, the database's list follows.
+     * @returns {Promise<boolean>} whether the asked list is on screen
+     */
+    async loadMovies({ fresh = false } = {}) {
         this.clearAdminError();
+        // The names; a row shows what the rating itself holds until they come.
+        void this.loadUsers();
         try {
-            this.showSkeletonRows(this.pagination.itemsPerPage);
+            if (!this.ratings.length) this.showSkeletonRows(this.pagination.itemsPerPage);
             await this.cacheService.hydrate();
-
-            const cachedRatings = this.cacheService.getCachedRatings();
-            if (cachedRatings && this.cacheService.isCacheValid()) {
-                this.ratings = cachedRatings;
-            } else {
-                const fresh = await this.cacheService.fetchAllRatings();
-                this.ratings = await this.cacheService.attachMoviesToRatings(fresh);
-                this.cacheService.saveRatingsToCache(this.ratings);
+            const kept = this.cacheService.getCachedRatings();
+            if (!this.ratings.length && kept?.length) this.setRatings(kept);
+            if (kept && !fresh && this.cacheService.isCacheValid()) {
+                if (!this.ratings.length) this.setRatings(kept);
+                return true;
             }
-
-            this.ratingsMap = this.cacheService.buildRatingsMap(this.ratings);
-            this.usersMap = await this.cacheService.fetchUsersForRatings(this.ratings);
-
-            this.populateRatingsUserFilter();
-            this.applyMoviesFilters({ keepPage: true });
-
-            const ageDiv = document.getElementById('dataAge');
-            if (ageDiv) ageDiv.textContent = `Обновлено: ${new Date().toLocaleTimeString('ru-RU')}`;
+            const ratings = await this.cacheService.attachMoviesToRatings(await this.cacheService.fetchAllRatings());
+            this.cacheService.saveRatingsToCache(ratings);
+            this.setRatings(ratings);
+            return true;
         } catch (error) {
             console.error('Error loading ratings:', error);
-            this.renderMoviesError();
+            if (!this.ratings.length) this.renderMoviesError();
             Utils.showToast('Не удалось загрузить оценки. Повторите попытку.', 'error');
+            return false;
         }
-        console.timeEnd('[Admin Perf] loadMovies total');
+    }
+
+    setRatings(ratings) {
+        this.ratings = ratings;
+        this.ratingsMap = this.cacheService.buildRatingsMap(ratings);
+        this.populateRatingsUserFilter();
+        this.applyMoviesFilters({ keepPage: true });
+        const age = document.getElementById('dataAge');
+        if (age) age.textContent = this.formatReadTime(this.cacheService.ratingsReadAt());
     }
 
     renderMoviesError() {
@@ -2362,7 +2317,7 @@ class AdminPanelManager {
 
         const pageInfo = document.getElementById('paginationInfo');
         if (pageInfo) {
-            pageInfo.innerHTML = `Показано <span id="range-start">${start}</span>-<span id="range-end">${end}</span> из ${total}`;
+            pageInfo.innerHTML = `Показано <span id="range-start">${start}</span>–<span id="range-end">${end}</span> из ${total}`;
         }
         const pageNumbers = document.getElementById('page-numbers');
         if (pageNumbers) pageNumbers.textContent = `Страница ${current} из ${pageCount}`;
@@ -2398,7 +2353,11 @@ class AdminPanelManager {
     }
 
     getRatingTime(rating) {
-        const value = rating.updatedAt || rating.createdAt;
+        return this.timeOf(rating.updatedAt || rating.createdAt);
+    }
+
+    /** Milliseconds of a Firestore time in any of its forms (live, kept as JSON, ISO text), 0 when unknown. */
+    timeOf(value) {
         if (value?.toMillis) return value.toMillis();
         if (Number.isFinite(value?.seconds)) return value.seconds * 1000;
         if (Number.isFinite(value?._seconds)) return value._seconds * 1000;
@@ -2434,28 +2393,22 @@ class AdminPanelManager {
         select.value = this.ratingsFilters.userId;
     }
 
-    ratingMatchesSearch(rating, term) {
-        if (!term) return true;
+    /** Every word of the search stands in one of the values; «ё» and «е» are the same letter. */
+    matchesSearch(values, search) {
+        const plain = text => text.toLocaleLowerCase('ru').replaceAll('ё', 'е');
+        const haystack = plain(values.filter(Boolean).join('\n'));
+        return plain(search).split(/\s+/).every(word => haystack.includes(word));
+    }
+
+    ratingMatchesSearch(rating, search) {
+        if (!search) return true;
         const user = this.getRatingUser(rating);
         const movie = this.getRatingMovie(rating);
-        const haystack = [
-            movie.title,
-            movie.year,
-            rating.movieId,
-            user.displayName,
-            user.email,
-            rating.userId,
-            rating.comment
-        ].filter((value) => value !== null && value !== undefined && value !== '')
-            .join('\n')
-            .toLocaleLowerCase('ru')
-            .replaceAll('ё', 'е');
-        return term.split(/\s+/).every((word) => haystack.includes(word));
+        return this.matchesSearch([movie.title, movie.year, rating.movieId, user.displayName, user.email, rating.userId, rating.comment], search);
     }
 
     applyMoviesFilters({ keepPage = false } = {}) {
-        const term = (this.ratingsFilters.movieTitle || '').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
-        const { userId, ratingStatus } = this.ratingsFilters;
+        const { movieTitle: search, userId, ratingStatus } = this.ratingsFilters;
 
         this.filteredRatings = this.ratings
             .filter((rating) => {
@@ -2465,7 +2418,7 @@ class AdminPanelManager {
                 if (ratingStatus === 'commented' && !hasComment && !hasReview) return false;
                 if (ratingStatus === 'reviewed' && !hasReview) return false;
                 if (ratingStatus === 'plain' && (hasComment || hasReview)) return false;
-                return this.ratingMatchesSearch(rating, term);
+                return this.ratingMatchesSearch(rating, search);
             })
             .sort((a, b) => this.getRatingTime(b) - this.getRatingTime(a));
 
@@ -2493,11 +2446,7 @@ class AdminPanelManager {
         const ratingsCount = document.getElementById('ratingsCount');
         if (!tableBody) return;
 
-        if (ratingsCount) {
-            const total = this.ratings.length;
-            const shown = this.filteredRatings.length;
-            ratingsCount.textContent = shown === total ? `${total} оценок` : `${shown} из ${total} оценок`;
-        }
+        if (ratingsCount) ratingsCount.textContent = this.formatShare(this.filteredRatings.length, this.ratings.length, ['оценка', 'оценки', 'оценок']);
 
         tableBody.innerHTML = '';
         if (this.displayedRatings.length === 0) {
@@ -2546,7 +2495,7 @@ class AdminPanelManager {
             </td>
             <td>
                 <div class="user-info">
-                    <img src="${this.escapeHtml(user.photoURL || IconUtils.getCurrentThemeIconPath(48))}" alt="" class="user-avatar">
+                    ${Utils.avatarHtml(user.displayName, user.photoURL, 'user-avatar')}
                     <div>
                         <div class="user-name">${this.escapeHtml(user.displayName)}</div>
                         <div class="user-email">${this.escapeHtml(user.email)}</div>
@@ -2580,10 +2529,6 @@ class AdminPanelManager {
         row.querySelector('.movie-poster')?.addEventListener?.('error', (event) => {
             event.currentTarget.style.display = 'none';
         });
-        const avatar = row.querySelector('.user-avatar');
-        avatar?.addEventListener('error', () => {
-            avatar.src = IconUtils.getCurrentThemeIconPath(48);
-        }, { once: true });
         row.querySelector('.row-checkbox')?.addEventListener('change', (event) => {
             this.handleCheckboxChange(rating.id, event.target.checked, row);
         });
@@ -2700,32 +2645,15 @@ class AdminPanelManager {
             return;
         }
 
-        const refreshBtn = document.getElementById('refreshDataBtn');
-        if (refreshBtn) {
-            refreshBtn.classList.add('loading');
-            refreshBtn.disabled = true;
-        }
-
-        try {
-            this.selectedRatings.clear();
-            this.cacheService.clearCache();
-            await this.loadMovies();
-            Utils.showToast('Данные обновлены', 'success');
-        } catch (error) {
-            console.error('Error refreshing data:', error);
-            Utils.showToast(`Ошибка обновления: ${error.message}`, 'error');
-        } finally {
-            if (refreshBtn) {
-                refreshBtn.classList.remove('loading');
-                refreshBtn.disabled = false;
-            }
-        }
+        await Utils.whilePending(document.getElementById('refreshDataBtn'), async () => {
+            if (await this.loadMovies({ fresh: true })) Utils.showToast('Данные обновлены', 'success');
+        });
     }
 
     // Writes the in-memory list back to the local cache after an edit or a deletion.
     persistRatingsCache() {
         this.ratingsMap = this.cacheService.buildRatingsMap(this.ratings);
-        this.cacheService.saveRatingsToCache(this.ratings);
+        this.cacheService.saveRatingsToCache(this.ratings, this.cacheService.ratingsReadAt());
     }
 
     // Bulk operations
@@ -2733,30 +2661,23 @@ class AdminPanelManager {
         const movieIds = this.getSelectedMovieIds();
         if (movieIds.length === 0) return;
 
-        const btn = document.getElementById('bulkClearCacheBtn');
-        if (btn) {
-            btn.disabled = true;
-            btn.dataset.idleHtml = btn.innerHTML;
-            btn.textContent = 'Очистка…';
-        }
-
-        try {
-            this.cacheService.removeMoviesFromCache(movieIds);
-            movieIds.forEach((movieId) => {
-                try { localStorage.removeItem(`kp_movie_${movieId}`); } catch { /* storage unavailable */ }
-            });
-            Utils.showToast(`Локальный кэш очищен для ${movieIds.length} фильмов`, 'success');
-            this.selectedRatings.clear();
-            this.renderRatingsPage();
-        } catch (error) {
-            console.error('Bulk clear cache error:', error);
-            Utils.showToast(`Ошибка: ${error.message}`, 'error');
-        } finally {
-            if (btn) {
-                if (btn.dataset.idleHtml) btn.innerHTML = btn.dataset.idleHtml;
-                this.updateSelectionUI();
+        // Only what this browser keeps of the films: their pages are read anew. The ratings stay in the list.
+        const movieCache = firebaseManager.getMovieCacheService();
+        await Utils.whilePending(document.getElementById('bulkClearCacheBtn'), async () => {
+            try {
+                await Promise.all(movieIds.map(movieId => {
+                    localStorage.removeItem(`kp_movie_${movieId}`);
+                    return movieCache.removeLocalMovieCache(movieId);
+                }));
+                Utils.showToast(`Кэш в этом браузере очищен, фильмов: ${movieIds.length}`, 'success');
+                this.selectedRatings.clear();
+                this.renderRatingsPage();
+            } catch (error) {
+                console.error('Bulk clear cache error:', error);
+                Utils.showToast('Не удалось очистить кэш. Повторите попытку.', 'error');
             }
-        }
+        });
+        this.updateSelectionUI();
     }
 
     async bulkUpdateInfo() {
@@ -2783,15 +2704,16 @@ class AdminPanelManager {
                     if (btn) btn.textContent = `Обновляем ${current} из ${total}`;
                 }
             );
-            Utils.showToast(`Обновлено ${result.updated} фильмов`, 'success');
-            await this.forceRefresh();
+            if (result.errors.length) Utils.showToast(`Обновлено фильмов: ${result.updated}, не удалось: ${result.errors.length}`, 'warning');
+            else Utils.showToast(`Обновлено фильмов: ${result.updated}`, 'success');
+            await this.loadMovies({ fresh: true });
         } catch (error) {
             console.error('Bulk update error:', error);
-            Utils.showToast(`Ошибка: ${error.message}`, 'error');
+            Utils.showToast('Не удалось обновить фильмы. Повторите попытку.', 'error');
         } finally {
             if (btn) {
-                btn.disabled = false;
                 if (btn.dataset.idleHtml) btn.innerHTML = btn.dataset.idleHtml;
+                this.updateSelectionUI();
             }
         }
     }
@@ -2844,7 +2766,7 @@ class AdminPanelManager {
             this.applyMoviesFilters({ keepPage: true });
 
             if (result.errors.length) {
-                Utils.showToast(`Удалено ${deleted.size} оценок, не удалось: ${result.errors.length}`, 'warning');
+                Utils.showToast(`Удалено оценок: ${deleted.size}, не удалось: ${result.errors.length}`, 'warning');
             } else {
                 Utils.showToast(`Удалено оценок: ${deleted.size}`, 'success');
             }
@@ -3056,7 +2978,7 @@ class AdminPanelManager {
             const buttons = document.querySelectorAll(`.btn-clear-cache[data-movie-id="${movieId}"]`);
             buttons.forEach(btn => {
                 btn.disabled = true;
-                btn.textContent = 'Очистка...';
+                btn.textContent = 'Очистка…';
             });
 
             await this.adminService.clearMovieCacheAsAdmin(movieId, this.currentUser.uid);
@@ -3094,9 +3016,10 @@ class AdminPanelManager {
             this.unsubscribeReports();
             this.unsubscribeReports = null;
         }
-        this.unsubscribeReports = firebaseManager.listenToReports((reports) => {
-            this.renderReports(reports);
-        });
+        this.unsubscribeReports = firebaseManager.listenToReports(
+            (reports) => this.renderReports(reports),
+            (error) => this.renderReportsError(error)
+        );
         if (!this._reportsPageHideBound) {
             this._reportsPageHideBound = true;
             window.addEventListener('pagehide', () => {
@@ -3105,6 +3028,22 @@ class AdminPanelManager {
                     this.unsubscribeReports = null;
                 }
             }, { once: true });
+        }
+    }
+
+    /** The subscription is over: what is on screen stays, the overview offers to open it again. */
+    renderReportsError(error) {
+        console.error('Error loading reports:', error);
+        this.reportsLoadFailed = true;
+        this.renderOverview?.();
+        if (this.reportsLoaded) return;
+        for (const id of ['pendingReportsList', 'resolvedReportsList']) {
+            const list = document.getElementById(id);
+            list.innerHTML = '<div class="admin-note"><p>Не удалось загрузить репорты.</p><button class="btn btn-sm" type="button">Повторить</button></div>';
+            list.querySelector('button').addEventListener('click', () => {
+                document.querySelectorAll('.reports-list').forEach(other => { other.innerHTML = '<div class="admin-note">Загрузка репортов…</div>'; });
+                this.initReports();
+            });
         }
     }
 
@@ -3128,8 +3067,10 @@ class AdminPanelManager {
             navReports.textContent = pending.length > 0 ? String(pending.length) : '';
             navReports.dataset.tone = pending.length > 0 ? 'danger' : '';
         }
+        this.reports = reports;
         this.pendingReports = pending;
         this.reportsLoaded = true;
+        this.reportsLoadFailed = false;
 
         this.renderReportsList(pendingList, pending, true);
         this.renderReportsList(resolvedList, resolved, false);
@@ -3137,95 +3078,72 @@ class AdminPanelManager {
     }
 
     renderReportsList(container, reports, isPending) {
-        container.innerHTML = '';
         if (reports.length === 0) {
             container.innerHTML = '<div class="admin-note">Нет репортов</div>';
             return;
         }
-        
-        reports.forEach(report => {
-            const card = document.createElement('div');
-            card.className = 'card report-card';
-            
-            const dateStr = report.createdAt ? 
-                this.formatAdminDate(report.createdAt, true)
-                : 'Недавно';
-            
-            // A report is written by any visitor, so every field of it is escaped, the picture is
-            // shown only from an https address and the page is linked only when it is a page.
-            const reportId = this.escapeHtml(report.id);
-            const photoUrl = /^https:\/\//.test(report.photoUrl || '') ? this.escapeHtml(report.photoUrl) : '';
-            const photoHtml = photoUrl
-                ? `<img class="report-photo" src="${photoUrl}" alt="Прикрепленное фото" data-photo-url="${photoUrl}">`
-                : '';
+        container.replaceChildren(...reports.map(report => this.createReportCard(report, isPending)));
+    }
 
-            let actionHtml = '';
-            if (isPending) {
-                actionHtml = `<button class="btn btn-sm btn-resolve" data-id="${reportId}">Решено</button>`;
-            }
-            actionHtml += `<button class="btn btn-danger btn-sm btn-report-delete" data-id="${reportId}" data-photo="${this.escapeHtml(report.photoPath || '')}">Удалить</button>`;
+    // A report is written by any visitor, so every field of it is escaped, the picture is
+    // shown only from an https address and the page is linked only when it is a page.
+    createReportCard(report, isPending) {
+        const card = document.createElement('div');
+        card.className = 'card report-card';
+        const link = (href, text) => (href
+            ? `<a href="${this.escapeHtml(href)}" target="_blank" rel="noopener" class="report-url">${this.escapeHtml(text)}</a>`
+            : `<span class="report-url">${this.escapeHtml(text)}</span>`);
+        const person = userId => link(Utils.profileUrl(userId), this.findUser(userId)?.displayName || (this.usersReadAt ? 'удалённый аккаунт' : 'аккаунт'));
+        const page = this.reportPage(report);
+        const isAboutReview = report.targetType === 'rating-review';
+        const photoUrl = /^https:\/\//.test(report.photoUrl || '') ? this.escapeHtml(report.photoUrl) : '';
 
-            const pageUrl = String(report.pageUrl || '');
-            const pageLabel = this.escapeHtml(`${pageUrl.replace('chrome-extension://', '').substring(0, 30)}...`);
-            const pageLink = /^(chrome-extension|https):\/\//.test(pageUrl)
-                ? `<a href="${this.escapeHtml(pageUrl)}" target="_blank" rel="noopener" class="report-url" title="${this.escapeHtml(pageUrl)}">${pageLabel}</a>`
-                : `<span class="report-url" title="${this.escapeHtml(pageUrl)}">${pageLabel}</span>`;
+        card.innerHTML = `
+            <div class="report-header">
+                <span class="report-date">${report.createdAt ? this.formatAdminDate(report.createdAt, true) : 'Недавно'}</span>
+                <span class="report-from">${report.userId ? person(report.userId) : 'Гость'}</span>
+            </div>
+            ${isAboutReview ? `<div class="report-target">Жалоба на рецензию, автор ${person(report.targetAuthorId)}</div>` : ''}
+            <div class="report-text">${this.escapeHtml(report.text)}</div>
+            ${photoUrl ? `<button class="report-photo" type="button" aria-label="Открыть снимок"><img src="${photoUrl}" alt=""></button>` : ''}
+            <div class="report-actions">
+                <span class="report-page" title="${this.escapeHtml(report.pageUrl)}">${link(page.href, page.label)}</span>
+                ${isPending ? '<button class="btn btn-sm btn-resolve" type="button">Решено</button>' : '<button class="btn btn-sm btn-reopen" type="button">Вернуть</button>'}
+                <button class="btn btn-danger btn-sm btn-report-delete" type="button">Удалить</button>
+            </div>
+        `;
 
-            card.innerHTML = `
-                <div class="report-header">
-                    <span class="report-date">${dateStr}</span>
-                    ${pageLink}
-                </div>
-                <div class="report-text">${this.escapeHtml(report.text)}</div>
-                ${photoHtml}
-                <div class="report-actions">
-                    ${actionHtml}
-                </div>
-            `;
-            
-            container.appendChild(card);
+        card.querySelector('.report-photo')?.addEventListener('click', () => ImageLightbox.show(report.photoUrl));
+        const move = card.querySelector('.btn-resolve, .btn-reopen');
+        // The card itself moves to the other column: the subscription shows the change at once.
+        move.addEventListener('click', () => Utils.whilePending(move, () => firebaseManager
+            .updateReportStatus(report.id, isPending ? 'resolved' : 'pending')
+            .catch(() => Utils.showToast('Не удалось изменить репорт. Повторите попытку.', 'error'))));
+        const remove = card.querySelector('.btn-report-delete');
+        remove.addEventListener('click', async () => {
+            if (!(await ConfirmDialog.confirm({ title: 'Удалить репорт?', message: 'Репорт и приложенный скриншот будут удалены.', confirmLabel: 'Удалить', danger: true }))) return;
+            await Utils.whilePending(remove, () => firebaseManager
+                .deleteReport(report.id, report.photoPath)
+                .catch(() => Utils.showToast('Не удалось удалить репорт. Повторите попытку.', 'error')));
         });
-        
-        // Add listeners
-        container.querySelectorAll('.btn-resolve').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                const id = e.target.dataset.id;
-                try {
-                    e.target.disabled = true;
-                    e.target.textContent = 'Обработка...';
-                    await firebaseManager.updateReportStatus(id, 'resolved');
-                } catch (err) {
-                    console.error('Ошибка:', err);
-                    (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: 'Ошибка: ' + err.message }) : window.alert('Ошибка: ' + err.message));
-                    e.target.disabled = false;
-                    e.target.textContent = 'Решено';
-                }
-            });
-        });
-        
-        container.querySelectorAll('.report-photo').forEach(img => {
-            img.addEventListener('click', (e) => {
-                ImageLightbox.show(e.target.dataset.photoUrl);
-            });
-        });
-        
-        container.querySelectorAll('.btn-report-delete').forEach(btn => {
-            btn.addEventListener('click', async (e) => {
-                if (!(await ConfirmDialog.confirm({ title: 'Удалить репорт?', message: 'Репорт и приложенный скриншот будут удалены.', confirmLabel: 'Удалить', danger: true }))) return;
-                const id = e.target.dataset.id;
-                const photoPath = e.target.dataset.photo;
-                try {
-                    e.target.disabled = true;
-                    e.target.textContent = 'Удаление...';
-                    await firebaseManager.deleteReport(id, photoPath);
-                } catch (err) {
-                    console.error('Ошибка:', err);
-                    (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: 'Ошибка: ' + err.message }) : window.alert('Ошибка: ' + err.message));
-                    e.target.disabled = false;
-                    e.target.textContent = 'Удалить';
-                }
-            });
-        });
+        return card;
+    }
+
+    /**
+     * The page a report was sent from, by its own name («movie-details?movieId=301»): the address in the report begins
+     * with the ID the extension had in that browser, so the link leads to the same page here. About a review it is the
+     * film's page at that review.
+     */
+    reportPage({ pageUrl, targetType, targetMovieId, targetRatingId }) {
+        const url = URL.parse(pageUrl);
+        if (targetType === 'rating-review') {
+            return { label: 'Открыть рецензию', href: `${Utils.filmUrl({ movieId: targetMovieId })}&reviewId=${encodeURIComponent(targetRatingId)}` };
+        }
+        if (url?.protocol === 'chrome-extension:') {
+            const address = url.pathname + url.search + url.hash;
+            return { label: address.split('/').at(-1).replace('.html', ''), href: chrome.runtime.getURL(address) };
+        }
+        return { label: pageUrl || 'Страница неизвестна', href: url?.protocol === 'https:' ? url.href : '' };
     }
 
     initTmdbFallbacks() {
@@ -3322,7 +3240,7 @@ class AdminPanelManager {
                 if (!(await ConfirmDialog.confirm({ title: `Опубликовать ${preview.total} ручных связей?`, message: `Локальные ручные связи попадут в общую базу. Конфликтующие записи не будут перезаписаны.${invalidHint}`, confirmLabel: 'Опубликовать' }))) return;
 
                 publishManualMappingsBtn.disabled = true;
-                publishManualMappingsBtn.textContent = 'Публикация...';
+                publishManualMappingsBtn.textContent = 'Публикация…';
                 try {
                     const result = await this.idMappingService.publishLocalManualMappings();
                     const conflictText = result.conflicts.length > 0 ? ` Конфликтов: ${result.conflicts.length}.` : '';
@@ -3431,7 +3349,7 @@ class AdminPanelManager {
         if (!preview || !submitBtn) return;
 
         submitBtn.disabled = true;
-        submitBtn.textContent = 'Проверяем...';
+        submitBtn.textContent = 'Проверяем…';
         preview.innerHTML = '<div class="admin-notice">Загружаем карточку Кинопоиска для проверки.</div>';
 
         try {
@@ -3484,7 +3402,7 @@ class AdminPanelManager {
             if (confirmBtn) {
                 confirmBtn.addEventListener('click', async () => {
                     confirmBtn.disabled = true;
-                    confirmBtn.textContent = 'Сохраняем...';
+                    confirmBtn.textContent = 'Сохраняем…';
                     try {
                         await this.idMappingService.setManualMapping(mediaType, tmdbId, resolvedKpId, {
                             title: candidateTitle,
@@ -3526,7 +3444,7 @@ class AdminPanelManager {
         const manualList = document.getElementById('tmdbManualMappingsList');
 
         if (unmappedList && !this.identityTasks) unmappedList.innerHTML = '<div class="admin-note">Загрузка очереди…</div>';
-        if (manualList) manualList.innerHTML = '<div class="admin-note">Загрузка списка привязок...</div>';
+        if (manualList) manualList.innerHTML = '<div class="admin-note">Загрузка списка привязок…</div>';
 
         try {
             if (!this.idMappingService) this.idMappingService = new IdMappingService();
@@ -3788,7 +3706,7 @@ class AdminPanelManager {
         box.hidden = false;
         box.innerHTML = '<p class="identity-candidates-state">Ищем на Кинопоиске…</p>';
         try {
-            const data = await this.kinopoiskService.searchMovies(query, 1, 6);
+            const data = await this.kinopoiskService.searchMovies(query, 1, 6, { cardsOnly: true });
             const docs = (data?.docs || [])
                 .map((movie) => ({
                     kpId: Number(movie.kinopoiskId || movie.id),
@@ -3815,7 +3733,7 @@ class AdminPanelManager {
                 candidate.type = 'button';
                 candidate.className = 'identity-candidate';
                 candidate.innerHTML = `
-                    ${movie.poster ? `<img class="identity-candidate-poster" src="${this.escapeHtml(movie.poster)}" alt="" loading="lazy">` : '<span class="identity-candidate-poster" aria-hidden="true"></span>'}
+                    ${movie.poster ? `<img class="identity-candidate-poster" src="${this.escapeHtml(Utils.pictureAt(movie.poster, 40))}" alt="" loading="lazy">` : '<span class="identity-candidate-poster" aria-hidden="true"></span>'}
                     <span class="identity-candidate-text">
                         <span class="identity-candidate-title">${this.escapeHtml(movie.name)}${movie.year ? ` <span class="identity-candidate-year">${movie.year}</span>` : ''}</span>
                         <span class="identity-candidate-meta">KP ${movie.kpId}${movie.original ? ` · ${this.escapeHtml(movie.original)}` : ''}</span>

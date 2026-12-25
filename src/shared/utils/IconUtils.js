@@ -1,6 +1,4 @@
-/**
- * IconUtils - Utility for handling theme-aware icons
- */
+/** The toolbar icon of the extension, for the background worker. */
 const IconUtils = {
     /**
      * Get the icon path for the specified theme and size
@@ -14,21 +12,6 @@ const IconUtils = {
             return `/src/shared/assets/icons/app/icon${size}-white.png`;
         }
         return `/src/shared/assets/icons/app/icon${size}-black.png`;
-    },
-
-    /**
-     * Get the current page's theme-aware application icon.
-     * @param {number} size - 16, 48, or 128
-     * @returns {string} - Extension-root-relative icon path
-     */
-    getCurrentThemeIconPath: (size) => {
-        const root = typeof document !== 'undefined' ? document.documentElement : null;
-        const body = typeof document !== 'undefined' ? document.body : null;
-        const isLightTheme = Boolean(
-            root?.classList?.contains('light-theme') ||
-            body?.classList?.contains('light-theme')
-        );
-        return IconUtils.getIconPath(isLightTheme ? 'light' : 'dark', size);
     },
 
     /**
@@ -52,11 +35,5 @@ const IconUtils = {
     }
 };
 
-// Export for ES modules or global scope
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports = IconUtils;
-} else if (typeof window !== 'undefined') {
-    window.IconUtils = IconUtils;
-} else {
-    self.IconUtils = IconUtils;
-}
+if (typeof module !== 'undefined' && module.exports) module.exports = IconUtils;
+else self.IconUtils = IconUtils;

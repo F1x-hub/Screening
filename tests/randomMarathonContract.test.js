@@ -64,7 +64,7 @@ assert.match(page, /item\.addedByName \|\| item\.addedBy/);
 assert.match(page, /this\.marathonIsAdmin \|\| ownCount < RandomMarathonService\.maxMoviesPerUser/);
 assert.match(page, /data-marathon-action="removed"/);
 assert.match(page, /resolveCurrent\('watched', expectedRoundId, expectedItemId\)/);
-assert.match(page, /event\.target\.closest\?\.\('button'\)/);
+assert.match(page, /meta\.append\(this\._createFilmLink\(item\), author\)/);
 assert.match(page, /_marathonPendingRemovals = new Set/);
 assert.match(page, /_marathonPendingAdds = new Map/);
 assert.match(page, /_addMovieToMarathon\(movie\)/);
@@ -96,7 +96,7 @@ assert.match(page, /https:\/\/st\.kp\.yandex\.net\/images\/film_iphone\/iphone36
 assert.match(page, /getMarathonPosterUrls\(item\.poster, item\.kpId\)/);
 assert.match(page, /getMarathonPosterUrls\(movie\.poster, movie\.kpId\)/);
 assert.match(page, /PosterUrl\.safe\(value\)/);
-assert.match(page, /window\.ImageLightbox\.show\(currentPosterUrl\)/);
+assert.match(page, /window\.ImageLightbox\.show\(fullPosterUrl\)/);
 assert.match(page, /currentLink\.className = 'marathon-current-movie-link'/);
 assert.match(page, /currentLink\.href = chrome\.runtime\.getURL\(`src\/pages\/movie-details\/movie-details\.html\?movieId=\$\{selected\.kpId\}`\)/);
 assert.match(page, /heading\.appendChild\(currentLink\)/);
@@ -112,7 +112,6 @@ assert.match(page, /actionLabel: \(\) => this\._t\('back_to_marathon'\)/);
 assert.match(css, /\.pool-list-item\s*\{[\s\S]*display:\s*grid/);
 assert.match(css, /grid-template-columns:\s*48px\s+minmax\(0,\s*1fr\)\s+auto/);
 assert.match(css, /\.pool-list-item-actions\s*[,{]/);
-assert.match(css, /\.marathon-list-item\s*\{/);
 assert.match(css, /\.marathon-item-poster\s*\{[\s\S]*cursor:\s*zoom-in/);
 assert.match(css, /\.roll-wheel-frame\s*\{[\s\S]*border-radius:\s*var\(--radius-circle\)/);
 assert.match(css, /\.roll-wheel\s*\{[\s\S]*width:\s*100%/);
@@ -237,6 +236,29 @@ await failedMutation;
 assert.deepEqual(alerts, ['Сеть недоступна']);
 assert.equal(visibleButtons[0].textContent, 'Отметить просмотренным');
 assert.equal(visibleButtons[0].disabled, false);
+
+// Two films removed one right after the other: both presses count, the second waits for the first.
+{
+    manager._marathonPendingRemovals = new Set(['a', 'b']);
+    const sent = [];
+    const answers = {};
+    const remove = id => manager._runMarathonAction(() => {
+        sent.push(id);
+        return new Promise((resolve, reject) => { answers[id] = { resolve, reject }; });
+    }, { pendingRemovalId: id });
+    const removals = [remove('a'), remove('b')];
+    assert.deepEqual(sent, ['a']);
+    assert.equal(await manager._runMarathonAction(() => { throw new Error('a spin during a removal'); }), null);
+    answers.a.reject(new Error('Сеть недоступна'));
+    await removals[0];
+    assert.deepEqual([...manager._marathonPendingRemovals], ['b'], 'a film that was not removed is back in the list');
+    await Promise.resolve();
+    assert.deepEqual(sent, ['a', 'b'], 'the second removal is sent even after a failed first one');
+    answers.b.resolve({ round: { roundId: 1 }, items: [] });
+    await removals[1];
+    assert.equal(manager._marathonPendingRemovals.size, 0);
+    assert.equal(alerts.length, 2);
+}
 
 // Test Wheel Canvas Geometry & Alignment Contract via RandomWheelCanvas helpers
 const wheelCanvasModule = await import('../src/pages/random/RandomWheelCanvas.js');

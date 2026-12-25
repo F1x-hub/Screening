@@ -25,6 +25,7 @@ const context = vm.createContext({
     document: documentStub,
     console,
     URLSearchParams,
+    CSS: { escape: String },
     Promise,
     Set,
     Map,
@@ -127,23 +128,23 @@ function managerFor(movieId) {
     {
         const manager = managerFor(101);
         const loading = { style: { display: 'flex' } };
-        const content = { innerHTML: '', querySelector: () => ({ id: 'ratings-list' }) };
+        const content = {};
         const section = {
             dataset: { movieId: '101' },
             querySelector: (selector) => selector === '.user-ratings-loading' ? loading : content
         };
         documentStub.getElementById = (id) => id === 'userRatingsSection' ? section : null;
-        manager._userProfileCache = new Map();
-        manager.commentReactionSummaries = new Map();
-        manager.commentUserReactions = new Map();
-        manager.createUserRatingsSection = (ratings) => `<div>${ratings[0].comment}</div>`;
-        manager.setupUsernameClickListeners = () => {};
+        const drawn = [];
+        manager.drawRatings = (...args) => drawn.push(args);
         manager.latestRatingsSnapshotMovieId = '101';
         manager.latestRatingsSnapshotUser = { uid: 'user-1' };
         manager.latestRatingsSnapshot = [{ id: 'rating-1', comment: 'Visible after rerender' }];
 
         assert.strictEqual(manager.rehydrateRatingsForCurrentRender(101), true);
-        assert.strictEqual(content.innerHTML, '<div>Visible after rerender</div>');
+        assert.strictEqual(drawn.length, 1);
+        assert.strictEqual(drawn[0][0], content);
+        assert.strictEqual(drawn[0][1], manager.latestRatingsSnapshot);
+        assert.strictEqual(drawn[0][2], 'user-1');
         assert.strictEqual(loading.style.display, 'none');
         console.log('  ✅ same-movie DOM replacement rehydrates the active ratings section');
     }

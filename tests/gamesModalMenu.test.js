@@ -17,7 +17,6 @@ assert.match(styles, /.rubiks-net {/);
 assert.match(source, /id="gamesPlayView" hidden/);
 assert.match(source, /id="gamesBackBtn"/);
 assert.match(styles, /\.games-modal-container\.menu-mode \.games-tab-bar/);
-assert.match(styles, /\.game-menu-card:active/);
 assert.match(styles, /prefers-reduced-motion/);
 
 console.log('✅ Games modal menu contract tests passed!');

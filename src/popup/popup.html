@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="popup-document">
+<html lang="ru" class="popup-document">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,11 +10,13 @@
     <link rel="stylesheet" href="../shared/styles/theme.css">
     <link rel="stylesheet" href="../shared/styles/components.css">
     <link rel="stylesheet" href="../shared/styles/navigation.css">
+    <link rel="stylesheet" href="../shared/styles/rating-dialog.css">
     <link rel="stylesheet" href="../shared/styles/popup.css">
     <link rel="stylesheet" href="../shared/styles/overflow-fixes.css">
     <script src="../shared/services/ThemeService.js"></script>
     <script src="../shared/services/CursorService.js"></script>
     <script src="../shared/services/DragScrollService.js"></script>
+    <script src="../shared/services/PressService.js"></script>
     <script src="../shared/services/SeasonalThemeService.js"></script>
 </head>
 <body class="popup-page">
@@ -23,26 +25,24 @@
         <!-- Header -->
         <header class="popup-header">
             <div class="popup-title-container">
-                <a href="../pages/home/home.html" class="popup-logo" id="popupLogo" data-seasonal-logo="popup-logo-mark" title="Go to Home" aria-label="Go to Home" data-i18n="[aria-label]popup.header.home">
+                <a href="../pages/home/home.html" class="popup-logo" id="popupLogo" data-seasonal-logo="popup-logo-mark" title="Открыть главную" aria-label="Открыть главную" data-i18n="[title,aria-label]popup.header.home">
                     <img src="../shared/assets/icons/app/icon48-white.png" alt="" class="popup-logo-img" aria-hidden="true">
                 </a>
                 <h1 class="popup-title" data-i18n="popup.header.title">Сеанс</h1>
             </div>
             <div class="header-actions-group" id="headerActionsGroup" style="display: none;">
-                <button type="button" id="refreshBtn" class="icon-btn" title="Refresh" data-i18n="[aria-label]popup.content.refresh" aria-label="Refresh">
+                <button type="button" id="refreshBtn" class="icon-btn" title="Обновить" data-i18n="[title,aria-label]popup.content.refresh" aria-label="Обновить">
                     <svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
                 </button>
-                <button type="button" id="openFullBtn" class="icon-btn" title="Open Full Page" data-i18n="[aria-label]popup.content.view_all" aria-label="Open Full Page">
+                <button type="button" id="openFullBtn" class="icon-btn" title="Все оценки" data-i18n="[title,aria-label]popup.content.view_all" aria-label="Все оценки">
                     <svg data-icon="EXTERNAL" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6A2 2 0 0 0 4 7V14A2 2 0 0 0 6 16H13A2 2 0 0 0 15 14V12M9 11L14 6"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11.4 2H17A1 1 0 0 1 18 3V8.6A.6 .6 0 0 1 17 9L11 3A.6 .6 0 0 1 11.4 2Z"/></svg>
                 </button>
                 <div class="avatar-container" id="avatarContainer">
-                    <button type="button" id="userAvatarBtn" class="avatar-btn" aria-label="Account menu" data-i18n="[aria-label]popup.header.user_menu" aria-expanded="false" aria-controls="avatarDropdown">
-                        <img id="userAvatar" class="user-avatar" alt="" aria-hidden="true" style="display: none;">
-                        <span id="userAvatarFallback" class="avatar-fallback"><svg data-icon="USER" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2A4 4 0 1 0 10 10A4 4 0 1 0 10 2Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 12C13.6 12 16 13.8 16.6 16.2C16.7 16.7 16.4 17 15.9 17H4.1C3.6 17 3.3 16.7 3.4 16.2C4 13.8 6.4 12 10 12Z"/></svg></span>
+                    <button type="button" id="userAvatarBtn" class="avatar-btn" aria-label="Меню аккаунта" data-i18n="[aria-label]popup.header.user_menu" aria-expanded="false" aria-controls="avatarDropdown">
                     </button>
                     <!-- Account actions -->
                     <div id="avatarDropdown" class="popover-surface popup-menu avatar-dropdown" hidden inert>
-                        <div class="popup-menu__title" id="userName">User</div>
+                        <div class="popup-menu__title" id="userName"></div>
                         <div class="popup-menu__divider"></div>
                         <button type="button" id="profileMenuBtn" class="menu-item">
                             <svg data-icon="USER" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2A4 4 0 1 0 10 10A4 4 0 1 0 10 2Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 12C13.6 12 16 13.8 16.6 16.2C16.7 16.7 16.4 17 15.9 17H4.1C3.6 17 3.3 16.7 3.4 16.2C4 13.8 6.4 12 10 12Z"/></svg>
@@ -55,13 +55,13 @@
                         <div class="popup-menu__divider"></div>
                         <button type="button" id="logoutBtn" class="menu-item delete-item">
                             <svg data-icon="LOGOUT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 3H6A3 3 0 0 0 3 6V14A3 3 0 0 0 6 17H8M9 10H17M13.6 6.4L17.2 10L13.6 13.6"/></svg>
-                            <span data-i18n="popup.content.logout">Выйти из аккаунта</span>
+                            <span data-i18n="popup.content.logout">Выйти</span>
                         </button>
                     </div>
                 </div>
             </div>
             <div class="auth-status" id="authStatus" role="status" aria-live="polite">
-                <span id="statusText" data-i18n="popup.header.not_authenticated">Not authenticated</span>
+                <span id="statusText" data-i18n="popup.header.not_authenticated">Не авторизован</span>
             </div>
         </header>
 
@@ -69,15 +69,15 @@
         <div class="banner banner--promo update-banner" id="updateBanner" style="display: none;" role="status" aria-live="polite">
             <span class="icon-well" aria-hidden="true"><svg data-icon="UPDATE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 13.4V7M7.2 9.8L10 7L12.8 9.8"/></svg></span>
             <div class="banner__body">
-                <p class="banner__title" data-i18n="popup.update.title">Update Available</p>
-                <p class="banner__text"><span id="updateVersion" data-i18n="popup.update.version">New version ready</span><span class="update-status" id="updateStatus"></span></p>
+                <p class="banner__title" data-i18n="popup.update.title">Доступно обновление</p>
+                <p class="banner__text"><span id="updateVersion" data-i18n="popup.update.version">Новая версия</span><span class="update-status" id="updateStatus"></span></p>
             </div>
-            <button type="button" id="updateBtn" class="btn btn-primary btn-sm" data-i18n="popup.update.btn">Update</button>
-            <button type="button" id="dismissUpdateBtn" class="icon-btn icon-btn--sm" aria-label="Dismiss update" data-i18n="[aria-label]popup.update.dismiss"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
+            <button type="button" id="updateBtn" class="btn btn-primary btn-sm" data-i18n="popup.update.btn">Обновить</button>
+            <button type="button" id="dismissUpdateBtn" class="icon-btn icon-btn--sm" aria-label="Закрыть уведомление об обновлении" data-i18n="[aria-label]popup.update.dismiss"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
         </div>
 
         <!-- Initial Loading -->
-        <div class="initial-loading app-loader app-loader--section" id="initialLoading" style="display: flex;" role="status" aria-label="Loading ratings" data-i18n="[aria-label]popup.content.loading">
+        <div class="initial-loading app-loader app-loader--section" id="initialLoading" style="display: flex;" role="status" aria-label="Загрузка…" data-i18n="[aria-label]popup.content.loading">
             <div class="app-loader__indicator" aria-hidden="true"></div>
         </div>
 
@@ -132,7 +132,7 @@
                                 </div>
                                 <div class="field-box">
                                     <input type="password" id="loginPassword" placeholder="Ваш пароль" data-i18n="[placeholder]popup.auth.password_placeholder" required autocomplete="current-password" aria-invalid="false" aria-describedby="loginPasswordError">
-                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Show password" aria-label="Show password" data-i18n="[aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
+                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Показать пароль" aria-label="Показать пароль" data-i18n="[title,aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
                                 </div>
                                 <div class="field-error-message" role="alert" aria-live="polite" aria-atomic="true" id="loginPasswordError" style="display: none;"></div>
                             </div>
@@ -215,8 +215,8 @@
                             <div class="form-group">
                                 <label class="form-label" for="registerPassword" data-i18n="popup.auth.password_label">Пароль</label>
                                 <div class="field-box">
-                                    <input type="password" id="registerPassword" placeholder="Придумайте пароль" data-i18n="[placeholder]popup.auth.password_placeholder" required minlength="6" autocomplete="new-password" aria-invalid="false" aria-describedby="registerPasswordError">
-                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Show password" aria-label="Show password" data-i18n="[aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
+                                    <input type="password" id="registerPassword" placeholder="Ваш пароль" data-i18n="[placeholder]popup.auth.password_placeholder" required minlength="6" autocomplete="new-password" aria-invalid="false" aria-describedby="registerPasswordError">
+                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Показать пароль" aria-label="Показать пароль" data-i18n="[title,aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
                                 </div>
                                 <div class="field-error-message" role="alert" aria-live="polite" aria-atomic="true" id="registerPasswordError" style="display: none;"></div>
                             </div>
@@ -224,7 +224,7 @@
                                 <label class="form-label" for="registerConfirmPassword" data-i18n="popup.auth.confirm_password_label">Повторите пароль</label>
                                 <div class="field-box">
                                     <input type="password" id="registerConfirmPassword" placeholder="Повторите пароль" data-i18n="[placeholder]popup.auth.confirm_password_placeholder" required minlength="6" autocomplete="new-password" aria-invalid="false" aria-describedby="registerConfirmPasswordError">
-                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Show password" aria-label="Show password" data-i18n="[aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
+                                    <button type="button" class="icon-btn icon-btn--sm toggle-password" title="Показать пароль" aria-label="Показать пароль" data-i18n="[title,aria-label]popup.auth.password_show" aria-pressed="false"><svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg></button>
                                 </div>
                                 <div class="field-error-message" role="alert" aria-live="polite" aria-atomic="true" id="registerConfirmPasswordError" style="display: none;"></div>
                             </div>
@@ -270,11 +270,11 @@
             <div class="controls-bar" id="controlsBar">
                 <!-- Chips Layer (Default View) -->
                 <div class="chips-layer" id="chipsLayer">
-                    <div class="segmented" role="group" aria-label="Rating filter" data-i18n="[aria-label]popup.content.filter_label">
+                    <div class="segmented" role="group" aria-label="Фильтр ленты оценок" data-i18n="[aria-label]popup.content.filter_label">
                         <button type="button" id="filterAllRatings" data-filter="all" aria-pressed="true" data-i18n="popup.content.filter_all">Все</button>
                         <button type="button" id="filterMyRatings" data-filter="my" aria-pressed="false" data-i18n="popup.content.filter_my">Мои</button>
                     </div>
-                    <button type="button" id="searchToggleBtn" class="icon-btn" aria-label="Поиск фильмов" title="Поиск фильмов" data-i18n="[aria-label]popup.content.search" aria-expanded="false" aria-controls="searchLayer">
+                    <button type="button" id="searchToggleBtn" class="icon-btn" aria-label="Поиск фильмов" title="Поиск фильмов" data-i18n="[title,aria-label]popup.content.search" aria-expanded="false" aria-controls="searchLayer">
                         <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
                     </button>
                 </div>
@@ -283,7 +283,7 @@
                 <div class="search-layer" id="searchLayer" hidden inert>
                     <div class="field-box">
                         <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                        <input type="search" id="searchInput" placeholder="Поиск фильмов..." data-i18n="[placeholder]popup.content.search_placeholder" aria-label="Поиск фильмов" autocomplete="off" aria-controls="searchResults">
+                        <input type="search" id="searchInput" placeholder="Поиск фильмов" data-i18n="[placeholder,aria-label]popup.content.search_placeholder" aria-label="Поиск фильмов" autocomplete="off" aria-controls="searchResults">
                         <button type="button" id="searchCloseBtn" class="icon-btn icon-btn--sm" aria-label="Закрыть поиск" data-i18n="[aria-label]popup.content.search_close">
                             <svg data-icon="CLOSE" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
                         </button>
@@ -294,15 +294,15 @@
 
             <!-- Feed Section -->
             <div class="feed-section">
-                <div class="feed-content" id="feedContent" role="region" aria-label="Recent ratings" data-i18n="[aria-label]popup.content.feed_label" tabindex="0" aria-busy="false">
+                <div class="feed-content" id="feedContent" role="region" aria-label="Недавние оценки" data-i18n="[aria-label]popup.content.feed_label" tabindex="0" aria-busy="false">
                     <div class="empty-state empty-state--sm">
                         <div class="empty-state-icon"><svg data-icon="TV" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 2L10 5L13.4 2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 6H15A2 2 0 0 1 17 8V15A2 2 0 0 1 15 17H5A2 2 0 0 1 3 15V8A2 2 0 0 1 5 6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 6H15A2 2 0 0 1 17 8V15A2 2 0 0 1 15 17H12ZM14.6 8.4A1 1 0 1 0 14.6 10.4A1 1 0 1 0 14.6 8.4ZM14.6 11.8A1 1 0 1 0 14.6 13.8A1 1 0 1 0 14.6 11.8Z"/></svg></div>
-                        <h2 class="empty-state-title" data-i18n="popup.content.empty_title">No ratings yet</h2>
-                        <p class="empty-state-text" data-i18n="popup.content.empty_text">Start rating movies to see them here!</p>
+                        <h2 class="empty-state-title" data-i18n="popup.content.empty_title">Оценок пока нет</h2>
+                        <p class="empty-state-text" data-i18n="popup.content.empty_text">Здесь появятся фильмы, которые вы оцените</p>
                     </div>
                     <!-- Infinite Scroll Trigger -->
                     <div id="infiniteScrollTrigger" class="infinite-scroll-trigger" style="display: none; justify-content: center; padding: 12px;">
-                        <div class="app-loader app-loader--inline app-loader--compact" role="status" aria-label="Loading more ratings" data-i18n="[aria-label]popup.content.loading_more">
+                        <div class="app-loader app-loader--inline app-loader--compact" role="status" aria-label="Загружаем ещё оценки…" data-i18n="[aria-label]popup.content.loading_more">
                             <div class="app-loader__indicator" aria-hidden="true"></div>
                         </div>
                     </div>
@@ -312,7 +312,7 @@
             <!-- Loading overlay -->
             <div class="loading app-loader app-loader--section" id="loading" style="display: none;" role="status" aria-live="polite">
                 <div class="app-loader__indicator" aria-hidden="true"></div>
-                <span class="app-loader__label" data-i18n="popup.content.loading">Loading...</span>
+                <span class="app-loader__label" data-i18n="popup.content.loading">Загрузка…</span>
             </div>
         </main>
 
@@ -320,7 +320,7 @@
         <div class="banner popup-status" id="errorMessage" style="display: none;" hidden role="alert" aria-live="assertive" aria-atomic="true">
             <span class="banner__icon" id="popupStatusIcon" aria-hidden="true"></span>
             <span class="banner__body" id="popupStatusText"></span>
-            <button type="button" id="popupStatusDismiss" class="icon-btn icon-btn--sm" aria-label="Dismiss message" data-i18n="[aria-label]popup.content.error_dismiss"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
+            <button type="button" id="popupStatusDismiss" class="icon-btn icon-btn--sm" aria-label="Закрыть сообщение" data-i18n="[aria-label]popup.content.error_dismiss"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
         </div>
     </div>
 
@@ -338,12 +338,10 @@
     <script src="../shared/services/ExternalRatingSync.js"></script>
     <script src="../shared/services/RatingService.js"></script>
     <script src="../shared/services/RatingsCacheService.js"></script>
-    <script src="../shared/services/WatchlistService.js"></script>
     <script src="../shared/services/FavoriteService.js"></script>
     <script src="../shared/services/UserService.js"></script>
     <script src="../shared/utils/Utils.js"></script>
     <script src="../shared/utils/Icons.js"></script>
-    <script src="../shared/utils/IconUtils.js"></script>
     <script src="../shared/utils/auth.js"></script>
     <script src="../shared/components/BackToTop.js"></script>
     <script src="../shared/components/Navigation.js"></script>
@@ -351,6 +349,7 @@
     <script src="../shared/services/TelemetryService.js"></script>
     <script src="../../hub/hub-client.js"></script>
     <script src="../shared/components/ConfirmDialog.js"></script>
+    <script src="../shared/components/RatingDialog.js"></script>
     <script type="module" src="popup.js"></script>
 
 </body>

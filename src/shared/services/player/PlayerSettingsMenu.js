@@ -64,6 +64,7 @@
         const doc = menu.ownerDocument;
         const pane = paneOf(menu);
         const host = pane || menu;
+        const held = Boolean(pane?.contains(doc.activeElement));
         host.replaceChildren();
         let header;
         if (pane) {
@@ -96,8 +97,10 @@
             list.appendChild(option);
         }
         host.appendChild(list);
-        // In the two-column panel a click on a section keeps focus on that section.
+        // In the two-column panel a click on a section keeps focus on that section, and choices
+        // redrawn under the focus keep it: lost, the arrows and Escape would go to the page.
         if (!pane) (list.querySelector('[aria-checked="true"]') || header).focus();
+        else if (held) (list.querySelector('[aria-checked="true"]') || list.querySelector('button'))?.focus();
     }
     /**
      * The right side of a choice: grey text (a source's «до 1080p») and a 0–4 signal of four
@@ -161,20 +164,21 @@
         };
     }
 
-    function appendDiagnostics(menu, { label, onOpen }) {
-        menu.querySelector('[data-action="diagnostics"]')?.remove();
+    /** A line under the sections that closes the menu and opens something else: the list of keys, the diagnostics. */
+    function appendAction(menu, action, { label, onOpen }) {
+        menu.querySelector(`[data-action="${action}"]`)?.remove();
         const item = createItem(menu.ownerDocument, label, '');
-        item.dataset.action = 'diagnostics';
-        item.classList.add('player-settings-menu__diagnostics');
+        item.dataset.action = action;
+        item.classList.add('player-settings-menu__action');
         item.querySelector('svg')?.remove();
         item.onclick = event => {
             event.stopPropagation();
             menu.style.display = 'none';
-            // Restore focus to the gear before the dialog captures its opener.
+            // Restore focus to the gear before a dialog captures its opener.
             menu.parentElement?.querySelector('.player-settings-button')?.focus();
             onOpen();
         };
         (menu.querySelector(':scope > .player-settings-menu__cats') || menu).appendChild(item);
     }
-    global.PlayerSettingsMenu = Object.freeze({ layout, createItem, select, renderSubmenu, appendDiagnostics, paneOf, setFooterSwitch });
+    global.PlayerSettingsMenu = Object.freeze({ layout, createItem, select, renderSubmenu, appendAction, paneOf, setFooterSwitch });
 })(typeof window === 'undefined' ? globalThis : window);

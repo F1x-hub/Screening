@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { dates } = require('./helpers/i18n.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const read = (relativePath) => fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
@@ -73,10 +74,6 @@ const translations = {
     'profile.taste.filter_hint': 'Нажмите на оценку',
     'profile.taste.filter_active': 'Оценка {rating}: {count}',
     'profile.taste.filter_reset': 'Показать все',
-    'profile.sign_in_required': 'Войдите в аккаунт, чтобы открыть профиль',
-    'profile.load_failed': 'Не удалось загрузить профиль.',
-    'profile.not_found': 'Профиль не найден',
-    'profile.offline_cache': 'Нет связи: показаны сохранённые данные профиля.',
     'profile.continue_watching.season': 'Сезон {n}',
     'profile.continue_watching.episode': 'Серия {n}',
     'profile.edit_modal.saved': 'Профиль обновлён',
@@ -90,6 +87,7 @@ const translations = {
 };
 
 const context = vm.createContext({
+    ProgressService: require('../src/shared/services/ProgressService.js').ProgressService,
     console,
     URLSearchParams,
     Map,
@@ -101,13 +99,13 @@ const context = vm.createContext({
         addEventListener(type, handler) { (windowListeners[type] ||= []).push(handler); }
     },
     chrome: { runtime: { getURL: (relativePath) => `chrome-extension://test/${relativePath}` } },
-    i18n: { get: (key) => translations[key] || key, init: async () => {}, translatePage() {} }
+    i18n: { get: (key) => translations[key] || key, init: async () => {}, translatePage() {}, ...dates() }
 });
 
 const scriptSource = pageSource
     .replace(/^import \{ i18n \} from .*$/m, '')
     .replace(/^import \{ ProfileInsightsView \} from .*$/m, 'class ProfileInsightsView {}')
-    .replace(/^import \{ YearReviewView \} from .*$/m, 'class YearReviewView { load() {} }')
+    .replace(/^import \{ YearReviewView \} from .*$/m, 'class YearReviewView { showKept() {} load() {} }')
     .replace(/^import \{ renderShowcase, SYNC_INTERVAL_MS \} from .*$/m, 'const renderShowcase = () => {}; const SYNC_INTERVAL_MS = 0;')
     .replace(/^import \{ AchievementService \} from .*$/m, 'class AchievementService {}')
     .replace(/^import \{ AchievementsView \} from .*$/m, 'class AchievementsView {}')
@@ -119,6 +117,7 @@ const scriptSource = pageSource
     .replace(/^import \{ compressAnimatedImage \} from .*$/m, 'const compressAnimatedImage = (...args) => globalThis.compressAnimatedImageStub(...args);')
     + '\nglobalThis.ProfilePageManager = ProfilePageManager; globalThis.safeImageUrl = safeImageUrl;';
 assert.doesNotMatch(scriptSource, /^import /m, 'every import of profile.js has a stand-in');
+vm.runInContext(read('src/shared/errors/AppError.js'), context);
 // The real conversion needs a browser; each test sets what it should answer.
 context.compressAnimatedImageStub = async () => null;
 context.FileReader = class {
@@ -136,12 +135,13 @@ function createManager() {
     const manager = Object.create(ProfilePageManager.prototype);
     manager.modalReturnFocus = new Map();
     manager.profileLoadId = 0;
-    manager.firebaseReady = false;
+    manager.visitorAsked = false;
     manager.viewingOtherUser = false;
-    manager.profileService = { formatDate: () => 'Сегодня' };
+    manager.left = {};
     manager.page = {
         calls: [],
-        showError(message) { this.calls.push(['error', message]); },
+        showError(error) { this.calls.push(['error', error]); },
+        showSignIn(key) { this.calls.push(['sign-in', key]); },
         showLoader() { this.calls.push(['loader']); },
         showContent() { this.calls.push(['content']); }
     };
@@ -174,7 +174,7 @@ function createManager() {
         movieId: 7, rating: 5, movie: { name: 'Film', posterUrl: 'javascript:alert(1)' }
     }, '');
     assert.ok(!javascriptPoster.includes('javascript:'), 'non-image URL schemes are dropped');
-    assert.ok(javascriptPoster.includes('poster-placeholder'));
+    assert.ok(javascriptPoster.includes(`src="${Utils.NO_POSTER}"`), 'the stand-in for a missing poster takes its place');
 
     assert.equal(safeImageUrl('https://a.test/x.png'), 'https://a.test/x.png');
     assert.equal(safeImageUrl('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
@@ -223,48 +223,75 @@ function createManager() {
     assert.equal(editModal.style.display, 'flex');
 }
 
-// --- 3. Auth restored after the wait still loads the profile -----------------
+// --- 3. Who is here: one question per load, and a later answer still opens the page ---
 (async () => {
-    const order = [];
-    const manager = createManager();
-    context.firebaseManager = {
-        isInitialized: true,
-        initializeServices() { order.push('services'); },
-        getUserService() { return {}; },
-        async waitForAuthReady(timeout) {
-            order.push(`wait:${timeout}`);
-            assert.ok(windowListeners.authStateChanged?.length, 'listener is registered before waiting for auth');
-        },
-        getCurrentUser() { return null; }
-    };
     context.ProfileService = function ProfileService() {};
-    manager.getStoredUserId = async () => 'user-1';
+    const signedIn = user => windowListeners.authStateChanged.at(-1)({ detail: { user } });
+    const lastCall = manager => manager.page.calls.at(-1);
+    const open = () => {
+        const manager = createManager();
+        manager.showKept = async () => false;
+        manager.closeCropper = manager.closeEditModal = () => {};
+        manager.setupFirebase();
+        const loads = [];
+        manager.userService = { getUserProfileWithStats: async uid => { loads.push(uid); return null; } };
+        manager.profileService = { getUserStatistics: async () => ({}) };
+        return { manager, loads };
+    };
+    let forgotten = 0;
+    context.firebaseManager = {
+        getUserService: () => ({}), savedUserId: async () => 'user-1',
+        getRatingService: () => ({ forgetUserRatings() { forgotten += 1; } })
+    };
 
-    await manager.setupFirebase();
-    assert.deepEqual(order, ['services', 'wait:5000'], 'a stored session waits longer than 1 s');
-    assert.equal(manager.firebaseReady, true);
+    {
+        const { manager, loads } = open();
+        let answer;
+        context.firebaseManager.getVisitor = () => new Promise(resolve => { answer = resolve; });
+        const first = manager.loadProfile();
+        await new Promise(setImmediate);
+        await signedIn({ uid: 'user-1' });
+        assert.deepEqual(loads, [], 'the load that waits for the account is the only one');
+        answer({ uid: 'user-1' });
+        await first;
+        assert.deepEqual(loads, ['user-1']);
+        assert.equal(lastCall(manager)[1].code, 'PROFILE_NOT_FOUND');
+        assert.equal(lastCall(manager)[1].retryable, false);
+        await signedIn({ uid: 'user-1' });
+        assert.deepEqual(loads, ['user-1'], 'the same user does not reload');
 
-    const loads = [];
-    manager.loadProfile = async () => { loads.push(manager.currentUser?.uid); };
-    await windowListeners.authStateChanged.at(-1)({ detail: { user: { uid: 'user-1' } } });
-    assert.deepEqual(loads, ['user-1'], 'a late sign-in loads the profile');
+        await signedIn(null);
+        assert.equal(manager.userProfile, null);
+        assert.deepEqual(lastCall(manager), ['sign-in', 'profile.guest']);
+        context.firebaseManager.getVisitor = async () => ({ uid: 'user-2' });
+        await signedIn({ uid: 'user-2' });
+        assert.deepEqual(loads, ['user-1', 'user-2'], 'the page goes on after the sign-in');
+    }
 
-    await manager.handleAuthStateChanged({ uid: 'user-1' });
-    assert.deepEqual(loads, ['user-1'], 'the same user does not reload');
+    // A sign-in that was not restored in time is a failure, not a guest; when it comes, the page opens.
+    {
+        const { manager, loads } = open();
+        context.firebaseManager.getVisitor = async () => { throw Object.assign(new Error('late'), { code: 'unavailable' }); };
+        const { error } = console;
+        console.error = () => {};
+        await manager.loadProfile();
+        console.error = error;
+        assert.equal(lastCall(manager)[1].code, 'unavailable');
+        context.firebaseManager.getVisitor = async () => ({ uid: 'user-1' });
+        await signedIn({ uid: 'user-1' });
+        assert.deepEqual(loads, ['user-1']);
+    }
 
-    manager.closeCropper = () => {};
-    manager.closeEditModal = () => {};
-    await manager.handleAuthStateChanged(null);
-    assert.equal(manager.userProfile, null);
-    assert.deepEqual(manager.page.calls.at(-1), ['error', translations['profile.sign_in_required']]);
-
-    // Signed-out visitors get the sign-in message, also for ?userId= links.
-    const visitor = createManager();
-    visitor.currentUser = null;
-    visitor.closeCropper = () => {};
-    visitor.closeEditModal = () => {};
-    await visitor.loadProfile();
-    assert.deepEqual(visitor.page.calls.at(-1), ['error', translations['profile.sign_in_required']]);
+    // Signed-out visitors are asked to sign in, also for ?userId= links.
+    {
+        const { manager, loads } = open();
+        context.firebaseManager.getVisitor = async () => null;
+        context.window.location.search = '?userId=other';
+        await manager.loadProfile();
+        context.window.location.search = '';
+        assert.deepEqual(lastCall(manager), ['sign-in', 'profile.guest']);
+        assert.deepEqual(loads, []);
+    }
 
     // --- 4. Another user's profile is not presented as the viewer's own ------
     assert.equal(ProfilePageManager.isOtherUser('other', 'me'), true);
@@ -303,7 +330,7 @@ function createManager() {
     const allLocales = locales.locales || locales.default;
     for (const lang of ['en', 'ru']) {
         const profile = allLocales[lang].profile;
-        for (const key of ['page_title', 'page_title_other', 'sign_in_required']) {
+        for (const key of ['page_title', 'page_title_other']) {
             assert.ok(profile[key], `${lang}.profile.${key}`);
         }
         for (const key of ['filter_label', 'filter_hint', 'filter_active', 'filter_reset', 'search_label', 'search_label_other', 'search_clear', 'search_found', 'search_found_score', 'search_empty', 'search_empty_score']) {
@@ -411,15 +438,23 @@ function createManager() {
     }
 
     // --- 5. Read failures are reported, not shown as empty data -------------
-    global.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'ts' }, FieldPath: { documentId: () => '__name__' } } };
+    global.firebase = { firestore: {
+        FieldValue: { serverTimestamp: () => 'ts' }, FieldPath: { documentId: () => '__name__' },
+        Timestamp: { fromMillis: ms => ({ seconds: ms / 1000, nanoseconds: 0, toMillis: () => ms }) }
+    } };
     const ProfileService = require('../src/shared/services/ProfileService.js');
+    const RatingService = require('../src/shared/services/RatingService.js');
+    // The ratings a person has in a database that keeps nothing in this browser.
+    const ratingsOf = read => {
+        global.chrome = { storage: { local: { get: async () => ({}), set: async () => {}, getKeys: async () => [], remove: async () => {} } } };
+        return new RatingService({ queryFields: async () => ({ rows: structuredClone(await read()), next: null }) });
+    };
     const UserService = require('../src/shared/services/UserService.js');
     const failingDb = { collection: () => ({ where() { return this; }, doc: () => ({ get: async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } }), get: async () => { throw new Error('offline'); } }) };
     const failingManager = {
         db: failingDb,
-        getRatingService: () => null,
-        getFavoriteService: () => ({ getFavoritesCount: async (uid, status, options = {}) => { if (options.throwOnError) throw new Error('offline'); return 0; } }),
-        getWatchlistService: () => null,
+        getRatingService: () => ratingsOf(() => { throw new Error('offline'); }),
+        getFavoriteService: () => ({ getFavoritesCount: async () => { throw new Error('offline'); } }),
         getMovieCacheService: () => null
     };
     const failingProfiles = new ProfileService(failingManager);
@@ -434,21 +469,48 @@ function createManager() {
     assert.equal(await failingUsers.isUsernameAvailable('name', 'u1'), false);
     await assert.rejects(failingUsers.isUsernameAvailable('name', 'u1', { throwOnError: true }));
 
-    const ratingDocs = [{ rating: '8' }, { rating: 6 }, { rating: null }];
-    const statsDb = { collection: () => ({ where() { return this; }, get: async () => ({ forEach: (cb) => ratingDocs.forEach(data => cb({ data: () => data })) }) }) };
-    const stats = await new ProfileService({ ...failingManager, db: statsDb }).getRatingsStatistics('u1', { throwOnError: true });
+    const ratingDocs = ['8', 6, null].map((rating, index) => ({ id: `u1_${index + 1}`, userId: 'u1', movieId: index + 1, rating }));
+    const stats = await new ProfileService({ ...failingManager, getRatingService: () => ratingsOf(() => ratingDocs) }).getRatingsStatistics('u1', { throwOnError: true });
     assert.equal(stats.totalRatings, 2);
     assert.equal(stats.averageRating, 7, 'string scores are converted before summing');
 
     const offline = createManager();
-    offline.currentUser = { uid: 'me' };
+    context.firebaseManager.getVisitor = async () => ({ uid: 'me' });
+    context.firebaseManager.savedUserId = async () => 'me';
     offline.userService = { getUserProfileWithStats: async (uid, options) => { assert.equal(options?.throwOnError, true); throw new Error('offline'); } };
     offline.profileService = { getUserStatistics: async () => ({}) };
-    let fallbackRequested = false;
-    offline.loadExpiredCacheFallback = async () => { fallbackRequested = true; return false; };
+    offline.showKept = async uid => { assert.equal(uid, 'me'); return false; };
     await offline.loadProfile();
-    assert.ok(fallbackRequested, 'a failed read tries the saved profile');
-    assert.deepEqual(offline.page.calls.at(-1), ['error', translations['profile.load_failed']]);
+    assert.equal(offline.page.calls.at(-1)[1].message, 'offline', 'nothing kept: the error takes the page');
+
+    // The kept profile opens the page whatever its age, and stays under a banner when the refresh fails.
+    const year = 365 * 24 * 60 * 60 * 1000;
+    context.chrome.storage = { local: { get: async key => ({ [key]: key === 'profile_cache_me'
+        ? { profile: { uid: 'me', firstName: 'Кот' }, stats: { totalRatings: 3 }, timestamp: Date.now() - year } : undefined }) } };
+    const kept = createManager();
+    const drawn = [];
+    kept.displayProfile = () => drawn.push(kept.userProfile.firstName);
+    kept.displayStatistics = stats => drawn.push(stats.totalRatings);
+    assert.equal(await kept.showKept('stranger'), false);
+    assert.equal(await kept.showKept('me'), true);
+    assert.deepEqual(drawn, ['Кот', 3]);
+    assert.deepEqual(kept.page.calls, [['content']]);
+
+    let repeat;
+    const banners = [];
+    context.Utils = { ...Utils, retryBanner: (key, onRetry) => { repeat = onRetry; return { key, remove() { banners.pop(); } }; } };
+    documentStub.getElementById = id => ({ before: node => banners.push([id, node.key]) });
+    kept.userService = offline.userService;
+    kept.profileService = offline.profileService;
+    kept.elements = {};
+    kept.loadRecentRatings = () => {};
+    await kept.loadProfile();
+    assert.deepEqual(kept.page.calls, [['content']], 'the profile on screen gives way neither to a loader nor to the error');
+    assert.deepEqual(banners, [['profileContent', 'profile.offline_cache']]);
+    kept.userService = { getUserProfileWithStats: async () => null };
+    await repeat();
+    assert.deepEqual(banners, [], 'the next load takes the banner away');
+    context.Utils = Utils;
 
     // --- 12. Continue watching shows real progress only ----------------------
     assert.equal(ProfilePageManager.getProgressPercent({}), null, 'nothing played: no progress bar');
@@ -462,6 +524,14 @@ function createManager() {
     assert.ok(!unstarted.includes('continue-watching-progress'), 'an unstarted title has no fake progress bar');
     const started = createManager().createContinueWatchingHTML({ movieId: 1, movieTitle: 'X', progress: { timestamp: 900, duration: 3600 } });
     assert.match(started, /role="progressbar"[^>]*aria-valuenow="25"/);
+    const block = createManager();
+    block.elements = { continueWatchingContent: { innerHTML: '' } };
+    block.renderContinueWatching([{ movieId: 1, movieTitle: 'Film' }, { movieId: 2, movieTitle: 'Series' }], {
+        1: { timestamp: 7000, duration: 7200 }, 2: { season: 1, episode: 3, timestamp: 2390, duration: 2400 }
+    });
+    const { innerHTML } = block.elements.continueWatchingContent;
+    assert.doesNotMatch(innerHTML, /data-movie-id="1"/, 'a film left in its credits is not offered for continuing');
+    assert.match(innerHTML, /data-movie-id="2"[\s\S]*continue_watching\.completed[\s\S]*aria-valuenow="100"/, 'an episode in its credits is a finished one');
 
     // --- 8 & 9. Saving the profile -------------------------------------------
     const field = (value = '') => ({ value });
@@ -513,6 +583,63 @@ function createManager() {
         assert.ok(!calls.some(call => call[0] === 'delete'), 'nothing to delete in Storage');
         assert.deepEqual(calls.find(call => call[0] === 'auth')[1].photoURL, null);
         assert.ok(calls.includes('closed'));
+    }
+
+    // The kept profile is on the page before the sign-in is confirmed: a change made on it waits for the answer.
+    {
+        const calls = [];
+        const written = [];
+        const db = { collection: name => ({ doc: id => ({ update: async fields => { written.push([name, id, fields]); } }) }) };
+        let visitor;
+        context.firebaseManager = fakeFirebase(calls, { db, getVisitor: () => visitor });
+        context.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'now' } } };
+        const editor = makeEditor({}, calls);
+        editor.currentUser = null;
+        editor.renderAchievements = () => {};
+        const keptCopies = [];
+        editor.saveProfileCache = async (uid, profile) => { keptCopies.push([uid, profile.pinnedMovies]); };
+
+        visitor = Promise.resolve({ uid: 'me' });
+        await editor.writeOwnProfile({ pinnedMovies: ['film'] }, { pinnedMovies: ['film'] });
+        assert.deepEqual(JSON.parse(JSON.stringify(written)), [['users', 'me', { pinnedMovies: ['film'], updatedAt: 'now' }]]);
+        assert.deepEqual(keptCopies, [['me', ['film']]]);
+        await editor.handleFormSubmit(submitEvent);
+        assert.ok(calls.some(call => call[0] === 'update'), 'the editor saves as soon as the owner is known');
+
+        written.length = 0;
+        toasts.length = 0;
+        for (const answer of [() => Promise.resolve({ uid: 'someone-else' }), () => Promise.reject(Object.assign(new Error('silent'), { code: 'unavailable' }))]) {
+            visitor = answer();
+            editor.userProfile.showRankFrame = true;
+            await editor.saveRankFrameVisibility(false);
+            assert.equal(editor.userProfile.showRankFrame, true, 'refused: the frame is as it was');
+        }
+        assert.deepEqual(written, []);
+        assert.equal(toasts.length, 2, 'and the viewer is told');
+
+        // Paging through frames: every choice leaves at once, so none is lost with the page, and a refused one goes back to what is stored.
+        visitor = Promise.resolve({ uid: 'me' });
+        context.firebase.firestore.FieldValue.delete = () => 'none';
+        const answers = [];
+        const writeOwnProfile = editor.writeOwnProfile;
+        editor.writeOwnProfile = fields => new Promise((stored, refused) => answers.push({ fields, stored, refused }));
+        editor.achievementsView = { render: () => answers.push('drawn') };
+        const choose = (level, previous) => { editor.userProfile.rankFrameLevel = level; return editor.saveRankFrameLevel(level, { previous }); };
+        const saves = [choose(3, 2), choose(4, 3), choose(null, 4)];
+        assert.deepEqual(answers.map(answer => answer.fields.rankFrameLevel), [3, 4, 'none']);
+        answers[0].stored();
+        answers[1].refused(new Error('silent'));
+        answers[2].refused(new Error('silent'));
+        await Promise.all(saves);
+        assert.equal(editor.userProfile.rankFrameLevel, 3, 'the last stored one');
+        assert.equal(answers.at(-1), 'drawn', 'in the picker too');
+        assert.deepEqual(toasts.slice(2), [['error', 'achievements.frame_save_failed']], 'told once');
+        editor.writeOwnProfile = writeOwnProfile;
+        visitor = Promise.reject(Object.assign(new Error('silent'), { code: 'unavailable' }));
+        await editor.handleFormSubmit(submitEvent);
+        assert.deepEqual(toasts.at(-1), ['error', translations['profile.edit_modal.network_error']]);
+        assert.equal(editor.isLoading, false);
+        delete context.firebase;
     }
 
     // 8: new avatar is versioned; the old file is deleted only after the document update
@@ -686,32 +813,22 @@ function createManager() {
 
     // --- 6. One ratings read serves statistics and every page -----------------
     {
-        const ratingQueries = [];
+        let ratingReads = 0;
+        const at = seconds => new Date(seconds * 1000).toISOString();
         const userRatings = Array.from({ length: 25 }, (_, index) => ({
-            userId: 'u1', movieId: index + 1, rating: (index % 10) + 1,
-            createdAt: { seconds: 1000 + index }
+            id: `r${index}`, userId: 'u1', movieId: index + 1, rating: (index % 10) + 1, createdAt: at(1000 + index)
         }));
-        userRatings.push({ userId: 'u1', movieId: 25, rating: 3, createdAt: { seconds: 10 } }); // older duplicate
-        const ratingsDb = {
-            collection: () => ({
-                where() { return this; },
-                get: async () => {
-                    ratingQueries.push('ratings');
-                    return { forEach: cb => userRatings.forEach((data, index) => cb({ id: `r${index}`, data: () => data })) };
-                }
-            })
-        };
+        userRatings.push({ id: 'r25', userId: 'u1', movieId: 25, rating: 3, createdAt: at(10) }); // older duplicate
+        const ratingService = ratingsOf(() => { ratingReads += 1; return userRatings; });
         let activeFetches = 0;
         let peakFetches = 0;
         const fetchedIds = [];
         const cachedMovieIds = new Set([25, 24, 23]);
         const sharedService = new ProfileService({
-            db: ratingsDb,
-            getRatingService: () => null,
+            getRatingService: () => ratingService,
             getFavoriteService: () => ({ getFavoritesCount: async () => 0 }),
-            getWatchlistService: () => null,
             getMovieCacheService: () => ({
-                getBatchCachedMovies: async ids => Object.fromEntries(ids.filter(id => cachedMovieIds.has(id)).map(id => [id, { name: `Cached ${id}` }])),
+                getLibraryFilms: async ids => Object.fromEntries(ids.filter(id => cachedMovieIds.has(id)).map(id => [id, { name: `Cached ${id}` }])),
                 cacheMovie: async () => {}
             }),
             getKinopoiskService: () => ({
@@ -732,8 +849,8 @@ function createManager() {
         ]);
         const secondPage = await sharedService.getRecentRatings('u1', 10, 10, { throwOnError: true });
         const thirdPage = await sharedService.getRecentRatings('u1', 10, 20, { throwOnError: true });
-        assert.deepEqual(ratingQueries, ['ratings'], 'statistics and three pages use a single ratings read');
-        assert.equal(sharedStats.totalRatings, 26, 'statistics still count every rating document');
+        assert.equal(ratingReads, 1, 'statistics and three pages use a single ratings read');
+        assert.equal(sharedStats.totalRatings, 25, 'a film rated twice is counted once, as in the list');
         assert.deepEqual(firstPage.map(r => r.movieId).slice(0, 3), [25, 24, 23], 'newest first');
         assert.equal(firstPage[0].rating, 5, 'the latest rating per movie is kept, not the older duplicate (3)');
         assert.equal(firstPage.length + secondPage.length + thirdPage.length, 25, 'one card per movie');
@@ -744,36 +861,36 @@ function createManager() {
         assert.deepEqual(chosen.map(r => r.movieId), [25, 24, 5], 'a search reaches ratings beyond the first page');
         const both = await sharedService.getRecentRatings('u1', 10, 0, { throwOnError: true, rating: 5, onlyMovieIds: new Set(['25', '24']) });
         assert.deepEqual(both.map(r => r.movieId), [25], 'a search and a score narrow the list together');
-        const batch = sharedService.movieCacheService.getBatchCachedMovies;
+        const batch = sharedService.movieCacheService.getLibraryFilms;
         const batchReads = [];
-        sharedService.movieCacheService.getBatchCachedMovies = ids => { batchReads.push(...ids); return batch(ids); };
+        sharedService.movieCacheService.getLibraryFilms = ids => { batchReads.push(...ids); return batch(ids); };
         const known = await sharedService.getRecentRatings('u1', 2, 0, { throwOnError: true, knownMovies: { 25: { name: 'On the page' } } });
         assert.equal(known[0].movie.name, 'On the page');
         assert.deepEqual(batchReads, [24], 'films the page has already read are not read again');
-        sharedService.movieCacheService.getBatchCachedMovies = batch;
+        sharedService.movieCacheService.getLibraryFilms = batch;
         const threes = await sharedService.getRecentRatings('u1', 10, 0, { throwOnError: true, rating: 3 });
         assert.equal(sharedStats.ratingDistribution[2].count, threes.length, 'an older duplicate score is not counted');
         assert.equal(firstPage[0].movie.name, 'Cached 25');
         assert.ok(!fetchedIds.includes(25), 'cached movies are not requested from the API');
         assert.ok(peakFetches > 1 && peakFetches <= 3, `API lookups run with bounded concurrency (peak ${peakFetches})`);
-        const snapshotAfterPaging = await sharedService.loadUserRatings('u1');
+        const snapshotAfterPaging = await ratingService.loadUserRatings('u1');
         assert.ok(snapshotAfterPaging.every(rating => !('movie' in rating)), 'pages do not mutate the shared snapshot');
 
-        sharedService.invalidateUserRatings('u1');
+        ratingService.forgetUserRatings('u1');
         await sharedService.getRecentRatings('u1', 10, 0);
-        assert.equal(ratingQueries.length, 2, 'an explicit reload reads fresh ratings');
+        assert.equal(ratingReads, 2, 'an explicit reload reads fresh ratings');
 
         // A rating that carries its own title is shown without an API request.
         const titled = new ProfileService({
             ...sharedService.firebaseManager,
-            db: { collection: () => ({ where() { return this; }, get: async () => ({ forEach: cb => cb({ id: 'x', data: () => ({ userId: 'u2', movieId: 77, rating: 5, movieTitle: 'Own title' }) }) }) }) },
-            getMovieCacheService: () => ({ getBatchCachedMovies: async () => ({}), cacheMovie: async () => {} })
+            getRatingService: () => ratingsOf(() => [{ id: 'x', userId: 'u2', movieId: 77, rating: 5, movieTitle: 'Own title' }]),
+            getMovieCacheService: () => ({ getLibraryFilms: async () => ({}), cacheMovie: async () => {} })
         });
         fetchedIds.length = 0;
         const [titledRating] = await titled.getRecentRatings('u2', 10, 0, { throwOnError: true });
         assert.equal(titledRating.movie.name, 'Own title');
         assert.deepEqual(fetchedIds, []);
-        assert.match(pageSource, /invalidateUserRatings\?\.\(targetUserId\)/, 'loadProfile starts from a fresh read');
+        assert.ok(forgotten > 0, 'loadProfile starts from a fresh read');
     }
 
     // --- 10. Image size and cache -------------------------------------------

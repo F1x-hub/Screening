@@ -22,10 +22,12 @@ function flatten(object, prefix = '') {
 }
 
 // 1. Both locales have the same catalog keys, all filled; English has no Russian left in it.
+// A counted word has its own set of forms in each language.
 assert.ok(locales.en.catalog && locales.ru.catalog, 'both locales need a catalog group');
 const en = new Map(flatten(locales.en.catalog));
 const ru = new Map(flatten(locales.ru.catalog));
-assert.deepEqual([...en.keys()].sort(), [...ru.keys()].sort(), 'en and ru catalog groups must have the same keys');
+const names = group => [...new Set([...group.keys()].map(key => key.replace(/\.(one|few|many|other)$/, '')))].sort();
+assert.deepEqual(names(en), names(ru), 'en and ru catalog groups must have the same keys');
 for (const [key, value] of [...en, ...ru]) {
     assert.equal(typeof value, 'string', `catalog.${key} must be a string`);
     assert.ok(value.trim(), `catalog.${key} must not be empty`);
@@ -86,7 +88,12 @@ for (const locale of ['en', 'ru']) {
         assert.ok(!copy.title.startsWith('catalog.') && !copy.description.startsWith('catalog.'), `${locale} ${category} heading is missing`);
         const options = page.getSortOptions();
         assert.deepEqual(options.map(option => option.value), CATALOG_CATEGORIES[category].sortOptions.map(option => option.value));
-        options.forEach(option => assert.notEqual(option.label, option.labelKey, `${locale} ${option.labelKey} is missing`));
+        const genres = page.getGenreOptions();
+        [...options, ...genres].forEach(option => assert.notEqual(option.label, option.labelKey, `${locale} ${option.labelKey} is missing`));
+        assert.equal(genres[0].value, '', 'the list starts with all genres');
+        // Horror, romance and thriller do not exist among TMDB's series, and two pairs are one genre there.
+        assert.deepEqual(genres.slice(1).map(option => Number(option.value)).sort((a, b) => a - b),
+            category === 'series' ? [18, 35, 80, 9648, 10759, 10765] : [12, 14, 18, 27, 28, 35, 53, 80, 878, 9648, 10749]);
         if (locale === 'ru') {
             // The Russian wording stays what the category config always showed.
             assert.equal(copy.title, CATALOG_CATEGORIES[category].title);

@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+// The texts come through PlayerLocale, as on the page; it goes to the real global.
+require('../src/shared/services/player/PlayerLocale.js');
 const fs = require('node:fs');
 const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 const { WatchRoomStagingController } = require('../src/shared/services/WatchRoomStagingController');
@@ -188,8 +190,8 @@ global.document = {
   assert.equal(playerCommands.some((command) => command.type === 'ROOM_SYNC_COMMAND' && command.action === 'pause'), true);
   const viewerStatuses = [];
   viewer.onStatus = (message) => viewerStatuses.push(message);
-  listenerErrors.get('roomLive/room-1/state:value')({ code: 'permission_denied', message: 'Permission denied' });
-  assert.equal(viewerStatuses.at(-1), 'Нет доступа к состоянию комнаты: Permission denied');
+  listenerErrors.get('roomLive/room-1/state:value')({ code: 'PERMISSION_DENIED', message: 'permission_denied at /roomLive/room-1/state' });
+  assert.equal(viewerStatuses.at(-1), 'Вы больше не участник этой комнаты', 'the database names its codes in capitals');
   viewer.disconnect(false);
 
   const sameProviderChanges = [];
@@ -799,7 +801,7 @@ global.document = {
   };
   selectionViewer.follower.followRoomState(selectionViewer.follower.roomState);
   assert.equal(selectionViewer.commands.length, 0, 'the timeline waits until the room episode is open');
-  assert.equal(selectionStatuses.at(-1), 'Переключаю на 1 сезон, 3 серию…');
+  assert.equal(selectionStatuses.at(-1), 'Открываем: сезон 1, серия 3…');
   selectionViewer.follower.followRoomState(selectionViewer.follower.roomState);
   await flushMicrotasks();
   assert.deepEqual(selectionRequests, [{ seasonNumber: 1, episodeNumber: 3 }],
@@ -841,7 +843,7 @@ global.document = {
   await flushMicrotasks();
   timeoutCallbacks.at(-1)();
   assert.equal(stuckViewer.selectionSwitch, null);
-  assert.equal(stuckStatuses.at(-1), 'Серия комнаты не загрузилась у вас — откройте её вручную',
+  assert.equal(stuckStatuses.at(-1), 'Серия комнаты у вас не открылась. Откройте её сами.',
     'a provider that never opens the episode does not cause a retry loop');
 
   global.window.firebaseManager = {

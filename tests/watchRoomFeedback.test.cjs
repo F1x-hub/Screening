@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+// The texts come through PlayerLocale, as on the page; it goes to the real global.
+require('../src/shared/services/player/PlayerLocale.js');
 
 global.window = {
   firebaseManager: { getCurrentUser: () => ({ uid: 'viewer' }) },
@@ -81,7 +83,7 @@ function createRoomController(role = 'viewer', options = {}) {
   shortVideo.controller.handlePlayerMessage({
     type: 'ROOM_SYNC_COMMAND_RESULT', requestId: seekCommand.requestId, ok: false, code: 'INVALID_POSITION',
   });
-  assert.equal(shortVideo.statuses.at(-1).message, 'Ваша версия видео короче — момент комнаты за её пределами');
+  assert.equal(shortVideo.statuses.at(-1).message, 'Ваша версия видео короче: момент комнаты за её пределами');
 
   const answered = createRoomController();
   answered.controller.applyRoomState({ phase: 'paused', basePositionMs: 0, effectiveAtMs: Date.now() });
@@ -100,7 +102,7 @@ function createRoomController(role = 'viewer', options = {}) {
   };
   rejected.controller.publishHostTelemetry({ kind: 'pause', currentTimeMs: 51_000 });
   await flush();
-  assert.equal(rejected.statuses.at(-1).message, 'Действие не передалось комнате — возвращаю общий момент');
+  assert.equal(rejected.statuses.at(-1).message, 'Действие не передалось комнате, возвращаем общий момент');
   assert.equal(rejected.commands.some((command) => command.action === 'play'), true,
     'the rejected pause is undone locally');
 
@@ -109,19 +111,19 @@ function createRoomController(role = 'viewer', options = {}) {
   const notices = createRoomController();
   const base = { revision: 1, phase: 'playing', basePositionMs: 100_000, effectiveAtMs: Date.now(), updatedBy: 'owner' };
   notices.controller.announceRemoteStateChange(base, { ...base, revision: 2, phase: 'paused' });
-  assert.equal(notices.statuses.at(-1).message, 'Ика поставил(а) паузу');
+  assert.equal(notices.statuses.at(-1).message, 'Ика: пауза');
   assert.equal(notices.statuses.at(-1).timeoutMs, 4000);
   notices.controller.announceRemoteStateChange(base, { ...base, revision: 2, basePositionMs: 2_530_000 });
-  assert.match(notices.statuses.at(-1).message, /^Ика перемотал\(а\) на 42:1\d$/);
+  assert.match(notices.statuses.at(-1).message, /^Ика: перемотка на 42:1\d$/);
   const countBeforeDrift = notices.statuses.length;
   notices.controller.announceRemoteStateChange(base, { ...base, revision: 2, basePositionMs: 96_000 });
   assert.equal(notices.statuses.length, countBeforeDrift, 'a drift re-anchor is not announced as a seek');
   notices.controller.announceRemoteStateChange(base, {
     ...base, revision: 2, phase: 'paused', basePositionMs: 0, selection: { seasonNumber: 2, episodeNumber: 4 },
   });
-  assert.equal(notices.statuses.at(-1).message, 'Ика включает 2 сезон, 4 серию');
+  assert.equal(notices.statuses.at(-1).message, 'Ика включает: сезон 2, серия 4');
   notices.controller.announceRemoteStateChange(base, { ...base, revision: 2, phase: 'paused', updatedBy: 'viewer' });
-  assert.equal(notices.statuses.at(-1).message, 'Ика включает 2 сезон, 4 серию', 'own actions are not announced');
+  assert.equal(notices.statuses.at(-1).message, 'Ика включает: сезон 2, серия 4', 'own actions are not announced');
 
   // A viewer whose own action is undone is told who controls the room.
   const override = createRoomController();

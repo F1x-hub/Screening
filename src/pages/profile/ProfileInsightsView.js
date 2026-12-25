@@ -58,12 +58,13 @@ export class ProfileInsightsView {
         this.onWatchTime = onWatchTime;
         this.loadId = 0;
         this.data = null;
+        this.match = null;
         // The loaded data, or null once it is known to be unavailable.
         this.ready = Promise.withResolvers();
         this.statisticsRequested = false;
         this.reactionMeta = null;
         this.pinned = [];
-        this.pinSaving = false;
+        this.pinSave = null; // the last save under way
         this.elements = {
             favorites: document.getElementById('profileFavorites'),
             favoritesList: document.getElementById('profileFavoritesList'),
@@ -103,16 +104,12 @@ export class ProfileInsightsView {
         this.taste = null;
         this.countries?.destroy();
         this.countries = null;
-        const { activity, match, insights } = this.elements;
+        const { activity, insights } = this.elements;
         if (activity) {
             activity.replaceChildren();
             activity.hidden = false;
             activity.classList.add('is-loading');
             activity.setAttribute('aria-busy', 'true');
-        }
-        if (match) {
-            match.replaceChildren();
-            match.hidden = true;
         }
         if (insights) insights.innerHTML = this.loader();
     }
@@ -128,7 +125,7 @@ export class ProfileInsightsView {
      * Loads one profile's ratings and movie metadata and renders what «Обзор»
      * shows; the statistics tab renders now if it is open, otherwise on opening.
      */
-    async load({ targetUid, viewerUid, isOther, displayName = '' }) {
+    async load({ targetUid, isOther }) {
         if (!targetUid) return;
         this.reset();
         const loadId = this.loadId;
@@ -163,8 +160,8 @@ export class ProfileInsightsView {
         this.ready.resolve(this.data);
         this.onWatchTime?.(this.data.watch);
         this.renderActivity();
+        if (isOther) this.renderMatch(titles);
         if (this.statisticsRequested) this.renderStatistics();
-        if (isOther && viewerUid) await this.loadTasteMatch(viewerUid, displayName, stale);
     }
 
     /** Opening the «Статистика» tab; the first time it also reads reactions and marathons. */
@@ -389,7 +386,7 @@ export class ProfileInsightsView {
         const other = (film, hidden) => `
             <li${hidden}>
                 <a class="insight-film" href="${this.escape(this.movieUrl(film.movieId))}" title="${this.escape(info(film).title)}">
-                    <span class="insight-film__poster">${this.filmImage(info(film).posterUrl)}</span>
+                    <span class="insight-film__poster">${Utils.posterHtml(info(film).posterUrl, 40)}</span>
                     <span class="insight-film__text">
                         <span class="insight-films__title">${this.escape(info(film).title)}</span>
                         <span class="insight-films__score">${this.boldNumber('people_score', film.score)}</span>
@@ -418,8 +415,9 @@ export class ProfileInsightsView {
         return this.data.titles.get(film.movieId) || { title: this.i18n.get('profile.unknown_title'), posterUrl: '' };
     }
 
-    filmImage(url) {
-        return url ? `<img src="${this.escape(url)}" alt="" loading="lazy" decoding="async">` : '';
+    /** @see Utils.pictureAt */
+    pictureAt(url, width) {
+        return globalThis.Utils?.pictureAt?.(url, width) || url;
     }
 
     /** A text with its {n} in bold. */
@@ -433,7 +431,7 @@ export class ProfileInsightsView {
         return `
             <li${hidden ? ' hidden' : ''}>
                 <a class="insight-poster" href="${this.escape(this.movieUrl(film.movieId))}" title="${this.escape(title)}">
-                    <span class="insight-poster__image">${this.filmImage(posterUrl)}</span>
+                    <span class="insight-poster__image">${Utils.posterHtml(posterUrl, 180)}</span>
                     <span class="insight-films__title">${this.escape(title)}</span>
                     ${film.score ? `<span class="insight-films__score">${this.boldNumber('people_score', film.score)}</span>` : ''}
                     ${extra}
@@ -457,14 +455,14 @@ export class ProfileInsightsView {
         const fallbacks = fallbackUrls.length ? ` data-fallback-posters="${this.escape(JSON.stringify(fallbackUrls))}"` : '';
         return `
             <a class="insight-poster" href="${this.escape(this.movieUrl(movieId))}" title="${this.escape(title)}">
-                <span class="insight-poster__image">${posterUrl ? `<img src="${this.escape(posterUrl)}" alt="${this.escape(title)}" loading="lazy" decoding="async"${fallbacks}>` : `<span class="insight-poster__fallback">${this.escape(title)}</span>`}</span>
+                <span class="insight-poster__image">${posterUrl ? `<img src="${this.escape(this.pictureAt(posterUrl, 180))}" alt="${this.escape(title)}" loading="lazy" decoding="async"${fallbacks}>` : `<span class="insight-poster__fallback">${this.escape(title)}</span>`}</span>
                 ${caption ? `<span class="insight-poster__caption">${this.escape(caption)}${detail ? `<small>${this.escape(detail)}</small>` : ''}</span>` : ''}
             </a>`;
     }
 
     /** Tries fallback poster URLs when an image fails to load, then shows the title placeholder. */
     bindPosterFallbacks(container) {
-        container.querySelectorAll('.insight-poster__image img').forEach(img => {
+        container.querySelectorAll('.insight-poster__image img:not([data-poster])').forEach(img => {
             img.addEventListener('error', () => {
                 let remaining = [];
                 if (img.dataset.fallbackPosters) {
@@ -488,26 +486,46 @@ export class ProfileInsightsView {
 
     // ---- Taste match -------------------------------------------------------------
 
-    async loadTasteMatch(viewerUid, displayName, stale) {
-        const { match: container } = this.elements;
-        if (!container) return;
-        const { ratings, titles } = this.data;
-        let ownRatings;
+    /**
+     * How the viewer's scores agree with this person's, with the films it names that this browser knows.
+     * Never rejects: null when either person's ratings are unknown.
+     * @param {boolean} [options.onlyKept] - from the ratings this browser keeps of both, without the database
+     */
+    async findMatch({ targetUid, viewerUid, onlyKept = false }) {
+        const { ratingService, movieCacheService } = this.profileService;
+        const read = async uid => {
+            if (!onlyKept) return this.profileService.getSortedUniqueRatings(uid);
+            const kept = await ratingService.readKeptRatings(uid);
+            return kept && ratingService.newestFirst(kept.ratings);
+        };
         try {
-            ownRatings = await this.profileService.getSortedUniqueRatings(viewerUid);
+            const [own, theirs] = await Promise.all([read(viewerUid), read(targetUid)]);
+            if (!own || !theirs) return null;
+            const match = computeTasteMatch(own, theirs);
+            const films = await movieCacheService.getLibraryFilms(
+                [...match.bothLiked, ...match.disagreements].map(({ movieId }) => movieId), { onlyKept: true });
+            return { ...match, titles: this.buildTitleIndex(theirs.filter(({ movieId }) => films[movieId]), films) };
         } catch (error) {
-            console.warn('ProfileInsights: own ratings unavailable for the match', error);
-            return;
+            console.warn('ProfileInsights: the taste match is unavailable', error);
+            return null;
         }
-        if (stale()) return;
-        const match = computeTasteMatch(ownRatings, ratings);
+    }
+
+    /**
+     * The panel stands above the tabs, so the page shows it together with the header; null hides it.
+     * Films this browser does not know keep their places empty until load() names them.
+     */
+    showMatch(match, displayName = '') {
+        this.match = match && { ...match, displayName };
+        if (match) this.renderMatch(match.titles);
+        else if (this.elements.match) this.elements.match.hidden = true;
+    }
+
+    renderMatch(titles) {
+        const { match: container } = this.elements;
+        if (!container || !this.match) return;
+        const { score, common, bothLiked, disagreements, displayName } = this.match;
         const title = `<h2 class="panel-title">${this.escape(this.t('match_title'))}</h2>`;
-        container.hidden = false;
-        container.classList.toggle('profile-match--few', match.score === null);
-        if (match.score === null) {
-            container.innerHTML = `${title}<p class="taste-empty">${this.escape(match.common ? this.tn('match_few', match.common) : this.t('match_none'))}</p>`;
-            return;
-        }
         const poster = pair => {
             const info = titles.get(pair.movieId) || {};
             return this.poster({ movieId: pair.movieId, title: info.title || '', posterUrl: info.posterUrl, caption: this.t('match_scores', { mine: pair.mine, theirs: pair.theirs }) });
@@ -515,28 +533,33 @@ export class ProfileInsightsView {
         const disagreement = pair => `
             <li>
                 <a class="insight-list__link" href="${this.escape(this.movieUrl(pair.movieId))}">
-                    <span class="insight-list__title">${this.escape(titles.get(pair.movieId)?.title || '')}</span>
+                    <span class="insight-list__title">${this.escape(titles.get(pair.movieId)?.title || '\u00a0')}</span>
                     <span class="insight-list__note">${this.escape(this.t('match_difference', { mine: pair.mine, theirs: pair.theirs, name: displayName || this.t('them') }))}</span>
                 </a>
             </li>`;
-        container.innerHTML = `
+        container.hidden = false;
+        container.classList.toggle('profile-match--few', score === null);
+        const isNew = setMarkup(container, score === null
+            ? `${title}<p class="taste-empty">${this.escape(common ? this.tn('match_few', common) : this.t('match_none'))}</p>`
+            : `
             <div class="profile-match__score">
                 ${title}
-                <strong class="profile-match__value">${match.score}%</strong>
-                <p class="profile-note">${this.escape(this.tn('match_common', match.common))}</p>
+                <strong class="profile-match__value">${score}%</strong>
+                <p class="profile-note">${this.escape(this.tn('match_common', common))}</p>
             </div>
             <div>
                 <h3 class="insight-subtitle">${this.escape(this.t('both_liked'))}</h3>
-                ${match.bothLiked.length
-                    ? `<div class="insight-posters">${match.bothLiked.map(poster).join('')}</div>`
+                ${bothLiked.length
+                    ? `<div class="insight-posters">${bothLiked.map(poster).join('')}</div>`
                     : `<p class="taste-empty">${this.escape(this.t('both_liked_empty'))}</p>`}
             </div>
             <div>
                 <h3 class="insight-subtitle">${this.escape(this.t('disagreements'))}</h3>
-                ${match.disagreements.length
-                    ? `<ul class="insight-list">${match.disagreements.slice(0, 3).map(disagreement).join('')}</ul>`
+                ${disagreements.length
+                    ? `<ul class="insight-list">${disagreements.slice(0, 3).map(disagreement).join('')}</ul>`
                     : `<p class="taste-empty">${this.escape(this.t('disagreements_empty'))}</p>`}
-            </div>`;
+            </div>`);
+        if (isNew) this.bindPosterFallbacks(container);
     }
 
     // ---- Received reactions --------------------------------------------------------
@@ -682,7 +705,7 @@ export class ProfileInsightsView {
     }
 
     formatScore(value) {
-        return value.toLocaleString(this.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+        return Utils.formatDecimal(value);
     }
 
     marathonUrl(roundId = null) {
@@ -714,15 +737,17 @@ export class ProfileInsightsView {
         const render = () => this.renderPickerList(list, search.value);
         render();
         search.addEventListener('input', render);
+        overlay.addEventListener('mousedown', event => { if (event.target === overlay) this.closePicker(); });
         overlay.addEventListener('click', event => {
-            if (event.target === overlay || event.target.closest('[data-picker-close]')) {
+            if (event.target.closest('[data-picker-close]')) {
                 this.closePicker();
                 return;
             }
             const option = event.target.closest('[data-pick]');
             if (!option) return;
             const movie = this.library.find(entry => entry.movieId === option.dataset.pick);
-            if (movie) this.togglePin(movie).then(() => this.closePicker());
+            if (movie) this.togglePin(movie);
+            this.closePicker();
         });
         overlay.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
@@ -755,7 +780,7 @@ export class ProfileInsightsView {
         }
         list.innerHTML = entries.slice(0, 60).map(entry => `
             <button type="button" class="favorite-picker__option" data-pick="${this.escape(entry.movieId)}">
-                <span class="favorite-picker__poster">${entry.posterUrl ? `<img src="${this.escape(entry.posterUrl)}" alt="" loading="lazy">` : ''}</span>
+                <span class="favorite-picker__poster">${Utils.posterHtml(entry.posterUrl, 40)}</span>
                 <span class="favorite-picker__title">${this.escape(entry.title)}${entry.year ? ` <small>${entry.year}</small>` : ''}</span>
                 <span class="favorite-picker__score">${entry.score || '—'}</span>
             </button>`).join('');
@@ -763,12 +788,13 @@ export class ProfileInsightsView {
 
     closePicker() {
         if (!this.picker) return;
-        this.picker.remove();
+        Utils.removeAfterExit(this.picker);
         this.picker = null;
         const target = this.pickerReturnFocus;
         this.pickerReturnFocus = null;
-        // The slot that opened the picker is re-rendered after a pick; fall back to the list.
-        (target?.isConnected ? target : this.elements.favoritesList?.querySelector('[data-add-slot], a'))?.focus?.();
+        // A pick draws the slots anew: the focus goes to the next empty one.
+        const { favoritesList } = this.elements;
+        (target?.isConnected ? target : favoritesList?.querySelector('[data-add-slot]') || favoritesList?.querySelector('a'))?.focus?.();
     }
 
     // ---- Pinned favorites --------------------------------------------------------------
@@ -789,28 +815,35 @@ export class ProfileInsightsView {
         favorites.hidden = false;
         const unpin = this.escape(this.t('unpin'));
         const cards = this.pinned.map((entry, index) => {
-            const poster = this.safeImageUrl(entry.posterUrl);
             const title = entry.title || this.i18n.get('profile.unknown_title');
             return `
                 <div class="favorite-slot${isOwn ? ' favorite-slot--movable' : ''}" data-index="${index}">
                     <a class="favorite-slot__link" href="${this.escape(this.movieUrl(entry.movieId))}" title="${this.escape(title)}" draggable="false"${isOwn ? ` aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"` : ''}>
                         <span class="favorite-slot__rank">${index + 1}</span>
-                        <span class="favorite-slot__poster">${poster ? `<img src="${this.escape(poster)}" alt="" loading="lazy" draggable="false">` : ''}</span>
+                        <span class="favorite-slot__poster">${Utils.posterHtml(entry.posterUrl, 240)}</span>
                         <span class="favorite-slot__title">${this.escape(title)}${entry.year ? ` <small>${entry.year}</small>` : ''}</span>
                     </a>
                     ${isOwn ? `<button type="button" class="icon-btn icon-btn--sm on-media favorite-slot__remove" data-unpin="${this.escape(entry.movieId)}" aria-label="${unpin}: ${this.escape(title)}" title="${unpin}"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>` : ''}
                 </div>`;
         });
-        if (isOwn) {
-            for (let index = this.pinned.length; index < PINNED_LIMIT; index++) {
-                cards.push(`
+        if (isOwn && !cards.length) {
+            cards.push(`
+                <div class="banner banner--promo">
+                    <span class="icon-well">${PIN_ICON}</span>
+                    <div class="banner__body">
+                        <p class="banner__title">${this.escape(this.t('pinned_start'))}</p>
+                        <p class="banner__text">${this.escape(this.t('pinned_start_text'))}</p>
+                    </div>
+                    <button type="button" class="btn btn-sm" data-add-slot>${this.escape(this.t('add_favorite'))}</button>
+                </div>`);
+        } else if (isOwn && cards.length < PINNED_LIMIT) {
+            cards.push(`
                     <div class="favorite-slot">
                         <button type="button" class="favorite-slot--empty" data-add-slot>
                             <span class="icon-well"><svg data-icon="PLUS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg></span>
                             <span>${this.escape(this.t('add_favorite'))}</span>
                         </button>
                     </div>`);
-            }
         }
         setMarkup(favoritesList, cards.join(''));
         if (favoritesHint) {
@@ -916,24 +949,12 @@ export class ProfileInsightsView {
         });
     }
 
-    async reorderPinned(from, to) {
-        if (this.pinSaving || !this.isOwn) return;
+    reorderPinned(from, to) {
+        if (!this.isOwn) return;
         const next = swapPinned(this.pinned, from, to);
         if (next.every((entry, index) => entry.movieId === this.pinned[index]?.movieId)) return;
-        const previous = this.pinned;
-        // Show the new order at once; restore it if saving fails.
-        this.renderFavorites(next, { isOwn: true });
+        this.changePinned(next);
         this.elements.favoritesList?.querySelector(`.favorite-slot--movable[data-index="${to}"] .favorite-slot__link`)?.focus({ preventScroll: true });
-        this.pinSaving = true;
-        try {
-            await this.onPinnedChange(next);
-        } catch (error) {
-            console.error('ProfileInsights: reorder save failed', error);
-            this.renderFavorites(previous, { isOwn: true });
-            Utils.showToast(this.t('pin_failed'), 'error');
-        } finally {
-            this.pinSaving = false;
-        }
     }
 
     /** Pin button markup for a rating card on the user's own profile. */
@@ -968,6 +989,7 @@ export class ProfileInsightsView {
     syncPinButtons() {
         document.querySelectorAll('[data-pin-movie]').forEach(button => {
             const pinned = this.isPinned(button.dataset.pinMovie);
+            if (button.getAttribute('aria-pressed') === String(pinned)) return;
             const label = this.t(pinned ? 'unpin' : 'pin');
             button.setAttribute('aria-pressed', String(pinned));
             button.setAttribute('aria-label', label);
@@ -976,23 +998,30 @@ export class ProfileInsightsView {
         });
     }
 
-    async togglePin(movie) {
-        if (this.pinSaving || !this.isOwn) return;
+    togglePin(movie) {
+        if (!this.isOwn) return;
         const next = togglePinned(this.pinned, movie);
-        if (!next) {
-            Utils.showToast(this.t('pinned_full_toast', { n: PINNED_LIMIT }), 'info');
-            return;
-        }
-        this.pinSaving = true;
-        try {
-            await this.onPinnedChange(next);
-            this.renderFavorites(next, { isOwn: true });
+        if (next) this.changePinned(next);
+        else Utils.showToast(this.t('pinned_full_toast', { n: PINNED_LIMIT }), 'info');
+    }
+
+    /** Shows the new favorites at once and saves them. Each save holds the whole list, so the last one decides what stays. */
+    async changePinned(next) {
+        const show = pinned => {
+            this.renderFavorites(pinned, { isOwn: true });
             this.syncPinButtons();
-        } catch (error) {
-            console.error('ProfileInsights: pin save failed', error);
-            Utils.showToast(this.t('pin_failed'), 'error');
-        } finally {
-            this.pinSaving = false;
-        }
+        };
+        if (!this.pinSave) this.storedPinned = this.pinned;
+        show(next);
+        const save = this.pinSave = this.onPinnedChange(next).then(() => true, error => {
+            console.error('ProfileInsights: favorites were not saved', error);
+            return false;
+        });
+        const isStored = await save;
+        if (isStored) this.storedPinned = next;
+        if (this.pinSave !== save) return;
+        this.pinSave = null;
+        show(this.storedPinned);
+        if (!isStored) Utils.showToast(this.t('pin_failed'), 'error');
     }
 }

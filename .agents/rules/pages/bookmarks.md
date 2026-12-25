@@ -10,11 +10,27 @@
   the `popover="auto"` menus (anchor positioning) and the bulk bar are its own markup. The whole
   card opens the film through the title's `.card-link`; buttons on the poster sit in `.card-media`,
   above that link, or they stop taking clicks.
-- Data: one `getFavorites(uid, 'all')` and one `getCollections()` per visit, cached as
-  `bookmarks_cache_{uid}` / `collections_cache_{uid}` for 7 days (a removed key means another page
-  changed the data → reload). Films come once per visit from `getBatchCachedMovies`; tab, chip,
-  sort and search changes filter in memory and load nothing. Progress, user scores and the
-  Calendar snapshot (`CalendarProgress.js`, no own TMDB calls) only add labels and load after.
+- The lists on screen are this browser's copies (`firestore-data.md`, «Copies»), drawn before the
+  sign-in is known and however old. Bookmarks are refreshed by `FavoriteService.refreshCopy`, collections
+  are read on every visit. A change made in this browser is in the copies already, so another tab follows
+  `chrome.storage.onChanged` (`followCopies`) and reads nothing. A copy waits while a change of
+  this page is on its way (`busy`, `whenIdle`): it does not have that change yet. Changes another page
+  left behind are laid over the copy (`FavoriteService.withKept`), so they are in the first frame.
+- Films: light cards kept in `bookmarks_films_v1_{uid}` (7 days, 24 hours without a name), read by
+  `MovieCacheService.getFilmCards`; a film without a document whose bookmark lacks a name or a
+  poster is asked from Kinopoisk (`getFilmCardsByIds`; the service is imported only then). Tabs,
+  chips, orders and search filter in memory. Progress (`getLocalProgress`; positions of other
+  computers arrive through storage), user scores and the Calendar snapshot (`CalendarProgress.js`,
+  no own TMDB calls) only add labels.
+- Every redraw goes through `repaint`/`repaintRows` with a `data-key` on each card, row and shelf,
+  never `innerHTML`: that drops the focus, the pictures and an open picker. New rows that fill the
+  window come first; until the rest is there the list is `aria-busy` and `.bm-loadmore` is hidden, or
+  the observer of the list's end would ask for one more portion. A pressed card keeps its
+  place (`places`) until a tab or an order is chosen (`openList`).
+- A failed read is an error with «Повторить», never the empty screen, and never replaces the copy
+  on screen. Quick actions change the list at once (`applyState`); the record a change replaced is
+  kept, so «Отменить» and a failed write bring it back whole. A group (the bulk bar, the picker) is
+  one write. A press before the sign-in is known waits for `getVisitor()`.
 - Addresses: `?filter=` takes a tab (`watchlist`→`plan_to_watch`, `favorites`→`favorite`) or
   `collection:<id>`; the page writes it back with `replaceState`. The old Favorites, Watchlist,
   Watching and collection pages only redirect here.

@@ -38,9 +38,10 @@ test('placeholders hold the height of what replaces them', async ({ page, extens
             const { renderer, dashboardSection: section, categoryElements } = globalThis.homePage;
             const height = element => element.getBoundingClientRect().height;
 
-            renderer.renderDashboardSkeleton(section);
+            const stats = { totalRatings: '—', averageRating: '—', watchingCount: '—' };
+            renderer.renderDashboard({ isAuthenticated: true, stats, communityTop: null }, section);
             const dashboardPlaceholder = height(section);
-            renderer.renderDashboard({ isAuthenticated: true, stats: null, communityTop: movies }, section);
+            renderer.renderDashboard({ isAuthenticated: true, stats, communityTop: movies }, section);
             const dashboard = height(section);
 
             const grid = categoryElements.filmsGrid;

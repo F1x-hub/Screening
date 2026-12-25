@@ -149,11 +149,10 @@ export class ProfileActivityCalendar {
 
     ratingItem(rating) {
         const { title, posterUrl } = this.titleOf(rating);
-        const poster = posterUrl ? `<img src="${this.escape(posterUrl)}" alt="" loading="lazy" decoding="async">` : '';
         return `
             <li>
                 <a class="activity-day__film" href="${this.escape(this.movieUrl(rating.movieId))}" title="${this.escape(title)}">
-                    <span class="activity-day__poster">${poster}</span>
+                    <span class="activity-day__poster">${Utils.posterHtml(posterUrl, 40)}</span>
                     <span class="activity-day__text"><b>${this.escape(title)}</b>${this.escape(this.t('activity_score', { n: Number(rating.rating) || '—' }))}</span>
                 </a>
             </li>`;

@@ -267,33 +267,17 @@ class AdminService {
     }
 
     /**
-     * Get users paginated. Counters are not included: the page renders the rows first and
-     * fills them from getUserActivityCounts, so one slow count never holds the table.
-     * @param {Object} lastVisibleDoc - Last document from previous page
-     * @param {number} pageSize - Number of users to fetch
-     * @returns {Promise<{users: Array, lastDoc: Object, hasMore: boolean}>}
+     * Every account with the fields the admin page shows. The counters are not among them: the table draws the rows
+     * first and asks getUserActivityCounts for the shown page. In no order, because an order by `createdAt` would leave
+     * out the old accounts without that field; from the server, because offline the SDK answers with an empty list.
+     * @returns {Promise<Array>}
      */
-    async getUsersPage(lastVisibleDoc = null, pageSize = 20) {
-        try {
-            // Removed orderBy('createdAt', 'desc') to prevent Firestore from
-            // excluding legacy users that don't have a 'createdAt' field.
-            let query = this.db.collection('users')
-                .limit(pageSize);
-
-            if (lastVisibleDoc) {
-                query = query.startAfter(lastVisibleDoc);
-            }
-
-            const snapshot = await query.get();
-            const lastDoc = snapshot.docs[snapshot.docs.length - 1];
-            const hasMore = snapshot.size === pageSize;
-            const users = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-
-            return { users, lastDoc, hasMore };
-        } catch (error) {
-            console.error('Error getting users page:', error);
-            throw new Error(`Failed to fetch users page: ${error.message}`, { cause: error });
-        }
+    async getUsers() {
+        const snapshot = await this.db.collection('users').get({ source: 'server' });
+        return snapshot.docs.map(doc => {
+            const { displayName, email, photoURL, isAdmin, approvalStatus, createdAt } = doc.data();
+            return { id: doc.id, displayName, email, photoURL, isAdmin, approvalStatus, createdAt };
+        });
     }
 
     /**
@@ -707,45 +691,7 @@ class AdminService {
     }
 
     /**
-     * Update a user's approval status (Approved, Rejected, Pending)
-     * @param {string} userId - User ID to update
-     * @param {'approved'|'rejected'|'pending'} newStatus - New approval status
-     * @param {string} currentAdminId - ID of admin performing update
-     * @returns {Promise<boolean>}
-     */
-    async updateUserApprovalStatus(userId, newStatus, currentAdminId) {
-        try {
-            if (currentAdminId) {
-                const isAdmin = await this.isUserAdmin(currentAdminId);
-                if (!isAdmin) {
-                    throw new Error('Unauthorized: Admin access required');
-                }
-            }
-
-            const validStatuses = ['approved', 'rejected', 'pending'];
-            if (!validStatuses.includes(newStatus)) {
-                throw new Error(`Invalid approval status: ${newStatus}`);
-            }
-
-            const timestamp = (typeof firebase !== 'undefined' && firebase.firestore) ? 
-                firebase.firestore.FieldValue.serverTimestamp() : new Date();
-
-            await this.db.collection('users').doc(userId).update({
-                approvalStatus: newStatus,
-                approvalUpdatedAt: timestamp,
-                updatedAt: timestamp
-            });
-
-            console.log(`[AdminService] User ${userId} approval status updated to ${newStatus}`);
-            return true;
-        } catch (error) {
-            console.error(`Error updating approval status for user ${userId}:`, error);
-            throw new Error(`Failed to update approval status: ${error.message}`, { cause: error });
-        }
-    }
-
-    /**
-     * Batch update approval status for multiple users
+     * Update the approval status of one account or several
      * @param {Array<string>} userIds - Array of User IDs
      * @param {'approved'|'rejected'|'pending'} newStatus - New approval status
      * @param {string} currentAdminId - ID of admin performing update

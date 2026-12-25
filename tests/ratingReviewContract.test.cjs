@@ -17,10 +17,7 @@ assert.match(serviceSource, /contentUpdatedAt/);
 assert.match(serviceSource, /includeReview/);
 assert.match(serviceSource, /Object\.prototype\.hasOwnProperty\.call\(options, 'review'\)/);
 
-const cacheSource = fs.readFileSync(path.join(root, 'src/shared/services/RatingsCacheService.js'), 'utf8');
 const adminCacheSource = fs.readFileSync(path.join(root, 'src/shared/services/AdminRatingsCacheService.js'), 'utf8');
-assert.match(cacheSource, /delete safeRating\.review/);
-assert.match(cacheSource, /CACHE_SCHEMA_VERSION = 2/);
 assert.match(adminCacheSource, /delete safeRating\.review/);
 assert.match(adminCacheSource, /RATINGS_CACHE_SCHEMA_VERSION = 2/);
 assert.match(adminCacheSource, /hasReview: review\.length > 0/);
@@ -31,10 +28,7 @@ assert.match(rulesSource, /data\.review\.size\(\) <= 5000/);
 assert.match(rulesSource, /isValidReviewReport/);
 assert.match(rulesSource, /rating-review/);
 
-const reportWidgetSource = fs.readFileSync(path.join(root, 'src/shared/components/ReportWidget.js'), 'utf8');
 const firestoreSource = fs.readFileSync(path.join(root, 'src/shared/firestore.js'), 'utf8');
-assert.match(reportWidgetSource, /openForContext/);
-assert.match(reportWidgetSource, /this\.reportContext/);
 assert.match(firestoreSource, /targetRatingId/);
 assert.doesNotMatch(firestoreSource, /targetReview/);
 
@@ -60,7 +54,6 @@ for (const file of pagesUsingRatingService) {
 
 const movieCardSource = fs.readFileSync(path.join(root, 'src/shared/components/MovieCard.js'), 'utf8');
 assert.match(movieCardSource, /data\.hasReview/);
-assert.match(movieCardSource, /data-action="open-review"/);
 assert.doesNotMatch(movieCardSource, /data-review=/);
 
 const detailsHtml = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.html'), 'utf8');

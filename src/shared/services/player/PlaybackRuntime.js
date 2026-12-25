@@ -205,12 +205,12 @@ function canAutoNext(params = {}) {
         : providerCapabilities?.[name]);
 
     // 2. Confidence must be RELIABLE, or PARTIAL with the end reported by the
-    // extension's own script in a native-bridge frame for the host's confirmed
-    // episode (Alloha, Collaps, KinoGo, Ex-FS: PlaybackController.handleFrameEpisodeEnded).
+    // extension's own script in the frame for the host's episode (Alloha, Collaps, KinoGo,
+    // Ex-FS, VidLink, VidFast: PlaybackController.handleFrameEpisodeEnded).
     const confidence = runtime.progressConfidence || capability('getProgressConfidence') || providerCapabilities?.progressConfidence;
     const frameEnded = confidence === 'PARTIAL'
         && runtime.endedSignal === 'FRAME_CONFIRMED'
-        && capability('getSelectionMode') === 'NATIVE_BRIDGE'
+        && ['NATIVE_BRIDGE', 'DIRECT'].includes(capability('getSelectionMode'))
         && Boolean(capability('supportsEpisodePicker'));
     if (confidence !== 'RELIABLE' && !frameEnded) {
         return false;

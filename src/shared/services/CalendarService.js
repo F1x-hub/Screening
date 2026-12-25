@@ -27,6 +27,7 @@ const TMDB_ID_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TMDB_ID_MISS_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const MAX_CONCURRENT_ITEMS = 6;
 const MAX_CACHE_ENTRIES = 600;
+const TRACKED_STATUSES = ['watching', 'plan_to_watch'];
 
 function hasChromeStorage() {
     return typeof chrome !== 'undefined' && Boolean(chrome.storage?.local);
@@ -210,6 +211,9 @@ function getPrimaryTitle(item) {
     return getShowTitles(item)[0] || '';
 }
 
+/** The names of the shows and their episodes follow the interface; a search goes on in Russian. */
+const isEnglish = () => globalThis.i18n?.currentLocale === 'en';
+
 function hasSeriesHints(item) {
     if (item.isSeries === true) {
         return true;
@@ -354,7 +358,7 @@ async function fetchTmdbJson(url, tmdbService = resolveTMDBService()) {
         });
         if (!response.ok) {
             const errorText = await response.text().catch(() => '');
-            throw new Error(`TMDB request failed: ${response.status} ${errorText}`);
+            throw Object.assign(new Error(`TMDB request failed: ${response.status} ${errorText}`), { status: response.status });
         }
         return response.json();
     }
@@ -374,7 +378,7 @@ async function fetchTmdbJson(url, tmdbService = resolveTMDBService()) {
         });
         if (!response.ok) {
             const errorText = await response.text().catch(() => '');
-            throw new Error(`TMDB request failed: ${response.status} ${errorText}`);
+            throw Object.assign(new Error(`TMDB request failed: ${response.status} ${errorText}`), { status: response.status });
         }
         return response.json();
     }
@@ -382,118 +386,53 @@ async function fetchTmdbJson(url, tmdbService = resolveTMDBService()) {
     throw new Error('TMDBService is not available to execute TMDB request');
 }
 
+/**
+ * The titles of «Смотрю» and «Буду смотреть»: the saved copy of the bookmarks, or the lists themselves.
+ * A list that could not be read is an error, never an empty calendar.
+ */
 async function getTrackedItems(knownUserId) {
-    const allItems = [];
-    const seen = new Set();
-
-    const addItem = (item) => {
-        if (!item) return;
-        const id = item.movieId || item.kinopoiskId || item.id;
-        if (!id || seen.has(id)) return;
-        seen.add(id);
-        allItems.push(item);
-    };
-
     const userId = knownUserId !== undefined ? knownUserId : await resolveCalendarUserId().catch(() => null);
-    // A guest has no lists. The background fallback reads the stored `user` copy,
-    // which can still name the previous account for a moment after sign-out.
-    if (!userId) return allItems;
+    // A guest has no lists. The stored `user` copy can still name the previous account
+    // for a moment after sign-out.
+    if (!userId) return [];
 
-    // 1. Try reading from FavoriteService / local bookmarks cache
-    try {
-        // Check local cache first for instant resolution
-        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-            const cacheKey = `bookmarks_cache_${userId}`;
-            const cached = await chrome.storage.local.get([cacheKey]);
-            const bookmarkList = cached[cacheKey]?.bookmarks || cached[cacheKey];
-            if (Array.isArray(bookmarkList) && bookmarkList.length > 0) {
-                for (const item of bookmarkList) {
-                    if (item && (item.status === 'watching' || item.status === 'plan_to_watch')) {
-                        addItem(item);
-                    }
-                }
-                if (allItems.length > 0) return allItems;
-            }
-        }
+    const copy = await readStorage(`bookmarks_cache_${userId}`);
+    const saved = pickTracked(copy?.bookmarks || copy);
+    if (saved.length) return saved;
 
-        // Direct Firestore query if available
-        const favService = typeof window !== 'undefined' && window.firebaseManager?.getFavoriteService
-            ? window.firebaseManager.getFavoriteService()
-            : (typeof FavoriteService !== 'undefined' && window.firebaseManager ? new FavoriteService(window.firebaseManager) : null);
-
-        if (favService && typeof favService.getFavorites === 'function') {
-            const [watching, planToWatch] = await Promise.all([
-                favService.getFavorites(userId, 'watching').catch(() => []),
-                favService.getFavorites(userId, 'plan_to_watch').catch(() => [])
-            ]);
-            for (const item of [...watching, ...planToWatch]) {
-                addItem(item);
-            }
-            if (allItems.length > 0) return allItems;
-        }
-    } catch (error) {
-        console.warn('[Calendar] FavoriteService item resolution encountered warning:', error);
-    }
-
-    if (allItems.length > 0) {
-        return allItems;
-    }
-
-    // 2. Fallback to background messaging if available
-    try {
-        const statuses = ['watching', 'plan_to_watch'];
-        for (const status of statuses) {
-            const response = await new Promise((resolve) => {
-                if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-                    resolve(null);
-                    return;
-                }
-                chrome.runtime.sendMessage(
-                    { action: 'getWatchlistByStatus', status: status },
-                    (res) => {
-                        if (chrome.runtime.lastError) {
-                            resolve(null);
-                            return;
-                        }
-                        resolve(res);
-                    }
-                );
-            });
-
-            if (response?.success && Array.isArray(response.items)) {
-                response.items.forEach(addItem);
-            }
-        }
-    } catch (e) {
-        console.warn('[Calendar] Background message fallback failed:', e);
-    }
-
-    return allItems;
+    const favorites = typeof window !== 'undefined' ? window.firebaseManager?.getFavoriteService?.() : null;
+    if (!favorites) return [];
+    const lists = await Promise.all(TRACKED_STATUSES.map(status =>
+        favorites.getFavorites(userId, status, 'createdAt', 'desc', { throwOnError: true })));
+    return pickTracked(lists.flat());
 }
 
+function pickTracked(list) {
+    const items = new Map();
+    for (const item of Array.isArray(list) ? list : []) {
+        const id = item?.movieId || item?.kinopoiskId || item?.id;
+        if (id && TRACKED_STATUSES.includes(item.status) && !items.has(id)) items.set(id, item);
+    }
+    return [...items.values()];
+}
+
+/** The TMDB id of a title, null when TMDB does not know it; an unanswered request is an error. */
 async function getTmdbId(item, tmdbService = resolveTMDBService()) {
     const tmdbBaseUrl = tmdbService?.baseUrl || 'https://api.themoviedb.org/3';
     const tmdbLanguage = tmdbService?.defaultLanguage || 'ru-RU';
     const isSeries = hasSeriesHints(item);
     const tmdbType = isSeries ? 'tv' : 'movie';
     const allTitles = getShowTitles(item);
+    let failure = null;
+    const ask = path => fetchTmdbJson(`${tmdbBaseUrl}${path}&language=${tmdbLanguage}`, tmdbService)
+        .catch((error) => { failure = error; return {}; });
 
     // 1. Try Find by IMDb ID (Best way)
     const imdbId = item.imdbId || item.externalId?.imdb;
     if (imdbId) {
-        try {
-            const data = await fetchTmdbJson(
-                `${tmdbBaseUrl}/find/${encodeURIComponent(imdbId)}?external_source=imdb_id&language=${tmdbLanguage}`,
-                tmdbService
-            );
-            const results = isSeries ? data.tv_results : data.movie_results;
-            const found = results?.[0];
-            if (found?.id) {
-                return found.id;
-            }
-        } catch (e) {
-            console.warn(`[Calendar] Find via IMDb failed:`, e);
-        }
+        const data = await ask(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`);
+        const found = (isSeries ? data.tv_results : data.movie_results)?.[0];
+        if (found?.id) return found.id;
     }
 
     const year = item.releaseYear || item.year;
@@ -509,29 +448,16 @@ async function getTmdbId(item, tmdbService = resolveTMDBService()) {
         if (!title) continue;
         const query = encodeURIComponent(title);
 
-        // a. Try with Year
-        if (year) {
-            try {
-                const data = await fetchTmdbJson(
-                    `${tmdbBaseUrl}/search/${tmdbType}?query=${query}&${yearParamName}=${year}&language=${tmdbLanguage}`,
-                    tmdbService
-                );
-                const bestMatch = isSeries ? chooseBestTvMatch(item, data.results) : chooseBestMovieMatch(item, data.results);
-                if (bestMatch?.id) return bestMatch.id;
-            } catch { /* Ignore */ }
-        }
-
-        // b. Try without Year
-        try {
-            const data = await fetchTmdbJson(
-                `${tmdbBaseUrl}/search/${tmdbType}?query=${query}&language=${tmdbLanguage}`,
-                tmdbService
-            );
-            const bestMatch = isSeries ? chooseBestTvMatch(item, data.results) : chooseBestMovieMatch(item, data.results);
+        // With the year first, then without it.
+        for (const filter of year ? [`&${yearParamName}=${year}`, ''] : ['']) {
+            const { results = [] } = await ask(`/search/${tmdbType}?query=${query}${filter}`);
+            const bestMatch = isSeries ? chooseBestTvMatch(item, results) : chooseBestMovieMatch(item, results);
             if (bestMatch?.id) return bestMatch.id;
-        } catch { /* Ignore */ }
+        }
     }
 
+    // «Not found» is remembered for days, so it must be TMDB's answer.
+    if (failure) throw failure;
     console.warn(`[Calendar] Could not find ${tmdbType} on TMDB after trying all titles:`, allTitles[0]);
     return null;
 }
@@ -573,12 +499,12 @@ export function pickMovieReleases(info) {
 
 async function getMovieRelease(tmdbId, showName, kinoId, tmdbService = resolveTMDBService(), now = new Date()) {
     const tmdbBaseUrl = tmdbService?.baseUrl || 'https://api.themoviedb.org/3';
-    const tmdbLanguage = tmdbService?.defaultLanguage || 'ru-RU';
+    const tmdbLanguage = isEnglish() ? 'en-US' : tmdbService?.defaultLanguage || 'ru-RU';
     const info = await fetchTmdbJson(
         `${tmdbBaseUrl}/movie/${tmdbId}?append_to_response=release_dates&language=${tmdbLanguage}`,
         tmdbService
     );
-    const base = { showName, kinoId, tmdbId, isMovie: true, poster: info?.poster_path ? `${TMDB_POSTER_BASE}${info.poster_path}` : '' };
+    const base = { showName: (isEnglish() && info?.title) || showName, kinoId, tmdbId, isMovie: true, poster: info?.poster_path ? `${TMDB_POSTER_BASE}${info.poster_path}` : '' };
     const releases = pickMovieReleases(info);
     if (!releases.length) {
         // Announced without any date yet.
@@ -591,7 +517,7 @@ async function getMovieRelease(tmdbId, showName, kinoId, tmdbService = resolveTM
 
 async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resolveTMDBService(), now = new Date()) {
     const tmdbBaseUrl = tmdbService?.baseUrl || 'https://api.themoviedb.org/3';
-    const tmdbLanguage = tmdbService?.defaultLanguage || 'ru-RU';
+    const tmdbLanguage = isEnglish() ? 'en-US' : tmdbService?.defaultLanguage || 'ru-RU';
     const today = toDateKey(now);
     const windowStart = addDays(today, -MISSED_WINDOW_DAYS);
 
@@ -600,6 +526,7 @@ async function getUpcomingEpisodes(tmdbId, showName, kinoId, tmdbService = resol
         tmdbService
     );
     const poster = info?.poster_path ? `${TMDB_POSTER_BASE}${info.poster_path}` : '';
+    if (isEnglish()) showName = info?.name || showName;
 
     // Episodes per season, for «Финал сезона», the season strip and numbering checks.
     const seasonEpisodes = {};
@@ -723,6 +650,8 @@ export async function fetchCalendarEpisodes(options = {}) {
     const shows = {};
     const relevantItems = items.filter(item => !isLongReleasedMovie(item, now));
     let done = 0;
+    let failure = null;
+    let failed = 0;
     const report = () => options.onProgress?.(buildResult(allEvents, shows, userId, now), { done, total: relevantItems.length });
     report();
 
@@ -737,22 +666,31 @@ export async function fetchCalendarEpisodes(options = {}) {
                 if (cachedId && Date.now() - cachedId.at < ttl) {
                     tmdbId = cachedId.tmdbId;
                 } else {
-                    tmdbId = await getTmdbId(item, tmdbService);
+                    tmdbId = await getTmdbId(item, tmdbService).catch((error) => {
+                        if (cachedId?.tmdbId) return cachedId.tmdbId;
+                        throw error;
+                    });
                     if (key) cache.ids[key] = { tmdbId: tmdbId || null, at: Date.now() };
                 }
             }
             if (!tmdbId) return;
 
-            const eventsKey = `${isSeries ? 'tv' : 'movie'}:${tmdbId}`;
+            const eventsKey = `${isSeries ? 'tv' : 'movie'}:${tmdbId}${isEnglish() ? ':en' : ''}`;
             const cachedEvents = cache.events[eventsKey];
             let events;
             if (cachedEvents && Date.now() - cachedEvents.at < EVENTS_TTL_MS) {
                 events = cachedEvents.events;
             } else {
-                events = isSeries
-                    ? await getUpcomingEpisodes(tmdbId, getPrimaryTitle(item), key, tmdbService, now)
-                    : await getMovieRelease(tmdbId, getPrimaryTitle(item), key, tmdbService, now);
-                cache.events[eventsKey] = { at: Date.now(), events };
+                try {
+                    events = isSeries
+                        ? await getUpcomingEpisodes(tmdbId, getPrimaryTitle(item), key, tmdbService, now)
+                        : await getMovieRelease(tmdbId, getPrimaryTitle(item), key, tmdbService, now);
+                    cache.events[eventsKey] = { at: Date.now(), events };
+                } catch (error) {
+                    // Dates known from before are better than a title gone from the calendar.
+                    events = error.status === 404 ? [] : cachedEvents?.events;
+                    if (!events) throw error;
+                }
             }
 
             const own = events.filter(event => isInWindow(event.airDate, now));
@@ -760,7 +698,7 @@ export async function fetchCalendarEpisodes(options = {}) {
             // Names, posters and links come from the user's own list entry.
             const kinoId = String(item.movieId || item.kinopoiskId || item.id || own[0].kinoId);
             shows[kinoId] = {
-                title: getPrimaryTitle(item) || own[0].showName || '',
+                title: (isEnglish() && own[0].showName) || getPrimaryTitle(item) || own[0].showName || '',
                 poster: chooseShowPoster(item, own),
                 listStatus: item.status || null,
                 tmdbId,
@@ -768,12 +706,16 @@ export async function fetchCalendarEpisodes(options = {}) {
             };
             allEvents.push(...own.map(({ poster: _poster, ...event }) => ({ ...event, showName: shows[kinoId].title, kinoId, tmdbId })));
         } catch (error) {
+            failure = error;
+            failed++;
             console.warn('[Calendar] Failed to resolve item', getPrimaryTitle(item), error);
         } finally {
             done++;
             report();
         }
     });
+    // Without a single answer nothing is known: the saved calendar stays as it is.
+    if (failed && failed === relevantItems.length) throw failure;
 
     if (useCache) {
         await writeStorage(CACHE_KEY, { ids: pruneEntries(cache.ids), events: pruneEntries(cache.events) });

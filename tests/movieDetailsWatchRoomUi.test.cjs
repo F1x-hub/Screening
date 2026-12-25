@@ -23,9 +23,10 @@ assert.match(source, /onRoomUpdate:\s*\(room\)\s*=>\s*this\.renderWatchRoomMembe
 const refreshWatchRoomControls = compileMethod(source, 'refreshWatchRoomControls', 'renderWatchRoomMembers');
 const renderWatchRoomMembers = compileMethod(source, 'renderWatchRoomMembers', 'async setWatchRoomMemberRole');
 
-assert.match(source, /controller:\s*'управляющий'/);
+assert.match(source, /controller: roomSay\('room_role_controller', 'управляющий'\)/);
 assert.match(source, /Разрешить управление/);
 assert.match(source, /Сделать зрителем/);
+globalThis.roomSay = (key, fallback, params = {}) => fallback.replace(/\{(\w+)\}/g, (match, name) => params[name] ?? match);
 assert.match(source, /canManageRoles\s*&&\s*!member\.isCurrentUser/);
 assert.match(source, /await this\.setWatchRoomMemberRole\(member\.uid, nextRole\);\s*this\.setWatchRoomStatus\(''\);/);
 assert.match(markup, /id="createWatchRoomBtn"[^>]*data-watch-room-action="create"/);
@@ -59,12 +60,18 @@ const view = {
     watchRoomMembersList: list,
   },
   refreshWatchRoomControls,
+  playerInRoom: true,
+  levelsTold: 0,
+  publishPlayerLevels() { this.levelsTold += 1; },
   sessionCleared: false,
   clearWatchRoomSession() { this.sessionCleared = true; },
 };
 
 renderWatchRoomMembers.call(view, { roomId: null, role: null, members: [] });
 
+renderWatchRoomMembers.call(view, { roomId: null, role: null, members: [] });
+
+assert.equal(view.levelsTold, 1, 'the player hears once that the room is over and gives the title its speed back');
 assert.equal(createButton.hidden, false);
 assert.equal(createButton.disabled, false);
 assert.equal(joinButton.hidden, false);
@@ -81,5 +88,18 @@ assert.match(markup, /id="leaveWatchRoomBtn"[^>]*data-watch-room-action="leave"[
 assert.match(source, /else if \(action === 'leave'\) \{\s*void this\.leaveWatchRoom\(\);/);
 assert.match(source, /getAttribute\('data-source-state'\) === 'ready'\) \{\s*void this\.resumeWatchRoomIfPending\?\.\(\);/,
   'a ready player triggers the saved-room rejoin');
+
+// The owner's panel: the code for friends and, right after the room is made, the members under it.
+{
+  const syncWatchRoomPanel = compileMethod(source, 'syncWatchRoomPanel', 'handleWatchRoomAction');
+  const panel = { hidden: false, classList: { toggle() {} } };
+  const elements = { watchRoomControls: panel, watchRoomInvitePopover: { hidden: true }, watchRoomMembersPopover: { hidden: true } };
+  const owner = {
+    elements, watchRoomController: { room: {}, role: 'owner' }, watchRoomJoinCode: 'ABCD',
+    openWatchRoomInvite(mode) { this.watchRoomInviteMode = mode; elements.watchRoomInvitePopover.hidden = false; elements.watchRoomMembersPopover.hidden = true; }
+  };
+  syncWatchRoomPanel.call(owner);
+  assert.deepEqual([owner.watchRoomInviteMode, elements.watchRoomInvitePopover.hidden, elements.watchRoomMembersPopover.hidden], ['share', false, false]);
+}
 
 console.log('movieDetailsWatchRoomUi.test.cjs: an expired room returns the UI to create/join state without restoration');

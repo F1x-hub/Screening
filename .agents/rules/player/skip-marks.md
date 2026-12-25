@@ -72,6 +72,10 @@ ahead), `player-cleaner.js` (wiring in the player), `PlayerHost.js` (wiring on t
   титров» chapter, each stretch of credits skips to the scene after it under its own dismissal key
   (`credits`, `credits:<i>`).
 
+- «Титры» (`movieExtensionSkipPrefsV1.credits`) also rules the page's card «Следующая серия»: `off` no
+  card, `button` a card without a countdown. The picker's switch «Следующая серия сама» moves it
+  between `countdown` and `button`.
+
 ### The classifier
 
 Frames are `CREDITS_FRAME_WIDTH/HEIGHT` (128×72). Check it against real frames before changing
@@ -125,12 +129,14 @@ true frames; setting its `currentTime` directly does not (its hls.js is stopped)
 
 ## The rating card
 
-`shouldOfferRating` triggers `#playerRatingPrompt` (windowed, lifted above `#playerAutoNextPrompt` via
-`:has()`) and `.player-rating-inline` (fullscreen only) at credits, detected credits, near the end
-(6% capped at 5 min for films, 8% capped at 2 min for episodes) or `ended`, reusing `saveRating` /
-`RatingDialog` for films and `rateEpisodeByNumbers` (`SeriesEpisodeRatingService`) for episodes.
+`shouldOfferRating` shows `#playerRatingPrompt` at credits, detected credits, near the end
+(6% capped at 5 min for films, 8% capped at 2 min for episodes) or `ended`, reusing `saveRating`
+(`RatingDialog.store()`) for films and `rateEpisodeByNumbers` (`SeriesEpisodeRatingService`) for episodes.
 Signed-out users, broadcasts, unreleased episodes and already rated titles or episodes are never
-prompted.
+prompted. The card shares `.player-cards`, the corner above the player's row, with
+`#playerAutoNextPrompt` (below 480px the next episode hides it); `#playerResumeHint` has the other
+corner. Once the page offers the next episode, the player's own button for it gives way
+(`yieldNext`) until a seek back.
 
 Tests: `tests/playerSkipSegments.test.cjs`, `tests/playerOpeningSearch.test.cjs`,
 `tests/playerInPlayerRatingAndEmbeds.test.cjs`.

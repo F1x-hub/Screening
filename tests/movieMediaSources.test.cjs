@@ -48,8 +48,8 @@ function load(file, extra = {}) {
     ]);
     assert.deepEqual(Array.from(trailers, t => [t.key, t.name, t.provider]), [
         ['aBcDeFgHiJk', 'Трейлер (дубляж)', 'YouTube'],
-        ['ZyXwVuTsRqP', 'Трейлер', 'YouTube']
-    ]);
+        ['ZyXwVuTsRqP', '', 'YouTube']
+    ], 'a trailer without a name is named by the page, in its language');
     assert.equal(KinopoiskService.normalizeTrailers(undefined).length, 0);
 
     const service = Object.create(KinopoiskService.prototype);

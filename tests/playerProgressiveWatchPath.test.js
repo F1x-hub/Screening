@@ -79,6 +79,7 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     ));
     manager.saveSourcesToCache = (_movieId, sources) => saved.push(sources);
     manager.populateSourceSelector = () => { selectorRefreshes += 1; };
+    manager.seasonNames = () => [];
     manager.selectedMovie = { kinopoiskId: 'movie-1' };
 
     const startedAt = Date.now();
@@ -138,6 +139,7 @@ const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     deadlineManager.normalizeVideoSources = (sources) => [...sources];
     deadlineManager.saveSourcesToCache = () => {};
     deadlineManager.populateSourceSelector = () => {};
+    deadlineManager.seasonNames = () => [];
     deadlineManager.selectedMovie = { kinopoiskId: 'movie-2' };
 
     const deadlineStartedAt = Date.now();

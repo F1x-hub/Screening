@@ -8,7 +8,7 @@ function storageWith(entries) {
   globalThis.chrome = {
     storage: {
       local: {
-        get: async () => ({ ...data }),
+        getKeys: async () => Object.keys(data),
         remove: async (keys) => { [].concat(keys).forEach((key) => delete data[key]); }
       }
     }
@@ -18,28 +18,18 @@ function storageWith(entries) {
 
 (async () => {
   assert.equal(typeof globalThis.RatingsCacheService, 'undefined');
-  globalThis.window = {
-    firebaseManager: {
-      getRatingsCacheService() { throw new Error('RatingsCacheService class not found.'); }
-    }
-  };
+  const marked = [];
+  globalThis.firebaseManager = { markAchievementsPending: (uid) => { marked.push(uid); } };
   const service = new RatingService({ db: null });
-  assert.equal(service.getLoadedRatingsCacheService(), null);
 
-  let data = storageWith({
+  const data = storageWith({
     recent_ratings_cache: 1,
     recent_ratings_cache_user: 1,
-    recent_ratings_timestamp_user: 1,
-    average_ratings_cache: 1,
-    average_ratings_timestamp: 1,
+    recent_ratings_schema_version: 2,
     ratings_cache_user: 1
   });
-  await service.clearRatingsCacheStorage();
-  assert.deepEqual(Object.keys(data), ['ratings_cache_user']);
-
-  data = storageWith({ recent_ratings_hash: 1, average_ratings_cache: 1 });
-  await service.invalidateRatingTextCaches('user', 'rating');
-  assert.deepEqual(Object.keys(data), ['average_ratings_cache']);
+  await service.invalidateRatingsCache('user');
+  assert.deepEqual([Object.keys(data), marked], [['ratings_cache_user'], ['user']], 'the Ratings page keeps its own copy');
 
   console.log('Rating service cache fallback passed');
 })().catch((error) => {

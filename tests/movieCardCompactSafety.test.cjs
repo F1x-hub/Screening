@@ -9,7 +9,7 @@ global.window = {
     location: { href: '' }
 };
 global.chrome = { runtime: { getURL: path => `chrome-extension://test/${path}` } };
-global.Utils = { extractKinopoiskId: movie => movie.kinopoiskId || null };
+global.Utils = require('../src/shared/utils/Utils.js');
 const { MovieCard } = require('../src/shared/components/MovieCard.js');
 
 for (const url of [
@@ -21,8 +21,10 @@ for (const url of [
 ]) {
     assert.equal(PosterUrl.safe(url), url, `Known provider poster must survive: ${url}`);
     const card = MovieCard.createCompactDetail({ kinopoiskId: 123, name: 'Movie', posterUrl: url });
-    assert.equal(card.querySelector('.cmc-poster').getAttribute('src'), url);
-    assert.equal(card.querySelector('.cmc-poster').hasAttribute('onerror'), false);
+    const poster = card.querySelector('.cmc-poster');
+    assert.equal(poster.getAttribute('src'), Utils.pictureAt(url, MovieCard.POSTER_WIDTH));
+    assert.equal(poster.dataset.full, url, 'a zoom opens the whole picture');
+    assert.equal(poster.hasAttribute('onerror'), false);
 }
 assert.equal(
     PosterUrl.safe('http://st.kp.yandex.net/images/film_big/278217.jpg?size=600#poster'),
@@ -54,7 +56,7 @@ for (const url of [
 ]) {
     assert.equal(PosterUrl.safe(url), '', `Invalid URL rejected: ${String(url).slice(0, 80)}`);
     const card = MovieCard.createCompactDetail({ name: 'Movie', posterUrl: url });
-    assert.equal(card.querySelector('.cmc-poster').getAttribute('src'), '/src/shared/assets/icons/app/icon48.png');
+    assert.equal(card.querySelector('.cmc-poster').getAttribute('src'), MovieCard.NO_POSTER);
 }
 
 // Even a trusted URL containing attribute delimiters must stay inside src.
@@ -66,16 +68,14 @@ assert.equal(card.querySelector('.cmc-poster').hasAttribute('onerror'), false);
 assert.equal(card.querySelector('script'), null);
 assert.ok(card.innerHTML.includes('&amp;'), 'HTML attributes escape ampersands too');
 
-// Native buttons activate through click (including Enter/Space synthesized by browsers).
-const watch = card.querySelector('.cmc-watch-btn');
-watch.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
-assert.equal(window.location.href, '', 'Pointer down must not navigate prematurely');
-watch.click();
-assert.equal(window.location.href, 'chrome-extension://test/src/pages/movie-details/movie-details.html?movieId=456');
+// The title opens the film, «Смотреть» starts the player there.
+const film = 'chrome-extension://test/src/pages/movie-details/movie-details.html?movieId=456';
+assert.equal(card.querySelector('.cmc-title > a').href, film);
+assert.equal(card.querySelector('.cmc-watch-btn').href, `${film}&autoplay=true`);
 
 delete global.PosterUrl;
 const missingHelperCard = MovieCard.createCompactDetail({ posterUrl: 'https://evil.example/a.jpg' });
-assert.equal(missingHelperCard.querySelector('.cmc-poster').getAttribute('src'), '/src/shared/assets/icons/app/icon48.png');
+assert.equal(missingHelperCard.querySelector('.cmc-poster').getAttribute('src'), MovieCard.NO_POSTER);
 global.PosterUrl = PosterUrl;
 
 // Shared normal/search cards retain their existing lazy-poster contract.
@@ -84,6 +84,6 @@ const deferred = MovieCard.create({ movie: {
     name: 'Normal shared card',
     posterUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/id/orig'
 } }, { variant: 'search', showThreeDotMenu: false, deferPoster: true, lazyPoster: true });
-assert.equal(deferred.querySelector('.mc-poster').getAttribute('data-deferred-poster-url'), 'https://avatars.mds.yandex.net/get-kinopoisk-image/id/orig');
+assert.equal(deferred.querySelector('.mc-poster').getAttribute('data-deferred-poster-url'), 'https://avatars.mds.yandex.net/get-kinopoisk-image/id/300x450');
 assert.equal(deferred.querySelector('.mc-poster').getAttribute('loading'), 'lazy');
 console.log('MovieCard compact poster safety and click activation passed');

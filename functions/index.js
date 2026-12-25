@@ -16,6 +16,7 @@ const { createProviderKeyPool } = require("./providerKeyPool");
 const { createTmdbProxyHandler } = require("./tmdbProxy");
 const { createTmdbImageProxyHandler } = require("./tmdbImageProxy");
 const { createSpotifyTokenHandler } = require("./spotifyToken");
+const { createScreeningAnnounceHandler } = require("./screeningAnnounce");
 const { createImdbRatingsHandler } = require("./imdbRatingsProxy");
 const {
   createProviderKeyManagementHandler,
@@ -46,6 +47,7 @@ const TMDB_API_TOKEN = defineSecret("TMDB_API_TOKEN");
 const KINOPOISK_API_KEYS = defineSecret("KINOPOISK_API_KEYS");
 const SPOTIFY_CLIENT_ID = defineSecret("SPOTIFY_CLIENT_ID");
 const SPOTIFY_CLIENT_SECRET = defineSecret("SPOTIFY_CLIENT_SECRET");
+const ANNOUNCE_BOT_SECRET = defineSecret("ANNOUNCE_BOT_SECRET");
 const WATCH_ROOM_STAGING_DATABASE_URL = defineString("WATCH_ROOM_STAGING_DATABASE_URL");
 const RATING_INTEGRITY_AUTO_REPAIR = defineString("RATING_INTEGRITY_AUTO_REPAIR", {
   default: "false",
@@ -279,6 +281,24 @@ exports.spotifyToken = onRequest(
       clientSecret: String(SPOTIFY_CLIENT_SECRET.value() || "").trim(),
     }),
     verifyIdToken: (idToken) => getAuth().verifyIdToken(idToken),
+  })
+);
+
+/**
+ * Announcements of screenings for the Telegram bot (telegram-bot/). Admin-only; the secret the bot
+ * asks for lives in Secret Manager and equals API_SECRET of the bot's Vercel project.
+ */
+exports.screeningAnnounce = onRequest(
+  {
+    region: "us-central1",
+    timeoutSeconds: 60,
+    memory: "256MiB",
+    secrets: [ANNOUNCE_BOT_SECRET],
+  },
+  createScreeningAnnounceHandler({
+    getBotSecret: () => String(ANNOUNCE_BOT_SECRET.value() || "").trim(),
+    verifyAdminRequest,
+    setCors: setAdminCors,
   })
 );
 

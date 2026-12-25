@@ -158,14 +158,14 @@ class AdminRatingsCacheService {
         return (Date.now() - ts) < this.CACHE_TTL;
     }
 
-    /**
-     * Check if users cache is still valid
-     * @returns {boolean}
-     */
-    isUsersCacheValid() {
-        const ts = this._mem.usersCacheTimestamp;
-        if (!ts) return false;
-        return (Date.now() - ts) < this.CACHE_TTL;
+    /** When the kept list of accounts was read from the database, 0 without one. */
+    usersReadAt() {
+        return this._mem.usersCacheTimestamp;
+    }
+
+    /** When the kept ratings were read from the database, 0 without them. */
+    ratingsReadAt() {
+        return this._mem.cacheTimestamp;
     }
 
     /**
@@ -233,8 +233,9 @@ class AdminRatingsCacheService {
     /**
      * Save ratings to cache
      * @param {Array} ratings
+     * @param {number} [readAt] - when they were read from the database; an edit on the page keeps that time
      */
-    saveRatingsToCache(ratings) {
+    saveRatingsToCache(ratings, readAt = Date.now()) {
         try {
             const safeRatings = ratings.map(rating => {
                 const safeRating = { ...rating };
@@ -250,17 +251,16 @@ class AdminRatingsCacheService {
                 safeRating.reviewLength = reviewLength;
                 return safeRating;
             });
-            const now = Date.now();
             const ver = String(this.RATINGS_CACHE_SCHEMA_VERSION);
             this._mem.ratings = safeRatings;
             this._mem.ratingsVersion = ver;
-            this._mem.cacheTimestamp = now;
+            this._mem.cacheTimestamp = readAt;
             const storage = this._getExtStorage();
             if (storage) {
                 void storage.set({
                     [this.RATINGS_CACHE_KEY]: safeRatings,
                     [this.RATINGS_CACHE_VERSION_KEY]: ver,
-                    [this.CACHE_TIMESTAMP_KEY]: now
+                    [this.CACHE_TIMESTAMP_KEY]: readAt
                 }).catch(err => console.warn('[AdminCacheService] Error persisting ratings cache:', err));
             }
             this._purgeLegacyLocalStorage();
@@ -273,17 +273,17 @@ class AdminRatingsCacheService {
     /**
      * Save users to cache
      * @param {Array} users
+     * @param {number} [readAt] - when they were read from the database
      */
-    saveUsersToCache(users) {
+    saveUsersToCache(users, readAt = Date.now()) {
         try {
-            const now = Date.now();
             this._mem.users = users;
-            this._mem.usersCacheTimestamp = now;
+            this._mem.usersCacheTimestamp = readAt;
             const storage = this._getExtStorage();
             if (storage) {
                 void storage.set({
                     [this.USERS_CACHE_KEY]: users,
-                    [this.USERS_CACHE_TIMESTAMP_KEY]: now
+                    [this.USERS_CACHE_TIMESTAMP_KEY]: readAt
                 }).catch(err => console.warn('[AdminCacheService] Error persisting users cache:', err));
             }
             this._purgeLegacyLocalStorage();
@@ -459,11 +459,11 @@ class AdminRatingsCacheService {
      * @returns {Promise<Array>}
      */
     async attachMoviesToRatings(ratings) {
-        const movieIds = [...new Set(ratings.map(r => r.movieId).filter(id => Number.isFinite(Number(id))))];
+        const movieIds = [...new Set(ratings.map(r => r.movieId).filter(id => Number.isFinite(Number(id))))].map(String);
         const movies = new Map();
         const documentId = firebase.firestore.FieldPath.documentId();
-        for (let i = 0; i < movieIds.length; i += 30) {
-            const chunk = movieIds.slice(i, i + 30).map(id => String(id));
+        const chunks = Array.from({ length: Math.ceil(movieIds.length / 30) }, (_, index) => movieIds.slice(index * 30, index * 30 + 30));
+        await Promise.all(chunks.map(async chunk => {
             try {
                 const snapshot = await this.db.collection('movies').where(documentId, 'in', chunk).get();
                 snapshot.forEach(doc => {
@@ -477,7 +477,7 @@ class AdminRatingsCacheService {
             } catch (e) {
                 console.warn('[AdminCacheService] Error fetching movies for ratings:', e);
             }
-        }
+        }));
         return ratings.map(rating => ({ ...rating, movie: movies.get(String(rating.movieId)) || null }));
     }
 
@@ -687,27 +687,10 @@ class AdminRatingsCacheService {
         return map;
     }
 
-    /**
-     * Update cache after delete operation
-     * @param {Array<number>} deletedMovieIds
-     */
-    removeMoviesFromCache(deletedMovieIds) {
-        try {
-            const movies = this.getCachedMovies();
-            const ratings = this.getCachedRatings();
-            
-            if (movies) {
-                const updatedMovies = movies.filter(m => !deletedMovieIds.includes(m.kinopoiskId));
-                this.saveMoviesToCache(updatedMovies);
-            }
-            
-            if (ratings) {
-                const updatedRatings = ratings.filter(r => !deletedMovieIds.includes(r.movieId));
-                this.saveRatingsToCache(updatedRatings);
-            }
-        } catch (e) {
-            console.error('[AdminCacheService] Error updating cache after delete:', e);
-        }
+    /** The ratings of a deleted account leave the copy too; the rest keeps the time it was read at. */
+    dropRatingsOf(userId) {
+        const ratings = this.getCachedRatings();
+        if (ratings) this.saveRatingsToCache(ratings.filter(rating => rating.userId !== userId), this.ratingsReadAt());
     }
 
     /**

@@ -25,6 +25,9 @@ class MediaAggregatorService {
     // movie built before is rebuilt from TMDB and Kinopoisk once.
     static MEDIA_SCHEMA_VERSION = 1;
 
+    /** How long the shared copy of a film may keep it waiting: then Kinopoisk is asked without it. */
+    static COPY_WAIT_MS = 1500;
+
     static CYRILLIC_TO_LATIN = {
         а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i',
         й: 'i', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't',
@@ -1406,14 +1409,30 @@ class MediaAggregatorService {
         return Boolean(hasValidKpId && hasVerifiedIdentity && hasDisplayTitle);
     }
 
+    /** The answer of `read`, or null when it takes longer than COPY_WAIT_MS. */
+    static async answerInTime(read) {
+        let timer;
+        const late = new Promise(resolve => { timer = setTimeout(resolve, MediaAggregatorService.COPY_WAIT_MS, null); });
+        try {
+            return await Promise.race([read, late]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     /**
      * Primary entry point: Retrieve and aggregate a complete, render-ready movie DTO.
      * @param {number|string} kinopoiskId
      * @param {Object} [options]
      * @param {boolean} [options.forceRefresh=false]
+     * @param {boolean} [options.mustRefresh=false] Throws when a source does not answer, instead of
+     *   passing the saved copy or a poorer film off as fresh. The saved copy stays as it was.
      * @param {string} [options.title='']
      * @param {number|string} [options.year='']
      * @param {number} [options.candidateTmdbId=null]
+     * @param {Promise<Object|null>} [options.copyRead] - getCachedMovie() of the film, when the page has already asked
+     * @param {Function} [options.onBaseMovie] - gets a film worth showing while the rest is asked for: a saved
+     *   copy first, then what Kinopoisk answered
      * @returns {Promise<Object>} UnifiedMovieDTO
      */
     async getMovieDetails(kinopoiskId, options = {}) {
@@ -1433,6 +1452,20 @@ class MediaAggregatorService {
         let cachedForRelations = null;
         let relationsRefreshRequired = false;
         let relationsOnlyRepair = false;
+        // The saved copy when it has the whole film, not a title and a poster alone.
+        let detailedCopy = null;
+        let copyRead = options.prefetchedCacheResolved
+            ? Promise.resolve(options.prefetchedCachedMovie || null)
+            : options.copyRead;
+        const readCopy = () => (copyRead ||= this.movieCacheService.getCachedMovie(numKpId));
+        const showBaseMovie = movie => {
+            if (typeof options.onBaseMovie !== 'function' || !MediaAggregatorService.isRenderable(movie)) return;
+            try {
+                options.onBaseMovie(movie);
+            } catch (renderError) {
+                console.warn('[MediaAggregator] Base metadata callback failed:', renderError);
+            }
+        };
 
         const candidateTmdbId = Number(options.candidateTmdbId || options.tmdbId) || null;
         const skipKinopoiskApi = options.skipKinopoiskApi === true && candidateTmdbId > 0;
@@ -1466,24 +1499,42 @@ class MediaAggregatorService {
         // issue the same public cache request twice.
         if (!options.forceRefresh && this.movieCacheService) {
             try {
-                const cached = options.prefetchedCacheResolved
-                    ? (options.prefetchedCachedMovie || null)
-                    : await this.movieCacheService.getCachedMovie(numKpId);
+                const cached = await MediaAggregatorService.answerInTime(readCopy());
+                const cachedTmdbId = Number(cached?.tmdbId || cached?.identity?.tmdbId || cached?.externalId?.tmdb) || null;
+                const cachedMediaType = cached?.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(cached?.type)
+                    ? 'tv'
+                    : 'movie';
+                // Check if cached TMDB ID contradicts verified overrides
+                const verifiedOverride = cachedTmdbId
+                    ? this.idMappingService?.VERIFIED_MAPPING_OVERRIDES?.[`${cachedMediaType}:${cachedTmdbId}`]
+                    : null;
+                const isContradictedByOverride = Boolean(
+                    verifiedOverride && Number(verifiedOverride.kpId) !== numKpId
+                );
                 if (cached) {
                     cachedForRelations = cached;
-                    relationsRefreshRequired = cached.provenance !== 'synthetic-tmdb-only' && (
+                    // The Home route never asks Kinopoisk, so it has nobody to ask about relations.
+                    relationsRefreshRequired = !skipKinopoiskApi && cached.provenance !== 'synthetic-tmdb-only' && (
                         cached._meta?.providers?.kp?.relationsSchemaVersion !== 1 ||
                         !Array.isArray(cached.sequelsAndPrequels) || !Array.isArray(cached.similarMovies)
                     );
+                    if (typeof Utils !== 'undefined' && Utils.hasDetailedMovieInfo?.(cached) && !isContradictedByOverride
+                        && cached.provenance !== 'synthetic-tmdb-only'
+                        && (!skipKinopoiskApi || cachedTmdbId === candidateTmdbId)) {
+                        detailedCopy = cached;
+                        // The page has already drawn what it handed over.
+                        if (!options.prefetchedCacheResolved) {
+                            showBaseMovie(cached._meta ? cached : MediaAggregatorService.aggregate(cached, null, {
+                                isLegacyResolved: true,
+                                status: 'resolved'
+                            }));
+                        }
+                    }
                 }
                 if (cached && !cached._cacheExpired) {
                     perf?.setScenarioHint('movieCacheHit');
                     // Check if cached payload already adheres to UnifiedMovieDTO V1
                     if (cached._meta && cached.identity?.status === 'VERIFIED') {
-                        const cachedTmdbId = Number(cached.tmdbId || cached.identity?.tmdbId || cached.externalId?.tmdb) || null;
-                        const cachedMediaType = cached.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(cached.type)
-                            ? 'tv'
-                            : 'movie';
                         const canHealFromTmdb = this.tmdbService?.isConfigured ? this.tmdbService.isConfigured() : false;
                         const cachedLogoSelectionVersion = Number(
                             cached._meta?.providers?.tmdb?.logoSelectionVersion
@@ -1531,14 +1582,6 @@ class MediaAggregatorService {
                                 }
                             );
                         }
-                        // Check if cached TMDB ID contradicts verified overrides
-                        const verifiedOverride = cachedTmdbId
-                            ? this.idMappingService?.VERIFIED_MAPPING_OVERRIDES?.[`${cachedMediaType}:${cachedTmdbId}`]
-                            : null;
-                        const isContradictedByOverride = Boolean(
-                            verifiedOverride && Number(verifiedOverride.kpId) !== numKpId
-                        );
-
                         // Semantic compatibility check between cached KP movie and cached TMDB ID
                         let isSemanticTmdbIncompatible = false;
                         if (cachedTmdbId && typeof this.isTmdbCompatibleWithKinopoisk === 'function') {
@@ -1615,11 +1658,7 @@ class MediaAggregatorService {
                     // Adapt legacy cached movie to UnifiedMovieDTO shape
                     if (typeof Utils !== 'undefined' && Utils.hasDetailedMovieInfo && Utils.hasDetailedMovieInfo(cached)) {
                         if (!reverseMapping && !reverseLookupAttempted) {
-                            const cachedMediaType = cached.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv'].includes(cached.type)
-                                ? 'tv'
-                                : 'movie';
                             const canHealFromTmdb = this.tmdbService?.isConfigured ? this.tmdbService.isConfigured() : false;
-                            const cachedTmdbId = Number(cached.tmdbId || cached.identity?.tmdbId || cached.externalId?.tmdb) || null;
                             if (cachedTmdbId && canHealFromTmdb && typeof this.idMappingService?.resolveTmdbIdByKinopoiskId === 'function') {
                                 reverseLookupAttempted = true;
                                 reverseMapping = await this.idMappingService.resolveTmdbIdByKinopoiskId(
@@ -1655,8 +1694,11 @@ class MediaAggregatorService {
 
         if (skipKinopoiskApi) {
             tmdbData = await loadHomeRouteTmdbDetails();
+            if (!tmdbData && options.mustRefresh) throw new Error(`TMDB did not answer for ${candidateTmdbId}`);
+            if (!tmdbData && detailedCopy) return detailedCopy;
 
-            kpMovie = {
+            // Kinopoisk's part of the film comes from the saved copy when there is one.
+            kpMovie = detailedCopy || {
                 id: numKpId,
                 kinopoiskId: numKpId,
                 name: options.title || tmdbData?.name || tmdbData?.title || '',
@@ -1677,12 +1719,13 @@ class MediaAggregatorService {
                     kpMovie = await this.kinopoiskService.getMovieById(numKpId, {
                         title: options.title || '',
                         year: options.year || '',
-                        requireProviderResponse: relationsRefreshRequired
+                        requireProviderResponse: relationsRefreshRequired || options.mustRefresh === true
                     });
                     perf?.requestEnd(kpRequest);
                     perf?.mark('md:kp-ready');
                 }
             } catch (kpError) {
+                if (options.mustRefresh) throw kpError;
                 console.warn(`[MediaAggregator] Kinopoisk API fetch failed for ${numKpId}:`, kpError);
             }
         }
@@ -1703,9 +1746,7 @@ class MediaAggregatorService {
         }
         if (!kpMovie && this.movieCacheService) {
             try {
-                const fallbackCached = options.prefetchedCacheResolved
-                    ? (options.prefetchedCachedMovie || null)
-                    : await this.movieCacheService.getCachedMovie(numKpId);
+                const fallbackCached = await readCopy();
                 if (fallbackCached) {
                     kpMovie = fallbackCached;
                 }
@@ -1719,15 +1760,8 @@ class MediaAggregatorService {
         }
 
         // Show usable KP metadata before optional identity/TMDB enrichment.
-        if (typeof options.onBaseMovie === 'function') {
-            const baseMovie = MediaAggregatorService.aggregate(kpMovie, null, { kinopoiskId: numKpId });
-            if (MediaAggregatorService.isRenderable(baseMovie)) {
-                try {
-                    options.onBaseMovie(baseMovie);
-                } catch (renderError) {
-                    console.warn('[MediaAggregator] Base metadata callback failed:', renderError);
-                }
-            }
+        if (typeof options.onBaseMovie === 'function' && kpMovie !== detailedCopy) {
+            showBaseMovie(MediaAggregatorService.aggregate(kpMovie, null, { kinopoiskId: numKpId }));
         }
 
         // 3. Resolve trusted TMDB ID
@@ -1811,6 +1845,8 @@ class MediaAggregatorService {
                     collection: tmdbData?.collection || tmdbData?.belongs_to_collection || null
                 });
             } catch (tmdbErr) {
+                // «No such title» is an answer too.
+                if (options.mustRefresh && !/\b404\b/.test(tmdbErr?.message)) throw tmdbErr;
                 console.warn(`[MediaAggregator] Optional TMDB enrichment failed for KP ${numKpId}:`, tmdbErr);
                 tmdbData = null;
             }
@@ -1851,6 +1887,11 @@ class MediaAggregatorService {
             resolutionSource: reverseMapping?.resolutionSource || null,
             verifiedAt: reverseMapping?.resolvedAt ? new Date(reverseMapping.resolvedAt).toISOString() : null
         });
+        // Kinopoisk was not asked: the relations are as checked as they were in the copy.
+        const isBuiltFromCopy = skipKinopoiskApi && kpMovie === detailedCopy;
+        if (isBuiltFromCopy) {
+            unifiedDto._meta.providers.kp.relationsSchemaVersion = detailedCopy._meta?.providers?.kp?.relationsSchemaVersion || 0;
+        }
         perf?.mark('md:aggregation-ready');
         MediaAggregatorService.logFranchiseDebug('D_UNIFIED_DTO', {
             kinopoiskId: numKpId,
@@ -1862,7 +1903,7 @@ class MediaAggregatorService {
 
         // 6. Cache the unified DTO if renderable
         if (this.movieCacheService && MediaAggregatorService.isRenderable(unifiedDto)) {
-            void Promise.resolve().then(() => relationsOnlyRepair
+            void Promise.resolve().then(() => relationsOnlyRepair || isBuiltFromCopy
                 ? this.movieCacheService.cacheMovie(unifiedDto, false, { localOnly: true })
                 : this.movieCacheService.cacheMovie(unifiedDto))
                 .catch(cacheWriteErr => console.warn(`[MediaAggregator] Failed caching unified DTO for ${numKpId}:`, cacheWriteErr));

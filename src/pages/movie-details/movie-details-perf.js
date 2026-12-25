@@ -314,7 +314,6 @@
                 firstContentMs: this.duration('md:start', 'md:first-content-rendered'),
                 authMs: this.duration('md:start', 'md:auth-ready'),
                 profileMs: this.duration('md:auth-ready', 'md:profile-ready'),
-                collectionsMs: this.duration('md:profile-ready', 'md:collections-ready'),
                 aggregationMs: this.duration('md:aggregation-start', 'md:aggregation-ready'),
                 framesMs: this.duration('md:aggregation-ready', 'md:frames-ready'),
                 userStateMs: this.duration('md:render-start', 'md:bookmark-state-ready'),

@@ -14,7 +14,8 @@ const dialog = '#ratingModal';
 const saveButton = '#saveRatingBtn';
 const rateButton = '.rate-movie-btn';
 const star = rating => `.star-rating-btn[data-rating="${rating}"]`;
-const bodyInert = page => page.locator('.rating-modal-body').evaluate(body => body.inert);
+/** The read has ended: both texts are the user's. */
+const expectReadEnded = page => expect(page.locator('#ratingReview')).toHaveAttribute('aria-busy', 'false');
 
 async function openFilmPage(page, extension) {
     await page.goto(extension.url('src/pages/home/home.html'));
@@ -25,7 +26,7 @@ async function openFilmPage(page, extension) {
     await waitForStillness(page);
 }
 
-/** Holds rating reads until __e2eReads.release(reply); no reply means the real read. */
+/** Holds rating reads until __e2eReads.release(reply); no reply means the real read, 'failed' a failure. */
 async function gateRatingReads(page) {
     await page.evaluate(() => {
         const service = globalThis.firebaseManager.getRatingService();
@@ -35,6 +36,7 @@ async function gateRatingReads(page) {
         service.getRating = async (...args) => {
             gate.calls++;
             const reply = await gate.opened;
+            if (reply === 'failed') throw new Error('No answer');
             return reply === undefined ? read(...args) : reply;
         };
         globalThis.__e2eReads = gate;
@@ -49,7 +51,7 @@ async function seedRating(extension, rating, comment) {
     });
 }
 
-test('the dialog opens before its read answers, and locks the choice until then', async ({ page, extension }) => {
+test('the dialog opens before its read answers, and a choice made meanwhile stays', async ({ page, extension }) => {
     await openFilmPage(page, extension);
     await gateRatingReads(page);
 
@@ -59,24 +61,15 @@ test('the dialog opens before its read answers, and locks the choice until then'
         await expect(page.locator('.star-rating-btn')).toHaveCount(10);
     });
 
-    await test.step('nothing can be chosen or saved from unconfirmed data', async () => {
-        expect(await bodyInert(page)).toBe(true);
-        await expect(page.locator(saveButton)).toHaveAttribute('aria-disabled', 'true');
-        await page.locator(saveButton).dispatchEvent('click');
-        await page.waitForTimeout(100);
-        await expect(page.locator('.utils-toast')).toHaveCount(0);
-    });
-
-    await test.step('a slow read says what is happening', async () => {
-        await expect(page.locator('#ratingStatus')).toHaveText('Загружаем вашу оценку…');
-    });
-
-    await test.step('the read unlocks the dialog', async () => {
-        await release(page);
-        await expect.poll(() => bodyInert(page)).toBe(false);
-        await expect(page.locator(saveButton)).not.toHaveAttribute('aria-disabled', 'true');
+    await test.step('the stars do not wait for the read', async () => {
         await expect(page.locator('#ratingStatus')).toHaveText('Выберите оценку');
         await page.locator(star(8)).click();
+        await expect(page.locator(star(8))).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    await test.step('the read leaves the choice alone', async () => {
+        await release(page);
+        await expectReadEnded(page);
         await expect(page.locator(star(8))).toHaveAttribute('aria-pressed', 'true');
     });
 
@@ -104,7 +97,6 @@ test('a rating the page knows shows at once, and a newer one replaces it', async
     await release(page, { id: `${extension.user.uid}_${movieId}`, userId: extension.user.uid, movieId, rating: 9, comment: 'Другое' });
     await expect(page.locator(star(9))).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#ratingComment')).toHaveValue('Другое');
-    expect(await bodyInert(page)).toBe(false);
 });
 
 test('a failed read does not erase the rating the page knows', async ({ page, extension }) => {
@@ -115,9 +107,8 @@ test('a failed read does not erase the rating the page knows', async ({ page, ex
 
     await page.locator(rateButton).click();
     await expect(page.locator(dialog)).toBeVisible();
-    // RatingService reports a failed read as null.
-    await release(page, null);
-    await expect.poll(() => bodyInert(page)).toBe(false);
+    await release(page, 'failed');
+    await expectReadEnded(page);
     await expect(page.locator(star(7))).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('#ratingComment')).toHaveValue('Хорошо');
 });
@@ -138,7 +129,7 @@ test('closing before the read answers leaves nothing behind', async ({ page, ext
     await page.evaluate(() => { globalThis.__e2eReads.opened = Promise.resolve(); });
     await page.locator(rateButton).click();
     await expect(page.locator(dialog)).toBeVisible();
-    await expect.poll(() => bodyInert(page)).toBe(false);
+    await expectReadEnded(page);
     await expect(page.locator(star(3))).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#ratingComment')).toHaveValue('');
 });

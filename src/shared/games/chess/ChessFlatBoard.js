@@ -38,6 +38,7 @@ export class ChessFlatBoard {
         this.viewMode = '2d';
         this.grid = this.doc.createElement('div');
         this.grid.className = 'chess-flat';
+        this.grid.dataset.press = 'off';
         this.grid.setAttribute('role', 'grid');
         if (options.label) this.grid.setAttribute('aria-label', options.label);
         this.grid.addEventListener('click', event => {

@@ -77,7 +77,7 @@ assert.doesNotMatch(searchHtml, /id="ratingModal"|id="saveRatingBtn"/, 'Search m
 
 const movieDetailsHtml = read('src/pages/movie-details/movie-details.html');
 assert.match(movieDetailsHtml, /class="modal-overlay movie-details-modal-overlay"/);
-assert.match(movieDetailsStyles, /\.movie-details-modal-overlay\s*\{/);
+assert.doesNotMatch(movieDetailsStyles, /^\.movie-details-modal-overlay[^,{]*\{/m, 'windows look and move by the shared rules');
 assert.doesNotMatch(movieDetailsStyles, /^\.modal-overlay\s*\{/m);
 assert.doesNotMatch(overflowFixesStyles, /^\.modal\s*\{/m);
 assert.doesNotMatch(overflowFixesStyles, /^\.modal-body\s*\{/m);

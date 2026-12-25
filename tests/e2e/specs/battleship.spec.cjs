@@ -17,7 +17,7 @@ const { test, expect, emulator, storeTheme } = require('../lib/fixtures.cjs');
 const config = require('../lib/config.cjs');
 const { launchExtensionContext } = require('../../helpers/extensionContext.cjs');
 const { installInitScripts } = require('../lib/initScripts.cjs');
-const { installTmdb } = require('../lib/externalWorld.cjs');
+const { installTmdb, installFirestoreRest } = require('../lib/externalWorld.cjs');
 
 process.env.FIRESTORE_EMULATOR_HOST ||= `${config.FIRESTORE_HOST}:${config.FIRESTORE_PORT}`;
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= new URL(config.AUTH_ORIGIN).host;
@@ -102,6 +102,7 @@ async function launchRival(extension) {
         firestorePort: config.FIRESTORE_PORT
     });
     await installTmdb(harness.context);
+    await installFirestoreRest(harness.context);
     const pinned = new Date(config.PINNED_DATE).getTime();
     // Mini-games on, so Bob's other pages carry the Battleship notices.
     await harness.worker.evaluate(seed => chrome.storage.local.set(seed), {
@@ -482,6 +483,6 @@ test.describe('against the computer', () => {
         // A link to an online game asks a guest to sign in.
         await page.goto(extension.url(`${PAGE}?game=K7Q2MX`));
         await expect(page.locator('#bsLobby')).toBeVisible();
-        await expect(page.locator('#bsToast')).toContainText('Войдите');
+        await expect(page.locator('.utils-toast')).toContainText('Войдите');
     });
 });

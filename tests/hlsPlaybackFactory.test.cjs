@@ -284,12 +284,12 @@ function setup(options = {}) {
         vm.runInContext(factorySource, clocked);
         const ladder = clocked.HlsPlaybackFactory;
         class Film extends EventTarget {
-            constructor() { super(); Object.assign(this, { paused: false, seeking: false, ended: false, readyState: 4 }); }
+            constructor() { super(); Object.assign(this, { paused: false, seeking: false, ended: false, readyState: 4, duration: 6000, currentTime: 60 }); }
             fire(type) { this.dispatchEvent(new Event(type)); }
             stop() { this.readyState = 2; this.fire('waiting'); }
             go() { this.readyState = 4; this.fire('playing'); }
         }
-        const watch = ({ rungs = 0, started } = {}) => {
+        const watch = ({ rungs = 0, started, onSmooth } = {}) => {
             const film = new Film();
             const log = { steps: [], stuck: [] };
             let left = rungs;
@@ -298,7 +298,7 @@ function setup(options = {}) {
                 left -= 1;
                 log.steps.push(clock.now());
                 return true;
-            }, { onStuck: ({ reason }) => log.stuck.push([clock.now(), reason]), started });
+            }, { onStuck: ({ reason }) => log.stuck.push([clock.now(), reason]), onSmooth, started });
             const t0 = clock.now();
             const at = () => clock.now() - t0;
             return { film, log, dispose, at, t0 };
@@ -397,6 +397,77 @@ function setup(options = {}) {
             assert.deepEqual(stuck, [20_000]);
             stop();
         }
+        // The way back up: a better quality is offered after three minutes without a stop.
+        {
+            const asked = [];
+            const answers = [false, true];
+            const { film, dispose, at } = watch({ rungs: 1, onSmooth: () => { asked.push(at()); return answers.shift(); } });
+            clock.advance(200_000);
+            assert.deepEqual(asked, [], 'nothing before the first frame');
+            film.go(); clock.advance(100_000);
+            film.stop(); clock.advance(100); film.go(); clock.advance(70_000);
+            film.stop(); clock.advance(1000); film.go(); clock.advance(100_000);
+            assert.deepEqual(asked, [], 'a real stop starts the time again');
+            film.paused = true; film.fire('pause'); clock.advance(600_000);
+            film.paused = false; film.go(); clock.advance(79_000);
+            assert.deepEqual(asked, [], 'a pause does not count as play');
+            clock.advance(2000);
+            assert.equal(asked.length, 1, 'and does not take the played time away');
+            clock.advance(58_000);
+            assert.equal(asked.length, 1);
+            clock.advance(2000);
+            assert.equal(asked.length, 2, 'refused, it is offered again a minute later');
+            clock.advance(600_000);
+            assert.equal(asked.length, 2, 'taken, it is the next watcher\'s turn');
+            dispose();
+            assert.equal(clock.pending(), 0);
+
+            const unseen = [];
+            const away = watch({ onSmooth: () => { unseen.push(1); return false; } });
+            away.film.go(); clock.advance(100_000);
+            doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'));
+            clock.advance(600_000);
+            assert.deepEqual(unseen, [], 'stops of a hidden page are not seen, so its time proves nothing');
+            doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'));
+            clock.advance(81_000);
+            assert.equal(unseen.length, 1);
+            away.dispose();
+
+            const ending = [];
+            const late = watch({ onSmooth: () => { ending.push(1); return false; } });
+            late.film.currentTime = 5900;
+            late.film.go(); clock.advance(600_000);
+            assert.deepEqual(ending, [], 'the last minutes stay as they are');
+            late.dispose();
+        }
+    }
+
+    // Which stream: down to the next one, up to the best the measured connection holds.
+    {
+        const streams = [{ height: 1080 }, { height: 720 }, { height: 480 }, { height: 360 }];
+        const [best, middle, low] = streams;
+        const failures = new Map();
+        assert.equal(factory.lowerStream(streams, best, failures), middle);
+        assert.equal(factory.lowerStream(streams, streams[3], failures), null, 'nothing below the lowest');
+        const { hls } = setup();
+        const loaded = (bytes, type = 'main') => hls.emit('hlsFragLoaded', { frag: { type, duration: 10, stats: { loaded: bytes } } });
+        hls.bandwidthEstimate = 50_000_000;
+        assert.equal(factory.betterStream(streams, low, new Map(), hls), null, 'nothing is known of the stream yet');
+        // 480p at 1.2 Mbit/s: 720p is about 2.7 and 1080p about 6.1, with a third to spare.
+        loaded(1_500_000);
+        loaded(9_000_000, 'audio');
+        assert.equal(factory.betterStream(streams, low, new Map(), hls), best);
+        hls.bandwidthEstimate = 5_000_000;
+        assert.equal(factory.betterStream(streams, low, new Map(), hls), middle);
+        hls.bandwidthEstimate = 3_000_000;
+        assert.equal(factory.betterStream(streams, low, new Map(), hls), null, 'a connection that only just holds this one');
+        hls.bandwidthEstimate = 50_000_000;
+        assert.equal(factory.betterStream(streams, low, failures, hls), best, 'one failure may be bad luck');
+        factory.lowerStream(streams, best, failures);
+        assert.equal(factory.betterStream(streams, low, failures, hls), middle, 'the second one is not');
+        assert.equal(factory.betterStream(streams, best, new Map(), hls), null, 'nothing above the best');
+        assert.equal(factory.betterStream(streams, low, new Map(), null), null);
+        hls.destroy();
     }
 
     console.log('✅ HlsPlaybackFactory recovery tests passed');

@@ -5,8 +5,8 @@
         constructor(root, translate) {
             this.root = root; this.t = translate; this.cover = '';
             const $ = id => document.getElementById(id);
-            this.els = Object.fromEntries(['liveStandbyScreen', 'liveStandbyLabel', 'liveStandbyClock', 'liveStandbyZone',
-                'liveStandbyCountdown', 'liveStandbyCountdownWrap', 'liveStandbyNoTime', 'liveStandbyNext',
+            this.els = Object.fromEntries(['liveStandbyScreen', 'liveStandbyLabel', 'liveStandbyClock', 'liveStandbyDay',
+                'liveStandbyCountdown', 'liveStandbyCountdownWrap', 'liveStandbyNext',
                 'liveStandbyPoster', 'liveStandbyNextName', 'liveStandbyNextTime', 'liveStandbyFullscreen',
                 'liveEmptyTitle', 'liveEmptyText']
                 .map(id => [id.replace(/^live/, ''), $(id)]));
@@ -33,13 +33,14 @@
             const seconds = upcoming ? Math.max(0, Math.ceil((next.startedAtMs - nowMs) / 1000)) : 0;
             const time = new Date(nowMs);
             this.text(e.StandbyClock, time.toLocaleTimeString(document.documentElement.lang || 'ru', { hour12: false }));
-            this.text(e.StandbyZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+            this.text(e.StandbyDay, time.toLocaleDateString(document.documentElement.lang || 'ru', { weekday: 'long', day: 'numeric', month: 'long' }));
             this.text(e.EmptyTitle, error ? t(errorKeys[0]) : upcoming ? t(ended ? 'standby_ended_title' : this.gapTitleKey(seconds)) : t(ended ? 'ended_title' : 'standby_empty_title'));
             this.text(e.EmptyText, error ? t(errorKeys[1]) : upcoming ? t(ended ? 'standby_ended_text' : 'standby_gap_text') : t('standby_empty_text'));
-            this.text(e.StandbyLabel, t(error ? 'standby_unavailable_label' : upcoming ? ended ? 'standby_ended_label' : 'standby_gap_label' : 'standby_empty_label'));
-            e.StandbyCountdownWrap.hidden = !upcoming; e.StandbyNoTime.hidden = Boolean(upcoming);
+            // With nothing ahead the title and the text say it all.
+            e.StandbyLabel.hidden = !error && !upcoming;
+            this.text(e.StandbyLabel, t(error ? 'standby_unavailable_label' : ended ? 'standby_ended_label' : 'standby_gap_label'));
+            e.StandbyCountdownWrap.hidden = !upcoming;
             e.StandbyNext.hidden = !upcoming;
-            this.text(e.StandbyNoTime, t(error ? 'standby_connection_hint' : 'standby_no_shows'));
             e.StandbyFullscreen.setAttribute('aria-label', t('fullscreen'));
             this.root.querySelectorAll('[data-standby-i18n]').forEach(el => this.text(el, t(el.dataset.standbyI18n)));
             if (!upcoming) return;

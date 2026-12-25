@@ -185,37 +185,7 @@ assert.strictEqual(allRatings.ratings.length, 3);
 
 console.log('✅ Test 3: RatingService.getAllRatings correctly filters by userId and preserves global querying');
 
-// 4. Test RatingsCacheService critical error breaker
-class TestRatingsCacheService {
-    constructor() {
-        this.consecutiveCriticalErrors = 0;
-        this.MAX_CONSECUTIVE_CRITICAL_ERRORS = 3;
-    }
-
-    simulateEnrichment(hasQuotaOr403) {
-        if (hasQuotaOr403) {
-            this.consecutiveCriticalErrors++;
-        } else {
-            this.consecutiveCriticalErrors = 0;
-        }
-
-        const criticalError = this.consecutiveCriticalErrors >= this.MAX_CONSECUTIVE_CRITICAL_ERRORS;
-        return { criticalError };
-    }
-}
-
-const cacheService = new TestRatingsCacheService();
-assert.strictEqual(cacheService.simulateEnrichment(true).criticalError, false, '1st error should not trip');
-assert.strictEqual(cacheService.simulateEnrichment(true).criticalError, false, '2nd error should not trip');
-assert.strictEqual(cacheService.simulateEnrichment(true).criticalError, true, '3rd consecutive error MUST trip circuit breaker');
-
-// Recover after success
-assert.strictEqual(cacheService.simulateEnrichment(false).criticalError, false, 'Success should reset counter');
-assert.strictEqual(cacheService.consecutiveCriticalErrors, 0, 'Counter must be 0 after success');
-
-console.log('✅ Test 4: Critical error circuit breaker trips after 3 consecutive quota/403 errors and resets on success');
-
-// 5. Test PopupManager runaway loop circuit breaker simulation
+// 4. Test PopupManager runaway loop circuit breaker simulation
 class TestPopupPaginationController {
     constructor() {
         this.consecutiveAutoLoads = 0;
@@ -276,6 +246,6 @@ const call4 = await controller.triggerLoadMore();
 assert.strictEqual(call4.executed, true);
 assert.strictEqual(controller.loadCalls, 3);
 
-console.log('✅ Test 5: Infinite scroll auto-loop is halted by circuit breaker and unblocked upon user scroll event');
+console.log('✅ Test 4: Infinite scroll auto-loop is halted by circuit breaker and unblocked upon user scroll event');
 
 console.log('\n🎉 ALL INFINITE SCROLL & USER FILTERING REGRESSION TESTS PASSED!\n');

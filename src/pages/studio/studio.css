@@ -110,6 +110,9 @@
 }
 
 .studio-hero__link {
+    display: inline-block;
+    margin-block: -7px;
+    padding-block: 7px;
     color: inherit;
     text-decoration: underline;
     text-decoration-color: var(--ui-color-border-hover);
@@ -189,12 +192,6 @@
     min-width: 0;
     height: 100%;
     flex-shrink: 1;
-}
-
-.studio-skeleton {
-    aspect-ratio: 2 / 3;
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface-muted);
 }
 
 .studio-more {

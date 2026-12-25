@@ -1538,6 +1538,91 @@ console.log('\n--- 6. Testing MediaAggregatorService async getMovieDetails flow 
     assert.strictEqual(healedWarmDto.tmdbId, null, 'Incompatible TMDB ID was purged from DTO');
     console.log('  ✅ 10.5 Warm cache corruption purge contract verified');
 
+    // 10.6 «Обновить данные» asks for fresh data or an honest failure: a source that does not
+    // answer is an error, and nothing poorer is written over the saved film.
+    const refresh = async ({ kinopoisk = async () => kpShortFilm, tmdb = async () => null, tmdbId = null } = {}) => {
+        const written = [];
+        const service = new MediaAggregatorService({
+            kinopoiskService: { getMovieById: kinopoisk },
+            tmdbService: { isConfigured: () => true, getMovieDetails: tmdb },
+            idMappingService: { async resolveTmdbIdByKinopoiskId() { return tmdbId ? { tmdbId, status: 'resolved' } : null; } },
+            movieCacheService: {
+                async getCachedMovie() { return { kinopoiskId: 840859, name: 'Сохранённый', year: 2017 }; },
+                async cacheMovie(movie) { written.push(movie); }
+            }
+        });
+        const answer = await service.getMovieDetails(840859, { forceRefresh: true, mustRefresh: true })
+            .then(movie => movie.name, error => error);
+        await new Promise(resolve => setTimeout(resolve));
+        return { answer, written: written.length };
+    };
+    const offline = async (id, options) => { throw new Error(options?.requireProviderResponse === false ? 'asked for a fallback' : 'offline'); };
+    const noKinopoisk = await refresh({ kinopoisk: offline });
+    assert.match(noKinopoisk.answer.message, /offline/);
+    assert.strictEqual(noKinopoisk.written, 0, 'The saved film stays as it was');
+    const noTmdb = await refresh({ tmdb: async () => { throw new Error('TMDB movie details failed: HTTP 503'); }, tmdbId: 77 });
+    assert.match(noTmdb.answer.message, /503/);
+    assert.strictEqual(noTmdb.written, 0);
+    const goneFromTmdb = await refresh({ tmdb: async () => { throw new Error('TMDB movie details failed: HTTP 404'); }, tmdbId: 77 });
+    assert.strictEqual(goneFromTmdb.answer, 'Отражения', 'A title TMDB no longer has does not block the refresh');
+    assert.strictEqual(goneFromTmdb.written, 1);
+    console.log('  ✅ 10.6 A forced refresh fails honestly and keeps the saved film');
+
+    // 10.7 A saved copy with the whole film is shown before Kinopoisk and TMDB answer, and a silent
+    // database holds the film for COPY_WAIT_MS at most.
+    global.Utils = { hasDetailedMovieInfo: movie => Boolean(movie?.description && movie.genres?.length && movie.persons?.length) };
+    const savedCopy = {
+        ...MediaAggregatorService.aggregate(kpFull, null, { kinopoiskId: 12345 }), tmdbId: 777,
+        description: 'Описание фильма из общей базы', genres: [{ name: 'драма' }], persons: [{ id: 1, name: 'Актёр' }], _cacheExpired: true
+    };
+    savedCopy.externalId = { ...savedCopy.externalId, tmdb: 777 };
+    savedCopy._meta.providers.kp.relationsSchemaVersion = undefined;
+    const openFilm = async ({ copy = savedCopy, read = async () => copy, kinopoisk = async () => kpFull, tmdb = async () => null, overrides = {}, ...options }) => {
+        const steps = [];
+        const written = [];
+        const service = new MediaAggregatorService({
+            kinopoiskService: { getMovieById: async id => { steps.push('kinopoisk'); return kinopoisk(id); } },
+            tmdbService: { isConfigured: () => true, getMovieDetails: tmdb },
+            idMappingService: { VERIFIED_MAPPING_OVERRIDES: overrides, resolveTmdbIdByKinopoiskId: async () => null, clearMappingForKinopoiskId: async () => {} },
+            movieCacheService: { getCachedMovie: read, cacheMovie: async (movie, isRated, rules) => { written.push({ movie, rules }); }, removeLocalMovieCache: async () => {} }
+        });
+        const movie = await service.getMovieDetails(12345, { ...options, onBaseMovie: base => steps.push(base.description) });
+        await new Promise(resolve => setTimeout(resolve));
+        return { steps, movie, written };
+    };
+    const shown = await openFilm({});
+    assert.deepStrictEqual(shown.steps, ['Описание фильма из общей базы', 'kinopoisk', kpFull.description], 'the copy first, then Kinopoisk');
+    const handedOver = await openFilm({ copyRead: Promise.resolve(savedCopy), read: async () => assert.fail('the page has already asked') });
+    assert.strictEqual(handedOver.steps[0], 'Описание фильма из общей базы');
+    const drawnByPage = await openFilm({ prefetchedCacheResolved: true, prefetchedCachedMovie: savedCopy });
+    assert.strictEqual(drawnByPage.steps[0], 'kinopoisk', 'what the page has drawn is not drawn again');
+    const foreign = await openFilm({ overrides: { 'movie:777': { tmdbId: 777, mediaType: 'movie', kpId: 5 } } });
+    assert.strictEqual(foreign.steps[0], 'kinopoisk', 'a copy with the identity of another film is not shown');
+    const titleOnly = await openFilm({ copy: { kinopoiskId: 12345, name: 'Только название', _cacheExpired: true } });
+    assert.strictEqual(titleOnly.steps[0], 'kinopoisk', 'nor one with a title alone');
+
+    MediaAggregatorService.COPY_WAIT_MS = 20;
+    const silent = await openFilm({ read: () => new Promise(() => {}) });
+    assert.deepStrictEqual([silent.steps[0], silent.movie.name], ['kinopoisk', kpFull.name], 'a silent database does not hold the film');
+    let answerLate;
+    const late = openFilm({ read: () => new Promise(resolve => { answerLate = resolve; }), kinopoisk: async () => { setTimeout(answerLate, 20, savedCopy); throw new Error('offline'); } });
+    assert.strictEqual((await late).movie.description, 'Описание фильма из общей базы', 'without Kinopoisk a late copy is still waited for');
+
+    // The Home route does not ask Kinopoisk: its part of the film comes from the copy of the same TMDB title.
+    const homeRoute = { skipKinopoiskApi: true, candidateTmdbId: 777, title: 'Название с карточки', mediaType: 'movie' };
+    const tmdbTitle = { id: 777, tmdbId: 777, title: kpFull.name, year: kpFull.year, mediaType: 'movie', logoUrl: 'https://image.tmdb.org/t/p/w500/logo.png' };
+    const fromHome = await openFilm({ ...homeRoute, tmdb: async () => tmdbTitle });
+    assert.deepStrictEqual(fromHome.steps, ['Описание фильма из общей базы'], 'shown at once and Kinopoisk is left alone');
+    assert.deepStrictEqual([fromHome.movie.name, fromHome.movie.logoUrl, fromHome.movie.persons.length], [kpFull.name, tmdbTitle.logoUrl, 1]);
+    assert.deepStrictEqual(fromHome.written.map(({ rules }) => rules), [{ localOnly: true }], 'the shared document keeps its date');
+    assert.strictEqual(fromHome.movie._meta.providers.kp.relationsSchemaVersion, 0, 'relations are still to be asked for');
+    const homeWithoutTmdb = await openFilm({ ...homeRoute });
+    assert.strictEqual(homeWithoutTmdb.movie.description, 'Описание фильма из общей базы');
+    const otherTitle = await openFilm({ ...homeRoute, candidateTmdbId: 778, tmdb: async () => ({ ...tmdbTitle, id: 778, tmdbId: 778 }) });
+    assert.deepStrictEqual([otherTitle.steps, otherTitle.movie.name], [[''], 'Название с карточки'], 'a copy of another TMDB title is not mixed in');
+    delete global.Utils;
+    console.log('  ✅ 10.7 A saved copy is shown first and a silent database holds nothing');
+
     console.log('\n🎉 ALL MediaAggregatorService V1 Tests Passed Successfully!\n');
 })().catch(err => {
     console.error('❌ MediaAggregatorService Test Failed:', err);

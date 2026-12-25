@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!doctype html><html><head></head><body><button id="launcher">Игры</button></body></html>');
@@ -24,6 +25,7 @@ window.HTMLElement.prototype.getClientRects = function getClientRects() {
     return this.style?.display === 'none' ? [] : [{ width: 1, height: 1 }];
 };
 
+createRequire(import.meta.url)('../src/shared/components/ConfirmDialog.js');
 const { TetrisGame, SnakeGame, Game2048, GamesModal } = await import('../src/shared/components/GamesModal.js');
 
 const silentAudio = new Proxy({}, { get: () => () => {} });
@@ -130,21 +132,23 @@ const canvas = () => window.document.createElement('canvas');
     modal.game.score = 120;
     pressKey('Escape');
     assert.equal(modal.overlay.classList.contains('active'), true, 'Escape must not discard a running round');
-    assert.equal(modal.isCloseConfirmOpen(), true, 'a confirmation is shown instead');
-    assert.equal(modal.game.isPaused, true, 'the round is paused while the confirmation is open');
-    assert.equal(doc.activeElement?.id, 'gamesCloseCancelBtn', 'focus starts on the safe choice');
-    assert.ok(modal.getFocusableElements().every(element => element.closest('#gamesCloseConfirm')),
-        'Tab stays inside the confirmation');
+    const { ConfirmDialog } = window;
+    const answered = () => new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(ConfirmDialog.isOpen(), true, 'a question is shown instead');
+    assert.equal(modal.game.isPaused, true, 'the round is paused while the question is open');
+    pressKey('p');
+    assert.equal(modal.game.isPaused, true, 'keys meant for the question never reach the round');
 
-    pressKey('Escape');
-    assert.equal(modal.isCloseConfirmOpen(), false, 'Escape cancels the confirmation');
+    ConfirmDialog.getElement().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await answered();
+    assert.equal(ConfirmDialog.isOpen(), false, 'Escape cancels the question');
     assert.equal(modal.game.isPaused, false, 'cancel resumes the paused round');
 
     modal.overlay.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
-    assert.equal(modal.isCloseConfirmOpen(), true, 'a backdrop click asks before closing as well');
-    doc.getElementById('gamesCloseConfirmBtn').click();
+    assert.equal(ConfirmDialog.isOpen(), true, 'a backdrop click asks before closing as well');
+    ConfirmDialog.getElement().querySelector('[data-confirm-dialog="confirm"]').click();
+    await answered();
     assert.equal(modal.overlay.classList.contains('active'), false, 'confirming closes the modal');
-    assert.equal(modal.isCloseConfirmOpen(), false);
     assert.equal(modal.game, null, 'closing stops the game');
 }
 

@@ -20,7 +20,7 @@ assert.match(service, /return season \+ ':' \+ episode/);
 assert.match(service, /_enqueueSeries\(userId, movieId/);
 assert.match(service, /runTransaction\(async transaction/);
 assert.doesNotMatch(service, /ratingSource|episodeAverage|manualBackup|ratingSum|ratedCount|calculateAggregate/);
-assert.doesNotMatch(service, /getRatingService|invalidateAverageRatingsCache|invalidateRatingsCache|cacheMovie/);
+assert.doesNotMatch(service, /getRatingService|invalidateRatingsCache|cacheMovie/);
 assert.doesNotMatch(service, /getWatchlistService|removeFromWatchlist/);
 
 assert.match(rules, /match \/seriesEpisodeRatings\/{seriesRatingId}/);
@@ -60,8 +60,8 @@ assert.match(details, /End/);
 assert.doesNotMatch(detailsHtml, /seriesAggregateRatingNotice|deleteSeriesRatingBtn|restoreSeriesAggregateBtn|enterManualSeriesRatingBtn/);
 assert.match(detailsCss, /:focus-visible/);
 assert.match(detailsCss, /\.episode-ranges\[hidden\]\s*\{\s*display: none/);
-// The shared rating dialog, on Movie Details and Ratings, hides its parts with [hidden].
-assert.match(read('src/shared/styles/rating-dialog.css'), /\.rating-dialog-overlay \[hidden\]\s*\{\s*display: none !important/);
+// Every page hides its parts with [hidden], the rating dialog too.
+assert.match(read('src/shared/styles/common.css'), /^\[hidden\]\s*\{\s*display: none !important/m);
 assert.match(details, /role="radiogroup"/);
 assert.match(details, /role="radio"/);
 assert.match(details, /aria-checked=/);
@@ -78,6 +78,6 @@ assert.match(tmdb, /tmdbEpisodeId: Number\.isInteger\(Number\(rawEp\.id\)\)/);
 assert.doesNotMatch(ratings, /episodeAverage|episodesRatedCount|saveManualRating|series_episode_edit_notice/);
 assert.doesNotMatch(card, /myEpisodesRatedCount|userRatingDisplay|mc-badge-user-caption/);
 assert.match(details, /episode-user-rating-badge/);
-assert.match(read('src/shared/i18n/locales.js'), /personal_rating: "Ваша оценка: \{rating\}\/10"/);
+assert.match(read('src/shared/i18n/locales.js'), /personal_rating: "Ваша оценка: \{rating\}"/);
 
 console.log('seriesEpisodeRatingsContract.test.cjs: all tests passed');

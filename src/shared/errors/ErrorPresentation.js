@@ -1,5 +1,16 @@
 (function exposeErrorPresentation(root) {
+    // `primary`: 'retry' where time can change the answer, 'back' where it cannot.
     const DEFINITIONS = {
+        OFFLINE: {
+            title: 'errors.offline.title',
+            message: 'errors.offline.message',
+            primary: 'retry'
+        },
+        SERVER_UNAVAILABLE: {
+            title: 'errors.server.title',
+            message: 'errors.server.message',
+            primary: 'retry'
+        },
         KINOPOISK_DAILY_LIMIT: {
             title: 'errors.kinopoisk.daily_limit.title',
             message: 'errors.kinopoisk.daily_limit.message',
@@ -13,12 +24,12 @@
         KINOPOISK_AUTH: {
             title: 'errors.kinopoisk.auth.title',
             message: 'errors.kinopoisk.auth.message',
-            primary: 'close'
+            primary: 'back'
         },
         KINOPOISK_ACCESS_DENIED: {
             title: 'errors.kinopoisk.access.title',
             message: 'errors.kinopoisk.access.message',
-            primary: 'close'
+            primary: 'back'
         },
         KINOPOISK_RATE_LIMITED: {
             title: 'errors.kinopoisk.rate_limit.title',
@@ -49,7 +60,7 @@
         AUTH_REQUIRED: {
             title: 'errors.auth.required.title',
             message: 'errors.auth.required.message',
-            primary: 'close'
+            primary: 'back'
         },
         MOVIE_NOT_FOUND: {
             title: 'errors.movie.not_found.title',
@@ -71,15 +82,20 @@
             message: 'errors.person.provider.message',
             primary: 'retry'
         },
+        PROFILE_NOT_FOUND: {
+            title: 'errors.profile.not_found.title',
+            message: 'errors.profile.not_found.message',
+            primary: 'back'
+        },
         PLAYBACK_UNAVAILABLE: {
             title: 'errors.playback.unavailable.title',
             message: 'errors.playback.unavailable.message',
-            primary: 'close'
+            primary: 'back'
         },
         USER_MESSAGE: {
             title: 'errors.generic.title',
             message: 'errors.generic.message',
-            primary: 'close'
+            primary: 'back'
         },
         GENERIC_LOAD_ERROR: {
             title: 'errors.generic.title',
@@ -89,7 +105,7 @@
         UNKNOWN_ERROR: {
             title: 'errors.generic.title',
             message: 'errors.generic.message',
-            primary: 'close'
+            primary: 'back'
         }
     };
 
@@ -103,12 +119,11 @@
     function formatRemaining(ms, locale) {
         if (!Number.isFinite(ms) || ms <= 0) return '';
         const minutes = Math.max(1, Math.ceil(ms / 60000));
-        if (locale === 'ru') {
-            if (minutes >= 60) return `${Math.ceil(minutes / 60)} ч.`;
-            return `${minutes} мин.`;
-        }
-        if (minutes >= 60) return `${Math.ceil(minutes / 60)} hour${Math.ceil(minutes / 60) === 1 ? '' : 's'}`;
-        return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+        const hours = minutes >= 60 ? Math.ceil(minutes / 60) : 0;
+        // A number and its unit stay on one line.
+        if (locale === 'ru') return hours ? `${hours}\u00a0ч` : `${minutes}\u00a0мин`;
+        const count = hours || minutes;
+        return `${count}\u00a0${hours ? 'hour' : 'minute'}${count === 1 ? '' : 's'}`;
     }
 
     function getTranslation(key, fallback) {
@@ -116,22 +131,23 @@
         return translated && translated !== key ? translated : fallback;
     }
 
-    function getPresentation(error, options = {}) {
-        const normalized = root.errorNormalizer?.normalize?.(error, options.context || {}) || error;
-        const definition = DEFINITIONS[normalized?.code] || DEFINITIONS.UNKNOWN_ERROR;
+    /** The words of an error for the page, and what its button does: 'retry', 'back', or 'home' in a tab without a way back. */
+    function getPresentation(error, { context = {} } = {}) {
+        const normalized = root.errorNormalizer?.normalize?.(error, context) || error;
+        const known = DEFINITIONS[normalized?.code] || DEFINITIONS.UNKNOWN_ERROR;
+        const retry = known.primary === 'retry'
+            && (normalized?.retryable !== false || normalized?.code === 'KINOPOISK_DAILY_LIMIT');
+        const definition = retry && root.navigator?.onLine === false ? DEFINITIONS.OFFLINE : known;
+        const primary = retry ? 'retry' : root.history?.length > 1 ? 'back' : 'home';
         const locale = root.i18n?.currentLocale || 'en';
+        const remaining = formatRemaining(normalized?.params?.remainingMs, locale);
         const params = {
             ...(normalized?.params || {}),
-            time: formatRemaining(normalized?.params?.remainingMs, locale)
+            time: remaining
+                ? interpolate(getTranslation('errors.wait', 'Try again in {time}.'), { time: remaining })
+                : getTranslation('errors.later', 'Try again later.')
         };
         const messageFallback = normalized?.userMessage || getTranslation('errors.generic.message', 'Something went wrong.');
-        const primary = options.onBack && definition.primary === 'back'
-            ? 'back'
-            : definition.primary === 'retry' && (
-                normalized?.retryable !== false || normalized?.code === 'KINOPOISK_DAILY_LIMIT'
-            )
-                ? 'retry'
-                : 'close';
 
         return {
             error: normalized,
@@ -140,8 +156,7 @@
                 ? messageFallback
                 : interpolate(getTranslation(definition.message, messageFallback), params),
             primary,
-            primaryLabel: getTranslation(`errors.actions.${primary}`, primary === 'retry' ? 'Try again' : primary === 'back' ? 'Go back' : 'Close'),
-            closeLabel: getTranslation('errors.actions.close', 'Close'),
+            primaryLabel: getTranslation(`errors.actions.${primary}`, { retry: 'Try again', back: 'Go back', home: 'Go to Home' }[primary]),
             detailsLabel: getTranslation('errors.details', 'Technical details'),
             technicalDetails: normalized?.cause?.message || normalized?.message || normalized?.code || 'UNKNOWN_ERROR'
         };

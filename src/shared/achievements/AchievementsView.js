@@ -15,6 +15,7 @@ import { AchievementService } from './AchievementService.js';
 import { announceAchievements } from './AchievementNotice.js';
 import { CatPeek } from './CatPeek.js';
 import { CAT_FRAME, TRAIL_ID, TRAIL_STEPS, catFrameUnlocked, trailSteps } from './catTrail.js';
+import { setMarkup } from '../utils/setMarkup.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 const NO_FRAME_MARK = '<span class="ach-frame-none"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
@@ -39,7 +40,7 @@ export class AchievementsView {
      * @param {AchievementService} [options.service] - the page's one service
      * @param {Function} [options.recompute] - uid → the page's one recompute promise; the page
      *   stores and announces its result
-     * @param {Function} [options.onSynced] - receives {stored, points, persist} after a write made here
+     * @param {Function} [options.onSynced] - receives {stored, points} after a write made here
      * @param {Function} [options.onFrameChange]
      */
     constructor({ i18n, db, profileService = null, service = null, recompute = null, onSynced = null, onFrameChange = null }) {
@@ -58,6 +59,8 @@ export class AchievementsView {
         this.stats = null;
         this.isOwn = false;
         this.loadedUid = null;
+        // Drawn from this browser's copy of the profile, before the database answered.
+        this.isKept = false;
         this.loading = false;
         this.failed = false;
         // A frame not yet earned (the cat's, or a rank still ahead) looked at in the picker without being chosen.
@@ -126,16 +129,19 @@ export class AchievementsView {
     /**
      * Shows a profile's achievements. The owner's progress is recomputed once
      * per profile load; switching tabs back and forth does not repeat reads.
+     * @param {boolean} [options.isKept] - this browser's copy: its tiers are drawn at once,
+     *   and everything asked of the database waits for the profile itself
      */
-    async show({ uid, isOwn, profile }) {
+    async show({ uid, isOwn, profile, isKept = false }) {
         if (!uid || !profile) return;
         this.isOwn = Boolean(isOwn);
         this.profile = profile;
-        if (this.loadedUid === uid) {
+        if (this.loadedUid === uid && this.isKept === isKept) {
             this.render();
             return;
         }
         this.loadedUid = uid;
+        this.isKept = isKept;
         this.results = null;
         this.failed = false;
         // Another user's record may still hold a yearly series under its old id.
@@ -146,8 +152,9 @@ export class AchievementsView {
         // Progress is known only for the owner: another profile has no «В процессе».
         this.el.achFilterProgress.hidden = !this.isOwn;
         if (!this.isOwn && this.filter === 'progress') this.setFilter('all');
-        this.loading = this.isOwn;
+        this.loading = this.isOwn && !isKept;
         this.render();
+        if (isKept) return;
         this.loadStats().then(() => this.loadedUid === uid && this.render());
         if (this.isOwn) await this.runRecompute(uid);
     }
@@ -306,7 +313,7 @@ export class AchievementsView {
         this.el.achEarned.textContent = this.t('earned_count', { n: earned, m: visible.length });
         this.el.achTiers.textContent = this.t('tiers_progress', { n: reachedTiers, m: totalTiers });
         this.el.achTiersBar.style.width = `${Math.round((reachedTiers / totalTiers) * 100)}%`;
-        this.el.achSections.innerHTML = CATEGORIES.map(category => {
+        const cards = CATEGORIES.map(category => {
             const all = visible.filter(def => def.category === category);
             if (!all.length) return '';
             const got = all.filter(def => this.tierOf(def.id) > 0).length;
@@ -315,6 +322,8 @@ export class AchievementsView {
                 <div class="ach-grid">${all.map(def => this.cardHTML(def)).join('')}</div>
             </section>`;
         }).join('');
+        // Every drawing of a badge numbers its clip paths anew.
+        setMarkup(this.el.achSections, cards, cards.replace(/\bach\d+/g, 'ach'));
         this.applyFilter();
         this.renderStatus();
         if (this.dialog) this.renderDialog();
@@ -381,7 +390,7 @@ export class AchievementsView {
             // Kept while it stands for the same step, so focus and the cat's pose survive a re-render.
             if (this.el.achRankFrame.querySelector('.cat-peek')?.dataset.step !== step) {
                 this.peek?.dispose();
-                this.el.achRankFrame.innerHTML = `<button type="button" class="cat-scene cat-peek" data-step="${step}" aria-label="${escape(this.t('cat.open'))}"></button>`;
+                this.el.achRankFrame.innerHTML = `<button type="button" class="cat-scene cat-peek" data-press="lively" data-step="${step}" aria-label="${escape(this.t('cat.open'))}"></button>`;
                 const button = this.el.achRankFrame.firstElementChild;
                 this.peek = new CatPeek(button, Number(step), button.closest('.ach-stat') || button);
             }
@@ -397,8 +406,9 @@ export class AchievementsView {
         this.el.achRankFrame.classList.toggle('is-locked', locked);
         const choices = frameChoices();
         this.el.achFramePrev.hidden = this.el.achFrameNext.hidden = !picker;
-        this.el.achFramePrev.disabled = shown === choices[0];
-        this.el.achFrameNext.disabled = shown === choices.at(-1);
+        // A choice made over the kept copy would be lost to the profile on its way.
+        this.el.achFramePrev.disabled = this.isKept || shown === choices[0];
+        this.el.achFrameNext.disabled = this.isKept || shown === choices.at(-1);
         const name = shown === CAT_FRAME ? this.t('frame_cat') : this.t('rank_' + shown);
         const missing = locked ? rankThresholds()[shown - 1] - totalPoints(this.stored) : 0;
         this.el.achFrameName.textContent = !picker ? ''
@@ -424,10 +434,11 @@ export class AchievementsView {
             this.renderFramePicker(rankLevel);
             return;
         }
+        const previous = this.profile.rankFrameLevel ?? null;
         // Choosing the current rank clears the choice, so the frame follows future ranks.
         this.profile.rankFrameLevel = next === rankLevel ? null : next;
         this.renderFramePicker(rankLevel);
-        this.onFrameChange?.(this.profile.rankFrameLevel);
+        this.onFrameChange?.(this.profile.rankFrameLevel, { previous });
     }
 
     /** The scene of the cat trail, opened from the silhouette or from the secret card. */
@@ -460,16 +471,17 @@ export class AchievementsView {
         this.profile.achievements = stored;
         if (this.results?.[TRAIL_ID]) Object.assign(this.results[TRAIL_ID], { value: TRAIL_STEPS, tier: 1, held: 1, next: null, progress: 1 });
         this.render();
-        this.onSynced?.({ stored, points, persist: true });
+        this.onSynced?.({ stored, points });
         // Closed before the cat could show it: say it in words.
         if (!this.den?.dialog) announceAchievements({ unlocked: [{ id: TRAIL_ID, tier: 1 }] }, { i18n: this.i18n });
     }
 
     wearCatFrame() {
         this.preview = null;
+        const previous = this.profile.rankFrameLevel ?? null;
         this.profile.rankFrameLevel = CAT_FRAME;
         this.renderFramePicker(rankFor(totalPoints(this.stored)).level);
-        this.onFrameChange?.(CAT_FRAME, { show: true });
+        this.onFrameChange?.(CAT_FRAME, { show: true, previous });
         // The reward goes on where everyone will see it.
         const frame = document.getElementById('profileRankFrame');
         const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -510,7 +522,7 @@ export class AchievementsView {
         // Once the cat has answered, its eyes shine through the locked badge.
         const trail = def.trail && secret && this.isOwn ? trailSteps(this.stored) : 0;
         const badge = renderBadge(def, Math.max(1, tier), { secret });
-        return `<button type="button" class="ach-card ach-card--${state}${secret ? ' ach-card--secret' : ''}${fresh ? ' ach-card--new' : ''}" data-id="${def.id}" data-state="${state}"${trail ? ` data-trail="${trail}"` : ''}>
+        return `<button type="button" class="ach-card ach-card--${state}${secret ? ' ach-card--secret' : ''}${fresh ? ' ach-card--new' : ''}" data-press="lively" data-id="${def.id}" data-state="${state}"${trail ? ` data-trail="${trail}"` : ''}>
             <span class="ach-card__badge${tier === 0 ? ' is-locked' : ''}">${badge}${trail ? '<span class="ach-card__eyes" aria-hidden="true"><i></i><i></i></span>' : ''}</span>
             <span class="ach-card__chips">${chips}</span>
             <span class="ach-card__name">${escape(name)}</span>
@@ -588,7 +600,7 @@ export class AchievementsView {
         this.el.achDialogTags.innerHTML = [
             earned ? this.shareChip(def.id, index) : '',
             earned && date
-                ? `<span class="ach-chip ach-chip--ok">${escape(this.t('obtained', { date: new Date(date).toLocaleDateString(this.locale) }))}</span>`
+                ? `<span class="ach-chip ach-chip--ok">${escape(this.t('obtained', { date: this.i18n.formatDate(date) }))}</span>`
                 : `<span class="ach-chip">${escape(this.t('not_obtained'))}</span>`,
             this.seasonChip(def)
         ].join('');

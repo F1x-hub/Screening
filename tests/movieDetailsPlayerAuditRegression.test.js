@@ -42,6 +42,9 @@ function extractMethod(name) {
     return new Function(`return ${isAsync ? 'async ' : ''}function ${name}(${match[1]}) {${methodSource.slice(bodyStart, index - 1)}}`)();
 }
 
+// A text of WatchRoomPanel.js; the methods taken out of it look for it here.
+globalThis.roomSay = (key, fallback) => fallback;
+
 function createElement(id = '') {
     const attributes = new Map();
     return {
@@ -158,6 +161,7 @@ function createElement(id = '') {
     const manager = {
         isEmbedded: false,
         activePlayerId: 'kinogo',
+        leaveFullscreen: () => {},
         closeEpisodePicker: () => calls.push('picker'),
         minimizePlayer: () => calls.push('minimize'),
         destroyPlayer: () => calls.push('destroy'),
@@ -216,7 +220,7 @@ function createElement(id = '') {
         assert.equal(MovieDetailsPlayerSurface.getSafeWebUrl('data:text/html,<b>x</b>'), null);
         assert.equal(MovieDetailsPlayerSurface.getSafeWebUrl(''), null, 'empty URLs must not resolve to the extension page');
         assert.equal(surface.mountFrame('javascript:alert(1)'), false);
-        assert.match(container.textContent, /некорректный адрес/, 'rejected frames must explain the failure');
+        assert.match(container.textContent, /неверный адрес/, 'rejected frames must explain the failure');
 
         assert.equal(surface.mountFrame('https://provider.example/embed?a="onload="alert(1)', {
             title: 'x" onload="alert(1)'
@@ -322,6 +326,8 @@ return isTrustedHostMessage;`);
     const popover = manager.elements.watchRoomInvitePopover;
     const input = manager.elements.watchRoomInviteInput;
     const error = manager.elements.watchRoomInviteError;
+    const originalDocument = globalThis.document;
+    globalThis.document = doc;
 
     await manager.joinWatchRoom();
     assert.equal(popover.hidden, false, 'join must open the invite popover');
@@ -357,6 +363,7 @@ return isTrustedHostMessage;`);
         assert.equal(popover.hidden, true);
     } finally {
         Object.defineProperty(globalThis, 'navigator', { value: originalNavigator, configurable: true });
+        globalThis.document = originalDocument;
     }
 }
 
@@ -423,8 +430,7 @@ return isTrustedHostMessage;`);
         const manager = {
             metaLabel: extractMethod('metaLabel'),
             localizeCountryName: extractMethod('localizeCountryName'),
-            formatVotes: extractMethod('formatVotes'),
-            formatTheNumbersAmount: extractMethod('formatTheNumbersAmount')
+            formatVotes: extractMethod('formatVotes')
         };
         assert.equal(manager.metaLabel('movie_details.meta.country'), 'Страна', 'metadata labels must not end with a colon');
         assert.equal(manager.localizeCountryName('United States of America'), 'Соединенные Штаты');
@@ -433,7 +439,6 @@ return isTrustedHostMessage;`);
         assert.equal(manager.localizeCountryName('Atlantis'), 'Atlantis', 'unknown countries stay readable');
         assert.doesNotMatch(manager.formatVotes(2200), /k/i, 'vote counts must not use an English "k" suffix');
         assert.match(manager.formatVotes(2200), /2,2\s*тыс\./);
-        assert.equal(manager.formatTheNumbersAmount(6432956), '$6 432 956', 'The Numbers amounts must match Kinopoisk money formatting');
     } finally {
         globalThis.i18n = originalI18n;
     }
@@ -444,7 +449,6 @@ return isTrustedHostMessage;`);
 
     const detailsCss = read('../src/pages/movie-details/movie-details.css');
     assert.doesNotMatch(detailsCss, /\.movie-detail-page-title--with-logo/, 'the text title must stay visible next to title artwork');
-    assert.match(detailsCss, /\.production-company-logo \{[^}]*background: rgba\(244, 244, 245, 0\.95\)/, 'studio logos need a contrast well in both themes');
     assert.doesNotMatch(detailsCss, /#(?:10b981|f59e0b|ef4444)\b/i, 'details page must use semantic tokens instead of chromatic literals');
     assert.doesNotMatch(html, /style="color: #ef4444;"/);
 }
@@ -484,7 +488,7 @@ return isTrustedHostMessage;`);
     assert.doesNotMatch(source, /document\.addEventListener\('keydown'/, 'MovieDetails must route keyboard dialogs through the modal stack');
     assert.match(html, /<script defer src="ModalStack\.js"><\/script>\s*(?:<script defer src="[^"]+"><\/script>\s*)*<script defer src="movie-details\.js" type="module">/, 'modal stack must load before MovieDetails');
     assert.doesNotMatch(source, /[^.\w]confirm\(/, 'MovieDetails must use the in-page confirmation dialog instead of window.confirm()');
-    for (const id of ['confirm', 'announce', 'review-reader', 'torrent-panel', 'watch-room-invite', 'episode-picker', 'trailer', 'rating', 'video-player', 'comment-reaction-picker']) {
+    for (const id of ['confirm', 'announce', 'review-reader', 'torrent-panel', 'player-list', 'player-menu', 'trailer', 'rating', 'video-player', 'comment-reaction-picker']) {
         assert.match(methodSource, new RegExp(`register\\('${id}'`), `${id} must be a modal stack layer`);
     }
 }
@@ -507,12 +511,12 @@ return isTrustedHostMessage;`);
     try {
         const modalElement = doc.getElementById('videoPlayerModal');
         const dock = doc.getElementById('restorePlayerBtn');
-        const closeButton = doc.getElementById('closeVideoBtn');
+        const picture = doc.getElementById('videoContainer');
         const pauses = [];
         const playerModal = new MovieDetailsPlayerModal({
             getModal: () => modalElement,
             getRestoreDock: () => dock,
-            getCloseButton: () => closeButton,
+            getPicture: () => picture,
             getRestoreTitle: () => 'Курьер',
             pausePlayback: async () => { pauses.push('pause'); return { success: true }; }
         });
@@ -534,7 +538,7 @@ return isTrustedHostMessage;`);
         playerModal.restore();
         assert.equal(playerModal.isShown(), true);
         assert.equal(dock.style.display, 'none');
-        assert.equal(doc.activeElement, closeButton, 'restore returns focus to the player');
+        assert.equal(doc.activeElement, picture, 'restore returns focus to the picture, where Space pauses the film');
 
         await playerModal.minimize({ pause: false });
         assert.deepEqual(pauses, ['pause'], 'PiP minimize keeps playing');
@@ -595,7 +599,7 @@ return isTrustedHostMessage;`);
     const { MovieDetailsMetaRendererMethods } = await import('../src/pages/movie-details/MetaRenderer.js')
         .then(module => module.default || module);
     const methodNames = Object.getOwnPropertyNames(MovieDetailsMetaRendererMethods.prototype);
-    for (const name of ['renderFinanceMetaItem', 'renderTheNumbersChart', 'translateStatus', 'renderProductionCompanies', 'formatVotes', 'metaLabel', 'localizeCountryName']) {
+    for (const name of ['renderFinanceGroup', 'renderTheNumbersChart', 'translateStatus', 'renderProductionCompanies', 'formatVotes', 'metaLabel', 'localizeCountryName']) {
         assert.ok(methodNames.includes(name), `${name} must live in the meta renderer`);
         assert.doesNotMatch(source, new RegExp(`\\n    (?:async )?${name}\\(`), `${name} must not be redefined in movie-details.js`);
     }
@@ -612,11 +616,10 @@ return isTrustedHostMessage;`);
     const posted = [];
     const publish = extractMethod('publishPlayerPresentation');
     publish.call({
-        elements: { videoContainer: { querySelectorAll: () => [{ id: 'frame' }] } },
-        postToPlayerFrame: (frame, message) => posted.push(message),
+        tellPlayer: message => posted.push(message),
         getPlayerModal: () => ({ isMini: () => true })
     });
-    assert.deepEqual(posted[0], { type: 'PLAYER_PRESENTATION', mini: true });
+    assert.deepEqual(posted[0], { type: 'PLAYER_PRESENTATION', mini: true, fullscreen: false });
     assert.match(cleaner, /if \(!isTrustedHostMessage\(event\)\) return;\s*if \(event\.data\?\.type !== 'PLAYER_PRESENTATION'\) return;/, 'only the host may switch the mini look');
     assert.match(cleaner, /\.mre-mini \.player-control-dock, \.mre-mini \.player-center-action/, 'the dock and centre button hide in the mini window');
     assert.match(cleaner, /classList\.toggle\('mre-mini', mini\)/);

@@ -23,7 +23,8 @@ export class ChessBotView extends ChessGameView {
         this.userColor = options.playerColor === 'b' ? 'b' : 'w';
         this.saved = options.saved || null;
         this.bot = new ChessBotClient();
-        this.thinking = false;
+        // The turn the bot is thinking about.
+        this.thinking = null;
         this.finished = null;
         this.hints = this.saved?.hints || 0;
         this.undos = this.saved?.undos || 0;
@@ -95,8 +96,10 @@ export class ChessBotView extends ChessGameView {
     }
 
     async botTurn() {
-        if (this.thinking || this.isOver() || this.disposed) return;
-        this.thinking = true;
+        // A move taken back while its piece was still on the way leaves the turn with the player.
+        if (this.thinking || this.isOver() || this.disposed || this.game.turn() === this.userColor) return;
+        const turn = {};
+        this.thinking = turn;
         this.refresh();
         const started = performance.now();
         let result;
@@ -105,16 +108,17 @@ export class ChessBotView extends ChessGameView {
         } catch (error) {
             if (error?.code === 'CANCELLED' || this.disposed) return;
             console.error('[Chess] the bot could not move', error);
-            this.thinking = false;
+            this.thinking = null;
             this.options.onToast(tc('errors.bot_failed'), 'error');
             this.refresh();
             return;
         }
         const wait = (MIN_THINK_MS[this.level] || 0) - (performance.now() - started);
         if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
-        if (this.disposed || !this.thinking) return;
+        // Taken back or given up meanwhile: this is an answer to another position.
+        if (this.disposed || this.thinking !== turn) return;
         const move = result ? this.game.move(result.uci) : null;
-        this.thinking = false;
+        this.thinking = null;
         if (!move) {
             this.refresh();
             return;
@@ -124,17 +128,15 @@ export class ChessBotView extends ChessGameView {
         if (!this.disposed) this.checkEnd();
     }
 
-    /** Ends the game if the position says so; true when it did. */
+    /** Ends the game if the position says so; true when it is over, also by giving up while a piece was moving. */
     checkEnd() {
-        const outcome = this.outcome();
-        if (!outcome) return false;
-        this.finish(outcome);
-        return true;
+        if (!this.finished && this.outcome()) this.finish(this.outcome());
+        return Boolean(this.finished);
     }
 
     async finish(outcome) {
         this.finished = outcome;
-        this.thinking = false;
+        this.thinking = null;
         this.bot.cancel();
         this.hintMove = null;
         this.board?.setHint?.(null);
@@ -154,26 +156,19 @@ export class ChessBotView extends ChessGameView {
     undo() {
         if (this.isOver() || !this.game.history().length) return;
         this.bot.cancel();
-        this.thinking = false;
+        this.thinking = null;
         // Back to the player's move: the bot's reply and the player's move.
         this.game.undo();
         if (this.game.turn() !== this.userColor && this.game.history().length) this.game.undo();
-        if (this.game.turn() !== this.userColor) {
-            // The bot moved first in this game; let it move again.
-            this.undos += 1;
-            this.save();
-            this.syncBoard();
-            this.refresh();
-            this.botTurn();
-            return;
-        }
         this.undos += 1;
         this.hintMove = null;
         this.board?.setHint?.(null);
-        this.save();
         this.reviewPly = null;
+        this.save();
         this.syncBoard();
         this.refresh();
+        // The bot moved first in this game; let it move again.
+        this.botTurn();
     }
 
     async hint() {

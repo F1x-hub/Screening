@@ -1,14 +1,13 @@
 /**
- * The language control sits at the bottom of its section, just above a footer that
- * stays on top of the section. The clicks here land on the coordinates an option is
- * painted at, so a covered option loses the click to whatever covers it. Playwright's
- * own click would scroll to the option first, even inside a box a person cannot scroll.
+ * The language control sits at the bottom of its section. The clicks here land on the
+ * coordinates an option is painted at, so a covered option loses the click to whatever
+ * covers it. Playwright's own click would scroll to the option first, even inside a box
+ * a person cannot scroll.
  */
 const { test, expect, storeTheme, waitForStillness } = require('../lib/fixtures.cjs');
 
 const SETTINGS = 'src/pages/settings/settings.html';
 const THEMES = ['dark', 'light'];
-// Below 887 the card stops shrinking and the page scrolls instead.
 const WINDOW_HEIGHTS = [900, 720, 640, 480, 400];
 
 test.use({ startSignedIn: false });

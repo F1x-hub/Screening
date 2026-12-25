@@ -8,7 +8,7 @@
  * interface (both directions), `preferLang` choosing which copy of a two-language story leads,
  * blogs hidden until Settings turns them on (then marked «Блог»), and the v2 blocks in Settings.
  */
-const { test, expect, emulator, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
+const { test, expect, emulator, movedBy, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
 const config = require('../lib/config.cjs');
 
 const NOW = new Date(config.PINNED_DATE).getTime();
@@ -293,7 +293,8 @@ for (const theme of ['dark', 'light']) {
 
         await test.step('J moves to an item, O opens it', async () => {
             await page.locator('#newsPage h1').click();
-            await page.keyboard.press('j');
+            // The same key in the Russian layout.
+            await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'о', code: 'KeyJ', bubbles: true })));
             await expect(page.locator('.news-item[data-current="true"]')).toHaveAttribute('data-key', 'n-cast');
             await page.keyboard.press('j');
             await page.keyboard.press('o');
@@ -312,6 +313,38 @@ for (const theme of ['dark', 'light']) {
             await expect(video).toHaveAttribute('controls', '');
         });
 
+        await test.step('a running trailer plays on while the feed is drawn again', async () => {
+            const item = page.locator('.news-item[data-key="n-trailer"]');
+            await item.locator('button.news-play').click();
+            const player = item.locator('.news-hero iframe');
+            await expect(player).toBeVisible();
+            const frame = await (await player.elementHandle()).contentFrame();
+            await frame.waitForLoadState();
+            await frame.evaluate(() => { globalThis.e2eSameFrame = true; });
+            // The menu repaints the item, a filter there and back repaints the whole feed.
+            await item.locator('[data-action="menu"]').click();
+            await page.locator('#newsCategories [data-category="movie"]').click();
+            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveCount(0);
+            await page.locator('#newsCategories [data-category="all"]').click();
+            await expect(page.locator('.news-item[data-key="n-anime"]')).toHaveCount(1);
+            expect(await frame.evaluate(() => globalThis.e2eSameFrame)).toBe(true);
+            await expect(page.locator('.news-item[data-key="n-anime"] .news-hero video')).toHaveCount(0);
+        });
+
+        await test.step('the item menu: arrows, and it closes by itself', async () => {
+            const item = page.locator('.news-item[data-key="n-cast"]');
+            const button = item.locator('[data-action="menu"]');
+            await button.click();
+            await page.keyboard.press('ArrowDown');
+            await expect(item.locator('[role="menuitem"]').nth(1)).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(button).toHaveAttribute('aria-expanded', 'false');
+            await expect(item.locator('.news-item__toggle')).toBeFocused();
+            await button.click();
+            await page.locator('.nav-header').click({ position: { x: 3, y: 3 } });
+            await expect(button).toHaveAttribute('aria-expanded', 'false');
+        });
+
         await test.step('«Не показывать про…» in the item menu hides the title by its names', async () => {
             const item = page.locator('.news-item[data-key="n-cast"]');
             await item.locator('[data-action="menu"]').click();
@@ -319,6 +352,9 @@ for (const theme of ['dark', 'light']) {
             await expect(item).toHaveCount(0);
             const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
             expect(saved.newsSettings.keywords.hide).toEqual(expect.arrayContaining(['The Long Harbor 2', 'Долгая гавань 2']));
+            await page.locator('.utils-toast__action').click();
+            await expect(item).toHaveCount(1);
+            await expect.poll(async () => (await page.evaluate(() => chrome.storage.local.get('newsSettings'))).newsSettings.keywords.hide).toEqual([]);
         });
     });
 
@@ -371,16 +407,15 @@ for (const theme of ['dark', 'light']) {
         await pane.locator('[data-news-seg="preferLang"][data-value="earliest"]').click();
         await pane.locator('[data-news-hide="type:rumor"]').click();
         await expect(pane.locator('[data-news-hide="type:rumor"]')).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.locator('#saveBtn')).toHaveClass(/is-dirty/);
+        // Saved by itself, soon after the last press.
+        const kept = () => page.evaluate(async () => (await chrome.storage.local.get('newsSettings')).newsSettings);
+        await expect.poll(async () => (await kept())?.types.rumor).toBe(false);
+        const saved = await kept();
+        expect(saved.kinds.blog).toBe(true);
+        expect(saved.preferLang).toBe('earliest');
+        expect(saved.sources).toEqual({});
         await waitForStillness(page);
         await testInfo.attach(`news-settings-${theme}`, { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
-        await page.locator('#saveBtn').click();
-        await expect(page.locator('#saveBtn')).not.toHaveClass(/is-dirty/);
-        const saved = await page.evaluate(() => chrome.storage.local.get('newsSettings'));
-        expect(saved.newsSettings.types.rumor).toBe(false);
-        expect(saved.newsSettings.kinds.blog).toBe(true);
-        expect(saved.newsSettings.preferLang).toBe('earliest');
-        expect(saved.newsSettings.sources).toEqual({});
 
         await test.step('the feed follows: the blog shows up marked «Блог», the earlier English copy leads', async () => {
             await page.goto(extension.url('src/pages/news/news.html'));
@@ -425,8 +460,6 @@ test('only Russian in Settings: an open «Новости» tab drops English new
     const pane = settings.locator('#pane-news');
     await expect(pane.locator('[data-news-seg="lang"][data-value="all"]')).toHaveAttribute('aria-pressed', 'true', { timeout: 20000 });
     await pane.locator('[data-news-seg="lang"][data-value="ru"]').click();
-    await settings.locator('#saveBtn').click();
-    await expect(settings.locator('#saveBtn')).not.toHaveClass(/is-dirty/);
 
     // The open tab follows without a reload.
     await page.bringToFront();
@@ -464,7 +497,6 @@ for (const theme of ['dark', 'light']) {
         await expect(page.locator('#newsPanelClose')).toBeFocused();
         await expect(panel.locator('.ns-src')).toHaveCount(SOURCES.length, { timeout: 20000 });
         await expect(panel.locator('.pane-header')).toHaveCount(0);
-        await expect(panel.locator('#saveBtn')).toHaveCount(0);
         await waitForStillness(page);
         const box = await panel.boundingBox();
         const viewport = await page.evaluate(() => document.documentElement.clientWidth);
@@ -472,7 +504,7 @@ for (const theme of ['dark', 'light']) {
         expect(box.width).toBeLessThanOrEqual(560);
         expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
-        await test.step('a change reaches the feed at once and is saved without «Сохранить»', async () => {
+        await test.step('a change reaches the feed and storage at once', async () => {
             await panel.locator('[data-news-seg="lang"][data-value="ru"]').click();
             await expect(page.locator('.news-item')).toHaveCount(WITH_RUSSIAN.length);
             // The panel's frame does not scroll with its controls: the head stays in place.
@@ -522,6 +554,19 @@ test('news: the settings panel takes the whole narrow screen', async ({ page, ex
     await page.locator('#newsPanelClose').click();
     await expect(panel).toBeHidden();
 });
+
+for (const width of [1440, 390]) {
+    test(`the kept feed opens again without moving, ${width} px wide`, async ({ page, extension }) => {
+        await seedFeed();
+        await page.setViewportSize({ width, height: 900 });
+        await openNews(page, extension);
+        await waitForStillness(page);
+        await openNews(page, extension);
+        await waitForStillness(page, 800);
+        const moved = await movedBy(page);
+        expect(moved.score, JSON.stringify(moved.jumps.slice(0, 4))).toBeLessThanOrEqual(0.02);
+    });
+}
 
 test('news fits a phone-width window', async ({ page, extension }, testInfo) => {
     await seedFeed();

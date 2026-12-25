@@ -314,6 +314,11 @@ async function settle(page) {
             'a borrowed card is not kept, so TMDB is asked again next visit');
         assert.deepEqual(state.errors, [], `no page errors: ${state.errors.join(' | ')}`);
         await page.screenshot({ path: path.join(shots, 'dark-tmdb-down.png'), fullPage: true });
+        // Left in its credits the film is watched, as on its own page, and starts over.
+        await page.evaluate(() => chrome.storage.local.set({ watching_progress_258687: { season: null, episode: null, timestamp: 9990, duration: 10140, completed: false } }));
+        await page.waitForFunction(() => /просмотрено/i.test(document.querySelector('#downloadsReady')?.textContent || ''));
+        assert.match(await known.locator('[data-action="play"]').textContent(), /Смотреть/);
+        assert.equal(await known.locator('.dl-tile__seen').count(), 0);
         const knownNavigation = page.waitForRequest(request => request.url().includes('movie-details.html'));
         await known.locator('[data-action="play"]').click();
         const knownTarget = new URL((await knownNavigation).url());
@@ -341,7 +346,7 @@ async function settle(page) {
         assert.equal(await page.title(), 'Downloads — Screening');
         assert.equal(await page.locator('#downloadsTitle').textContent(), 'Downloads');
         assert.equal(await page.locator('[data-filter="active"] .downloads-filter__label').textContent(), 'Downloading');
-        assert.equal(await page.locator('#downloadsSearch').getAttribute('placeholder'), 'Search downloads...');
+        assert.equal(await page.locator('#downloadsSearch').getAttribute('placeholder'), 'Search downloads');
         assert.equal(await page.locator('#downloadsSearch').getAttribute('aria-label'), 'Search downloads');
         assert.equal(await page.locator('#downloadsSort option[value="created"]').textContent(), 'Recently added');
         assert.match(await page.locator('#downloadsSummary').textContent(), /^6 downloads · /);
@@ -351,7 +356,7 @@ async function settle(page) {
         assert.match(await page.locator('.dl-row--series').textContent(), /2 episodes/);
         assert.match(await page.locator(`.dl-live[data-id="${uuid(1)}"]`).textContent(), /Downloading63% of 24 GB.*about .* left38 seeders/);
         assert.match(await page.locator(`.dl-live[data-id="${uuid(1)}"]`).textContent(), /You can watch while it downloads/);
-        assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).getAttribute('aria-label'), 'Pause: Дюна: Часть вторая');
+        assert.equal(await page.locator(`[data-action="pause"][data-id="${uuid(1)}"]`).getAttribute('aria-label'), 'Pause: Dune: Part Two');
         await page.locator('#downloadsSelectBtn').click();
         await page.locator(`input[data-select="${uuid(4)}"]`).check();
         assert.match(await page.locator('#downloadsBulkCount').textContent(), /^Selected: 1 · /);
@@ -359,7 +364,7 @@ async function settle(page) {
         assert.equal(await page.locator('#downloadsBulkResume').getAttribute('aria-label'), 'Resume (1)');
         await page.locator('#downloadsBulkDelete').click();
         await page.locator('.confirm-dialog').waitFor();
-        assert.match(await page.locator('.confirm-dialog').textContent(), /Delete "Оппенгеймер"\?/);
+        assert.match(await page.locator('.confirm-dialog').textContent(), /Delete "Oppenheimer"\?/);
         assert.match(await page.locator('.confirm-dialog').textContent(), /will be freed on disk/);
         await page.locator('[data-confirm-dialog="cancel"]').click();
         await page.locator('.confirm-dialog').waitFor({ state: 'hidden' });

@@ -20,6 +20,7 @@ function createHarness() {
     const context = vm.createContext({
         window: windowStub, document, console, Date, Number, String, Boolean, Array, Object, Map, Set, Math,
         setTimeout, clearTimeout, URLSearchParams,
+        Utils: require('../src/shared/utils/Utils.js'),
         i18n: { currentLocale: 'ru', get: key => key }
     });
     vm.runInContext(source, context);

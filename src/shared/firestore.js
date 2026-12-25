@@ -33,11 +33,14 @@ class FirebaseManager {
 
             // Initialize Firestore
             this.db = firebase.firestore();
+            FirebaseManager.askTheServer(firebase.firestore);
             
             try {
                 this.db.settings({
                     cacheSizeBytes: firebase.firestore.CACHE_SIZE_UNLIMITED,
                     useFetchStreams: false,
+                    // A field without a value is left out; without this the whole write is refused.
+                    ignoreUndefinedProperties: true,
                     merge: true
                 });
             } catch (e) {
@@ -91,6 +94,161 @@ class FirebaseManager {
             console.error('Firebase initialization error:', error);
             this.isInitialized = false;
         }
+    }
+
+    /** How long a read refused for want of a connection is tried again. */
+    static READ_RETRY_MS = 8000;
+
+    /**
+     * Every Firestore read of the extension. Nothing is stored on disk, so without a server the SDK answers
+     * a query with an empty list, which a page would show as «ничего нет»: queries are asked of the server
+     * and fail without it, as reads of one document do. After a broken connection the SDK refuses reads at
+     * once and waits longer and longer (up to a minute) before it connects again, so such a read is tried
+     * again over a connection opened anew.
+     */
+    static askTheServer({ Query, DocumentReference }) {
+        let connection = 0;
+        let connecting = null;
+        for (const [type, usual] of [[Query, { source: 'server' }], [DocumentReference, undefined]]) {
+            const { get } = type.prototype;
+            type.prototype.get = function (options = usual) {
+                let used;
+                return FirebaseManager.keepReading(() => {
+                    used = connection;
+                    return get.call(this, options);
+                }, () => {
+                    // Reads that failed together open one new connection, and a late one does not break it.
+                    if (used === connection) {
+                        connection += 1;
+                        connecting = this.firestore.disableNetwork().then(() => this.firestore.enableNetwork());
+                    }
+                    return connecting;
+                });
+            };
+        }
+    }
+
+    /** Tries a read again while the connection is broken, for READ_RETRY_MS at most, before the page hears of it. */
+    static async keepReading(read, reconnect = null) {
+        const until = Date.now() + FirebaseManager.READ_RETRY_MS;
+        for (let pause = 500; ; pause *= 2) {
+            try {
+                return await read();
+            } catch (error) {
+                if (error.code !== 'unavailable' || !navigator.onLine || Date.now() + pause > until) throw error;
+                await new Promise(resolve => setTimeout(resolve, pause));
+                await reconnect?.();
+            }
+        }
+    }
+
+    /**
+     * A read through Firestore's REST API, tried again like any other. The SDK reads documents whole, and a
+     * film weighs tens of kilobytes, so lists ask here for the fields they show. No sign-in is sent: only
+     * for collections that anyone may read.
+     * @param {'batchGet'|'runQuery'} method
+     * @param {Function} body - gets the path of the documents, returns the request
+     * @throws when the server did not answer
+     */
+    static askRest(method, body) {
+        const documents = `projects/${firebase.app().options.projectId}/databases/(default)/documents`;
+        const request = JSON.stringify(body(documents));
+        return FirebaseManager.keepReading(async () => {
+            const response = await fetch(`https://firestore.googleapis.com/v1/${documents}:${method}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: request,
+                signal: AbortSignal.timeout(FirebaseManager.READ_RETRY_MS)
+            }).catch(error => ({ status: error.name }));
+            if (response.ok) return response.json();
+            // No answer, too many requests or a server in trouble passes; anything else does not.
+            const code = Number(response.status) < 500 && response.status !== 429 ? 'failed-precondition' : 'unavailable';
+            const reason = await response.text?.().catch(() => '');
+            throw Object.assign(new Error(`Firestore ${method}: ${response.status} ${reason || ''}`.trim()), { code });
+        });
+    }
+
+    /**
+     * Named fields of many documents.
+     * @param {string} collectionId
+     * @param {string[]} ids
+     * @param {string[]} [fields] - `a.b` names a field of a map; every field without it
+     * @returns {Promise<Map<string, Object|null>>} by ID; null: there is no such document
+     * @throws when the server did not answer
+     */
+    async readFields(collectionId, ids, fields) {
+        const found = new Map();
+        const PART = 300;
+        await Promise.all(Array.from({ length: Math.ceil(ids.length / PART) }, async (_, index) => {
+            const part = ids.slice(index * PART, (index + 1) * PART);
+            const answer = await FirebaseManager.askRest('batchGet', documents => (
+                { documents: part.map(id => `${documents}/${collectionId}/${id}`), mask: fields && { fieldPaths: fields } }));
+            for (const { found: document, missing } of answer) {
+                const name = document?.name || missing;
+                if (name) found.set(FirebaseManager.documentId(name), document ? FirebaseManager.plainFields(document) : null);
+            }
+        }));
+        return found;
+    }
+
+    /**
+     * The documents a query finds, with the named fields alone.
+     * @param {string} collectionId
+     * @param {Object} query
+     * @param {Array} [query.where] - [field, operator, value] with ==, in, >= or <= of the SDK; all of them hold
+     * @param {Array} [query.orderBy] - [field, 'asc' or 'desc']; `__name__` is the document's ID, the rest are among `fields`
+     * @param {number} [query.limit]
+     * @param {Object[]} [query.after] - `next` of the part before
+     * @param {string[]} [fields] - every field without it
+     * @returns {Promise<{rows: Object[], next: Object[]|null}>} rows are `{ id, ...fields }`; next: there is more after `limit`
+     * @throws when the server did not answer
+     */
+    async queryFields(collectionId, { where = [], orderBy = [], limit, after }, fields) {
+        const OPERATORS = { '==': 'EQUAL', in: 'IN', '>=': 'GREATER_THAN_OR_EQUAL', '<=': 'LESS_THAN_OR_EQUAL' };
+        const field = fieldPath => ({ fieldPath });
+        const answer = await FirebaseManager.askRest('runQuery', () => ({ structuredQuery: {
+            from: [{ collectionId }],
+            select: fields && { fields: fields.map(field) },
+            where: where.length ? { compositeFilter: { op: 'AND', filters: where.map(([name, operator, value]) => (
+                { fieldFilter: { field: field(name), op: OPERATORS[operator], value: FirebaseManager.restValue(value) } })) } } : undefined,
+            orderBy: orderBy.map(([name, direction]) => ({ field: field(name), direction: direction === 'asc' ? 'ASCENDING' : 'DESCENDING' })),
+            limit: limit && limit + 1,
+            startAt: after ? { values: after, before: false } : undefined
+        } }));
+        const found = answer.flatMap(({ document }) => document || []);
+        const documents = found.slice(0, limit);
+        const last = documents.at(-1);
+        return {
+            rows: documents.map(document => ({ ...FirebaseManager.plainFields(document), id: FirebaseManager.documentId(document.name) })),
+            next: found.length > documents.length
+                ? orderBy.map(([name]) => (name === '__name__' ? { referenceValue: last.name } : last.fields[name]))
+                : null
+        };
+    }
+
+    static documentId(name) {
+        return name.slice(name.lastIndexOf('/') + 1);
+    }
+
+    /** A plain value in the REST form. */
+    static restValue(value) {
+        if (Array.isArray(value)) return { arrayValue: { values: value.map(FirebaseManager.restValue) } };
+        if (value instanceof Date) return { timestampValue: value.toISOString() };
+        if (typeof value === 'boolean') return { booleanValue: value };
+        if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+        return { stringValue: value };
+    }
+
+    /** The REST form of a map's fields as plain values; a time stays ISO text. */
+    static plainFields({ fields = {} }) {
+        const plain = value => {
+            const [[type, raw]] = Object.entries(value);
+            if (type === 'integerValue' || type === 'doubleValue') return Number(raw);
+            if (type === 'mapValue') return FirebaseManager.plainFields(raw);
+            if (type === 'arrayValue') return (raw.values || []).map(plain);
+            return raw;
+        };
+        return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, plain(value)]));
     }
 
     /**
@@ -618,6 +776,12 @@ class FirebaseManager {
                 authUrl.searchParams.set('redirect_uri', redirectUri);
                 authUrl.searchParams.set('scope', scopes);
 
+                const fail = message => reject(Object.assign(new Error(message), {
+                    // Chrome's words for a window closed before the end and for a page that did not open.
+                    code: /did not approve|access_denied/i.test(message) ? 'auth/popup-closed-by-user'
+                        : /could not be loaded/i.test(message) ? 'auth/network-request-failed' : 'auth/internal-error'
+                }));
+
                 chrome.identity.launchWebAuthFlow(
                     {
                         url: authUrl.href,
@@ -625,27 +789,14 @@ class FirebaseManager {
                     },
                     (responseUrl) => {
                         if (chrome.runtime.lastError) {
-                            reject(new Error(chrome.runtime.lastError.message));
+                            fail(chrome.runtime.lastError.message);
                             return;
                         }
 
-                        if (!responseUrl) {
-                            reject(new Error('No response URL received'));
-                            return;
-                        }
-
-                        let token;
-                        try {
-                            const url = new URL(responseUrl);
-                            const params = new URLSearchParams(url.hash.substring(1));
-                            token = params.get('access_token');
-                        } catch {
-                            reject(new Error('Failed to parse the response URL'));
-                            return;
-                        }
-
+                        const params = new URLSearchParams(URL.parse(responseUrl)?.hash.substring(1));
+                        const token = params.get('access_token');
                         if (!token) {
-                            reject(new Error('No access token in response'));
+                            fail(params.get('error') || 'No access token in response');
                             return;
                         }
 
@@ -701,19 +852,19 @@ class FirebaseManager {
     }
 
     /**
-     * Server-side count of a collection, optionally filtered by one string field equality.
+     * Server-side count of a collection, optionally of the documents with these values of fields.
      * The bundled compat SDK has no `count()`, so this uses the Firestore REST aggregation
-     * endpoint with the user's ID token: the same security rules apply, it costs one read per
-     * thousand matching entries and downloads no document. Resolves to null when unavailable.
+     * endpoint: the same security rules apply (the user's ID token goes along once they are signed in), it
+     * costs one read per thousand matching entries and downloads no document. Resolves to null when unavailable.
      * @param {string} collectionId
-     * @param {{field: string, value: string}} [where]
+     * @param {{field: string, value: string|boolean}|Array<{field: string, value: string|boolean}>} [where]
      * @returns {Promise<number|null>}
      */
-    async countDocuments(collectionId, where = null) {
+    async countDocuments(collectionId, where = []) {
         try {
             if (!this.db) return null;
-            let query = this.db.collection(collectionId);
-            if (where) query = query.where(where.field, '==', where.value);
+            const filters = [where].flat().filter(Boolean);
+            const query = filters.reduce((all, { field, value }) => all.where(field, '==', value), this.db.collection(collectionId));
             if (typeof query.count === 'function') {
                 const snapshot = await query.count().get();
                 return snapshot.data().count;
@@ -721,20 +872,19 @@ class FirebaseManager {
 
             const user = this.getCurrentUser?.() || this.auth?.currentUser;
             const projectId = typeof firebase !== 'undefined' ? firebase.app?.().options?.projectId : null;
-            if (!user?.getIdToken || !projectId) return null;
+            if (!projectId) return null;
 
             const structuredQuery = { from: [{ collectionId }] };
-            if (where) {
-                structuredQuery.where = {
-                    fieldFilter: { field: { fieldPath: where.field }, op: 'EQUAL', value: { stringValue: String(where.value) } }
-                };
+            if (filters.length) {
+                structuredQuery.where = { compositeFilter: { op: 'AND', filters: filters.map(({ field, value }) => (
+                    { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: FirebaseManager.restValue(value) } })) } };
             }
-            const idToken = await user.getIdToken();
+            const idToken = await user?.getIdToken();
             const response = await fetch(
                 `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents:runAggregationQuery`,
                 {
                     method: 'POST',
-                    headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+                    headers: { ...(idToken && { Authorization: `Bearer ${idToken}` }), 'Content-Type': 'application/json' },
                     body: JSON.stringify({ structuredAggregationQuery: { structuredQuery, aggregations: [{ alias: 'total', count: {} }] } })
                 }
             );
@@ -757,7 +907,7 @@ class FirebaseManager {
             const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : null;
             if (!storage) return;
             const indexKey = 'profile_cache_index';
-            const keys = new Set(['profile_cache', indexKey]);
+            const keys = new Set(['profile_cache', 'cached_is_admin', indexKey]);
             const indexResult = await storage.get([indexKey]);
             Object.keys(indexResult[indexKey] || {}).forEach(uid => keys.add(`profile_cache_${uid}`));
             let storedKeys;
@@ -906,7 +1056,30 @@ class FirebaseManager {
         } catch { /* the next recompute clears it */ }
     }
 
-    async waitForAuthReady(timeoutMs = 1000) {
+    /**
+     * The account whose sign-in this browser keeps, null for a guest. Firebase checks a kept sign-in
+     * over the network, and what this browser has for the account can be on screen by then.
+     */
+    async savedUserId() {
+        return (await this.savedUser())?.uid || null;
+    }
+
+    /** The same account as this browser keeps it: { uid, displayName, photoURL, … } or null. */
+    async savedUser() {
+        try {
+            return (await chrome.storage.local.get('user')).user || null;
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * The signed-in user once Firebase has settled, null for a guest. Without `timeoutMs` a saved
+     * sign-in gets 15 seconds: Firebase checks it over the network, and an earlier answer would
+     * show a signed-in user the guest's page.
+     */
+    async waitForAuthReady(timeoutMs = 0) {
+        if (!this.isAuthReady && !timeoutMs) timeoutMs = await this.savedUserId() ? 15000 : 1000;
         if (this.isAuthReady) {
             return this.getCurrentUser();
         }
@@ -936,6 +1109,18 @@ class FirebaseManager {
                 });
             }
         });
+    }
+
+    /**
+     * Who opened the page: the user, or null for a guest. A saved sign-in that could not be
+     * brought back in time is neither, so it fails like any other read without an answer.
+     */
+    async getVisitor() {
+        const user = await this.waitForAuthReady();
+        if (!user && !this.isAuthReady && await this.savedUserId()) {
+            throw Object.assign(new Error('The saved sign-in was not restored in time'), { code: 'unavailable' });
+        }
+        return user;
     }
 
     // Report System Methods
@@ -1016,7 +1201,8 @@ class FirebaseManager {
         }
     }
 
-    listenToReports(callback) {
+    /** `onError`: the database closed the subscription, nothing comes after it. */
+    listenToReports(callback, onError) {
         try {
             if (!this.isInitialized) throw new Error('Firebase not initialized');
             
@@ -1032,7 +1218,7 @@ class FirebaseManager {
                         });
                     });
                     callback(reports);
-                });
+                }, onError);
         } catch (error) {
             console.error('Error listening to reports:', error);
             throw error;
@@ -1095,21 +1281,6 @@ class FirebaseManager {
         }
     }
 
-    // Initialize service instances
-    initializeServices() {
-        this.movieCacheService = new MovieCacheService(this);
-        this.ratingService = new RatingService(this);
-        this.commentReactionService = typeof CommentReactionService !== 'undefined'
-            ? new CommentReactionService(this)
-            : null;
-        this.userService = new UserService(this);
-        this.kinopoiskService = new KinopoiskService();
-        this.ratingsCacheService = new RatingsCacheService(this);
-        this.watchlistService = new WatchlistService(this);
-        this.favoriteService = new FavoriteService(this);
-        this.watchingService = new WatchingService(this);
-    }
-
     // Get service instances
     getMovieCacheService() {
         if (!this.movieCacheService) {
@@ -1124,6 +1295,10 @@ class FirebaseManager {
                 throw new Error('RatingService class not found. Check if RatingService.js is loaded.');
             }
             this.ratingService = new RatingService(this);
+            // A page closed in the middle of saving a rating left the rest to this one.
+            this.waitForAuthReady()
+                .then(user => user && this.ratingService.finishSaves(user))
+                .catch(error => console.warn('[FirebaseManager] An unfinished rating save was not ended:', error));
         }
         return this.ratingService;
     }
@@ -1178,16 +1353,6 @@ class FirebaseManager {
         return this.ratingsCacheService;
     }
 
-    getWatchlistService() {
-        if (!this.watchlistService) {
-            if (typeof WatchlistService === 'undefined') {
-                throw new Error('WatchlistService class not found. Check if WatchlistService.js is loaded.');
-            }
-            this.watchlistService = new WatchlistService(this);
-        }
-        return this.watchlistService;
-    }
-
     getFavoriteService() {
         if (!this.favoriteService) {
             if (typeof FavoriteService === 'undefined') {
@@ -1196,16 +1361,6 @@ class FirebaseManager {
             this.favoriteService = new FavoriteService(this);
         }
         return this.favoriteService;
-    }
-
-    getWatchingService() {
-        if (!this.watchingService) {
-            if (typeof WatchingService === 'undefined') {
-                throw new Error('WatchingService class not found. Check if WatchingService.js is loaded.');
-            }
-            this.watchingService = new WatchingService(this);
-        }
-        return this.watchingService;
     }
 
     getHomeCacheService() {

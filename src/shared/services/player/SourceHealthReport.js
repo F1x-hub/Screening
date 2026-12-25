@@ -17,7 +17,8 @@
     const SENT_KEY = 'sourceHealthReportV1';
     const START_DELAY_MS = 20000;
     const MAX_COUNT = 10000;
-    // The providers the rules accept, in the order of PlayerMetrics' vocabulary.
+    // The providers the rules accept, in the order of PlayerMetrics' vocabulary. HDRezka is no
+    // longer a source; its name goes when the rules are next changed.
     const PROVIDERS = Object.freeze(['animego', 'aniliberty', 'dreamcast', 'animevost', 'vidlink', 'vidfast',
         'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'hdrezka',
         'collaps', 'alloha', 'veoveo', 'kodik', 'torrent']);

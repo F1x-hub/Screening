@@ -23,17 +23,9 @@ const VALID_SOURCES = new Set([
     'BROADCAST'
 ]);
 
-/*
- * «Досмотрено» for the resume target. An episode counts as watched through once the
- * position reaches 90% of its length or the remaining part is no longer than the credits
- * tail: an anime ending (about 1:30) plus the preview and a dub studio's closing card is
- * 2.5-3 min, so 3 min, but never more than 15% of the episode (a 10-minute short keeps
- * 1:30). Content of 2 min or less is never judged by position. Films are not affected.
- */
-const EPISODE_WATCHED_RATIO = 0.9;
-const EPISODE_CREDITS_TAIL_S = 180;
-const EPISODE_CREDITS_TAIL_MAX_SHARE = 0.15;
-const EPISODE_MIN_JUDGED_DURATION_S = 120;
+/** «Досмотрено» is one rule for every page: ProgressService.js. */
+const isWatchedThrough = (...args) => (typeof ProgressService !== 'undefined' ? ProgressService
+    : typeof require !== 'undefined' ? require('../ProgressService.js').ProgressService : { isWatchedThrough: () => false }).isWatchedThrough(...args);
 
 function episodeNumberOf(ep) {
     return Number(ep?.episode_number ?? ep?.episodeNumber ?? ep?.number);
@@ -177,20 +169,6 @@ function countFields(season, count) {
 }
 
 /**
- * Whether a series position is at the end of its episode (see EPISODE_WATCHED_RATIO).
- * `durationSeconds` is the stored length or, without one, the catalogue runtime; with
- * neither the answer is false: a position is never guessed into a finished episode.
- */
-function isEpisodeWatchedThrough(progress, durationSeconds = null) {
-    if (!progress || progress.season == null || progress.episode == null) return false;
-    const duration = Number(progress.duration) > 0 ? Number(progress.duration) : Number(durationSeconds) || 0;
-    const position = Number(progress.timestamp) || 0;
-    if (!(duration > EPISODE_MIN_JUDGED_DURATION_S) || !(position > 0)) return false;
-    const tail = Math.min(EPISODE_CREDITS_TAIL_S, duration * EPISODE_CREDITS_TAIL_MAX_SHARE);
-    return position >= duration * EPISODE_WATCHED_RATIO || duration - position <= tail;
-}
-
-/**
  * The announced but unaired episode right after the given one (`movie.nextEpisode` from
  * TMDB), or null: the next episode in the same season, or episode 1 of the next season.
  */
@@ -202,6 +180,28 @@ function getUpcomingSuccessor(movie, seasonNumber, episodeNumber, now = new Date
     const follows = (next.seasonNumber === season && next.episodeNumber === episode + 1)
         || (next.seasonNumber > season && next.episodeNumber === 1);
     return follows ? next : null;
+}
+
+/**
+ * TMDB names a series' last and next episodes once for the whole title, and late: with two episodes out on one day «the
+ * next one» stays the first of them until tomorrow. A loaded season knows the day of each of its episodes.
+ * @returns {{ lastEpisode: Object, nextEpisode: Object|null }|null} null when the season has nothing newer to say
+ */
+function settleEpisodeRefs(movie, seasonNumber, episodes, now = new Date()) {
+    const season = Number(seasonNumber);
+    const known = [movie?.lastEpisode, movie?.nextEpisode].map(plainEpisodeRef)
+        .filter(ref => ref && isAirDateReached(ref.airDate, now) !== false).reduce(laterEpisode, null);
+    if (!known || !(season > 0) || !Array.isArray(episodes)) return null;
+    const dated = episodes.map(ep => ({ ...ep, seasonNumber: season, episodeNumber: episodeNumberOf(ep) }));
+    const last = dated.filter(ep => isEpisodeAired(ep, now) === true).reduce(laterEpisode, null);
+    if (!last || laterEpisode(known, last) === known) return null;
+    const next = plainEpisodeRef(movie.nextEpisode);
+    const stillAhead = next && isAirDateReached(next.airDate, now) === false && laterEpisode(last, next) === next;
+    return {
+        lastEpisode: last,
+        nextEpisode: stillAhead ? movie.nextEpisode
+            : dated.find(ep => ep.episodeNumber > last.episodeNumber && isEpisodeAired(ep, now) === false) || null
+    };
 }
 
 /**
@@ -428,8 +428,8 @@ function resolveWatchTarget(movie, progress = null, options = {}) {
         initialTimestamp: normProgress.timestamp || 0,
         reason: 'RESUME_IN_PROGRESS'
     };
-    const watchedThrough = !normProgress.completed
-        && isEpisodeWatchedThrough(normProgress, options.episodeDurationSeconds);
+    const watchedThrough = !normProgress.completed && normProgress.season != null && normProgress.episode != null
+        && isWatchedThrough(normProgress, options.episodeDurationSeconds);
     if (!normProgress.completed && !watchedThrough) return resume;
 
     // 3. Completed (or watched through) progress -> resolve adjacent next episode
@@ -710,8 +710,7 @@ if (typeof window !== 'undefined') {
     window.resolveWatchTarget = resolveWatchTarget;
     window.resolveAdjacentEpisode = resolveAdjacentEpisode;
     window.EpisodeRelease = Object.freeze({
-        isAirDateReached, isEpisodeAired, getReleasedEpisodes, getReleasedSeasons,
-        isEpisodeWatchedThrough, getUpcomingSuccessor
+        isAirDateReached, isEpisodeAired, getReleasedEpisodes, getReleasedSeasons, getUpcomingSuccessor, settleEpisodeRefs
     });
     window.VALID_PLAYBACK_MEDIA_TYPES = VALID_MEDIA_TYPES;
     window.VALID_PLAYBACK_SOURCES = VALID_SOURCES;
@@ -727,10 +726,8 @@ if (typeof module !== 'undefined' && module.exports) {
         isEpisodeAired,
         getReleasedEpisodes,
         getReleasedSeasons,
-        isEpisodeWatchedThrough,
         getUpcomingSuccessor,
-        EPISODE_WATCHED_RATIO,
-        EPISODE_CREDITS_TAIL_S,
+        settleEpisodeRefs,
         VALID_MEDIA_TYPES,
         VALID_SOURCES
     };

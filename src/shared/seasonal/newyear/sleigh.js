@@ -4,6 +4,7 @@
  * secondary motion, and the whole team follows one path through the sky, so it
  * bends like a ribbon instead of sliding as a single picture. Art colors are part
  * of the illustration, like the season's pictures, and do not follow the theme.
+ * Drawn in the season's worker (sky.js).
  */
 (function (g) {
     'use strict';
@@ -610,7 +611,7 @@
     function Flight(canvas, o) {
         const S = g.NyArt.sprites;
         let W = o.W, H = o.H;
-        const dpr = Math.min(g.devicePixelRatio || 1, o.maxDpr || 1.5);
+        const dpr = Math.min(o.dpr, 1.5);
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
         const x = canvas.getContext('2d');
@@ -621,9 +622,7 @@
         /* Painted once, at a size that stays sharp at the largest scale of the flight. */
         const q = 3;
         const paintSprite = (x0, y0, w, h, fn) => {
-            const c = document.createElement('canvas');
-            c.width = w * q;
-            c.height = h * q;
+            const c = new OffscreenCanvas(w * q, h * q);
             const k = c.getContext('2d');
             k.scale(q, q);
             k.translate(-x0, -y0);
@@ -644,8 +643,7 @@
 
         let path = null, d = 0, active = false, gait = 0, now = 0, onDone = null, lastHoof = [];
         const parts = [], ribbon = [];
-        const base = o.speed || 240;
-        let ribbonEvery = 0;
+        let speed = 0, ribbonEvery = 0;
 
         function emit(px, py, vx, vy, life, size, kind) {
             if (parts.length > 500) return;
@@ -851,35 +849,22 @@
             gait += dt * (o.gait || 1.55);
             if (active) {
                 pathAt(path, d, lead);
-                d += base * (lead.s / 0.72) * dt;
+                d += speed * lead.s * dt;
                 pathAt(path, d - GAP * PAIRS * lead.s - SLEIGH * lead.s, sleighAt);
                 if (d > path.total + 400 || sleighAt.x > W + 340 || sleighAt.y < -320) {
                     active = false;
                 }
             }
-            if (active || parts.length || ribbon.length) {
-                draw(dt);
-                return true;
-            }
-            canvas.style.visibility = 'hidden';
-            if (onDone) {
-                const fn = onDone;
-                onDone = null;
-                fn();
-            }
-            return false;
+            if (active || parts.length || ribbon.length) draw(dt);
+            else onDone();
         }
 
         return {
-            get active() { return active || parts.length > 0 || ribbon.length > 0; },
-            start(points, done) {
-                path = buildPath(points);
-                d = 0;
+            start(route, done) {
+                path = buildPath(route.points);
+                speed = route.speed;
                 active = true;
-                onDone = done || null;
-                parts.length = 0;
-                ribbon.length = 0;
-                canvas.style.visibility = 'visible';
+                onDone = done;
             },
             update,
             resize(width, height) {
@@ -887,32 +872,26 @@
                 H = height;
                 canvas.width = Math.round(W * dpr);
                 canvas.height = Math.round(H * dpr);
-            },
-            /* Jumps to a point of the flight: used to inspect a moment. */
-            seek(u) {
-                d = path.total * u;
-                active = true;
-                canvas.style.visibility = 'visible';
-                return d;
             }
         };
     }
 
-    /* The route depends on where the free band of sky is on this page and how wide it is. */
-    function route(W, y, compact) {
-        if (compact) {
-            const k = W / 390;
-            return [
-                [-150, y - 150, 0.24], [40, y - 60, 0.31], [195, y + 2, 0.4], [340, y - 26, 0.46],
-                [560, y - 150, 0.56], [860, y - 340, 0.66], [1300, y - 620, 0.72]
-            ].map(p => [p[0] * k, p[1], p[2]]);
-        }
-        const k = W / 1920, sk = clamp(Math.sqrt(k), 0.72, 1.18);
-        return [
-            [-300, y - 340, 0.34], [110, y - 230, 0.44], [430, y - 60, 0.6], [800, y + 6, 0.7],
-            [1240, y + 4, 0.74], [1620, y - 74, 0.92], [1900, y - 270, 1.2], [2460, y - 600, 1.6], [3200, y - 980, 1.9]
-        ].map(p => [p[0] * k, p[1], p[2] * sk]);
+    /* The route follows the free band of sky on this page. The team is as large as the band
+       allows: from Santa's hat to the lowest hoof it is 219 units tall, 61 of them below the
+       path, and a smaller one flies a little slower. */
+    function route(W, [top, bottom], compact) {
+        const full = compact ? 0.4 : 0.72;
+        const scale = clamp((bottom - top) / 219, 0.3, full), sk = scale / full;
+        const y = bottom - 61 * scale, k = W / (compact ? 390 : 1920);
+        const points = compact ? [
+            [-150, y - 150, 0.24], [40, y - 60, 0.31], [195, y, 0.4], [340, y - 28, 0.46],
+            [560, y - 150, 0.56], [860, y - 340, 0.66], [1300, y - 620, 0.72]
+        ] : [
+            [-300, y - 340, 0.34], [110, y - 230, 0.44], [430, y - 60, 0.6], [800, y, 0.7],
+            [1240, y, 0.72], [1620, y - 74, 0.92], [1900, y - 270, 1.2], [2460, y - 600, 1.6], [3200, y - 980, 1.9]
+        ];
+        return { points: points.map(p => [p[0] * k, p[1], p[2] * sk]), speed: (compact ? 128 : 333) / Math.sqrt(sk) };
     }
 
     g.NySleigh = { Flight, route };
-})(window);
+})(self);

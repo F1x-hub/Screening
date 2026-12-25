@@ -30,11 +30,13 @@ function managerHarness(extra = {}) {
     const listeners = {};
     const window = { location: { search: '?movieId=101&embedded=true&broadcastStart=1000&mediaType=tv-series&seasonNumber=0&episodeNumber=2', origin: 'chrome-extension://test' },
         addEventListener(type, fn) { listeners[type] = fn; } };
-    const firebaseManager = { isAuthReady: true, waitForAuthReady: async () => {}, isAuthenticated: () => true, getCurrentUser: () => ({ uid: 'fixture' }) };
+    const firebaseManager = { isAuthReady: true, getVisitor: async () => ({ uid: 'fixture' }), savedUserId: async () => 'fixture',
+        getMovieCacheService: () => ({ getCachedMovie: async () => null }), isAuthenticated: () => true, getCurrentUser: () => ({ uid: 'fixture' }) };
     window.firebaseManager = firebaseManager;
     const context = vm.createContext({ window, document: { addEventListener() {} },
         URLSearchParams, setTimeout, clearTimeout, console: silentConsole, firebaseManager,
         chrome: { storage: { local: { get: async () => ({}) } } }, ...extra });
+    vm.runInContext(read('src/shared/services/player/PlayerLocale.js'), context);
     vm.runInContext(readMovieDetailsFiles().map(file => file.source.replace(/^import .*;\r?$/gm, '')).join('\n'), context);
     const manager = Object.create(window.MovieDetailsManager.prototype);
     return { manager, listeners, context, window };
@@ -48,7 +50,7 @@ test('broadcast URL installs S0E2 before cache, preload and autoplay; personal r
     const seen = [];
     const inspect = phase => { const selection = controller.getSelection(); assert.equal(selection.seasonNumber, 0); assert.equal(selection.episodeNumber, 2); assert.equal(selection.initialTimestamp, 0); seen.push(phase); };
     Object.assign(manager, { playbackController: controller, progressService: { getProgress: async () => { personalReads++; return { season: '9 сезон', episode: '9 серия', timestamp: 800 }; } },
-        elements: {}, isEmbedded: true, startBroadcastLock() { this.broadcastLock = {}; }, setProtectedControlsEnabled() {},
+        elements: {}, isEmbedded: true, startBroadcastLock() { this.broadcastLock = {}; },
         loadSpeculativeCachedMovie: async () => { inspect('cache'); return null; },
         loadMovieById: async () => { manager.selectedMovie = { kinopoiskId: 101, nameRu: 'Сериал', isSeries: true }; manager.hydrateBroadcastSelection(manager.selectedMovie); },
         initPlayerRegistry: () => inspect('registry'), preloadAllPlayers: () => inspect('preload'), probeSourceAvailability: () => {}, handleWatchClick: () => inspect('autoplay') });

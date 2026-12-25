@@ -274,7 +274,8 @@ export function watchedPosition(progress, ratedKeys) {
 
 /**
  * Rated episode keys per series, read with `service.getEpisodeRatings(userId, id)`
- * (SeriesEpisodeRatingService), a few at a time. A title that cannot be read is left out.
+ * (SeriesEpisodeRatingService), a few at a time: an empty list for a series without rated
+ * episodes. A title that cannot be read is left out.
  */
 export async function readRatedEpisodes(service, userId, ids, { concurrency = 6 } = {}) {
     const result = {};
@@ -285,8 +286,7 @@ export async function readRatedEpisodes(service, userId, ids, { concurrency = 6 
             const id = queue.shift();
             try {
                 const state = await service.getEpisodeRatings(userId, Number(id));
-                const keys = Object.keys(state?.episodes || {});
-                if (keys.length) result[id] = keys;
+                result[id] = Object.keys(state?.episodes || {});
             } catch { /* this title keeps the player's position only */ }
         }
     };

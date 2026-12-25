@@ -2,7 +2,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { AnimeGoAdapter } = require('../src/shared/services/player/adapters/AnimeGoAdapter');
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
-const { readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running AnimeGoAdapter tests...');
 
@@ -79,10 +78,6 @@ console.log('🧪 Running AnimeGoAdapter tests...');
     assert.ok(html.indexOf('adapters/AnimeGoAdapter.js') > html.indexOf('adapters/BasePlaybackAdapter.js')
         && html.indexOf('adapters/AnimeGoAdapter.js') < html.indexOf('player/PlaybackController.js'),
     'the adapter loads before the controller registers default adapters');
-
-    const movieDetails = readMovieDetailsSource();
-    assert.match(movieDetails, /else if \(adapter\?\.supportsInPlaceSelection\?\.\(\) === true[\s\S]{0,700}nativeSelectionApplied = applyResult\.status === 'APPLIED';/,
-        'a manually mounted AnimeGo player applies episode changes in place before remounting');
 
     const cleaner = fs.readFileSync('content-scripts/player-cleaner.js', 'utf8');
     assert.match(cleaner, /permanentVideo\?\.dataset\?\.canonicalEpisodeNav === 'true'\s*&& isExtensionPageContext\(\)/);

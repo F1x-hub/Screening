@@ -11,7 +11,6 @@ import { ChessOnlineView } from './ChessOnlineView.js';
 const LEVELS = [1, 2, 3, 4, 5, 6];
 const CLOCKS = ['3+2', '5+3', '10+5', '15+10', 'none'];
 const SEARCH_DEBOUNCE_MS = 300;
-const TOAST_MS = 3200;
 
 const TICK = '<svg data-icon="CHECK" aria-hidden="true" width="12" height="12" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>';
 
@@ -32,9 +31,12 @@ class ChessPage {
         this.savedBotGame = null;
         this.botStart = null;
         this.uid = null;
+        // The account this browser keeps, while its sign-in is being confirmed.
+        this.savedUser = null;
         this.started = false;
-        this.player = null;
-        this.lobby = null;
+        // Undefined until the database answers.
+        this.player = undefined;
+        this.lobby = undefined;
         this.view = 'loading';
         this.gameView = null;
         this.unsubscribePlayer = null;
@@ -43,7 +45,6 @@ class ChessPage {
         this.searchToken = 0;
         this.searchResults = null;
         this.searchError = null;
-        this.toastTimer = null;
         this.touchTimer = null;
         this.attention = null;
         this.channel = null;
@@ -54,7 +55,6 @@ class ChessPage {
             loading: byId('chessLoading'),
             lobby: byId('chessLobby'),
             game: byId('chessGame'),
-            toast: byId('chessToast'),
             mute: byId('chessMuteBtn'),
             muteLabel: byId('chessMuteLabel'),
             levels: byId('chessLevels'),
@@ -85,22 +85,31 @@ class ChessPage {
         i18n.translatePage();
         this.baseTitle = tc('page_title');
         document.title = this.baseTitle;
-        [this.prefs, this.botStats, this.savedBotGame] = await Promise.all([
+        const manager = globalThis.firebaseManager;
+        [this.prefs, this.botStats, this.savedUser] = await Promise.all([
             this.store.loadPrefs(),
             this.store.loadStats(),
-            this.store.loadBotGame()
+            manager?.savedUser?.()
         ]);
         this.bindEvents();
         this.updateMute();
         this.openChannel();
-        const manager = globalThis.firebaseManager;
-        await manager?.waitForAuthReady?.(10000);
         window.addEventListener('authStateChanged', () => this.onAuthChanged());
         window.addEventListener('popstate', () => this.route());
         chrome.runtime?.onMessage?.addListener?.(message => {
             if (message?.type === 'SETTINGS_UPDATED' && message.settings?.language) this.reloadLocale();
         });
-        this.onAuthChanged();
+        // The bot needs no account: its games and the lobby do not wait for the sign-in.
+        this.route();
+        try {
+            await manager?.getVisitor?.();
+            this.onAuthChanged();
+        } catch (error) {
+            console.warn('[Chess] the sign-in was not confirmed', error);
+            if (this.started) return;
+            if (this.view === 'loading') this.showView('lobby');
+            Utils.showToast(this.describeError(error), 'error');
+        }
     }
 
     async reloadLocale() {
@@ -150,14 +159,15 @@ class ChessPage {
         this.elements.mute.title = label;
     }
 
-    /** Other extension pages ask here before announcing a turn in a game already open. */
+    /** The notices of networked games ask here what the person already sees (BattleshipNotifier.openPages). */
     openChannel() {
         if (typeof BroadcastChannel !== 'function') return;
         this.channel = new BroadcastChannel(CHESS_CHANNEL);
-        this.channel.addEventListener('message', event => {
-            if (event.data?.type === 'ping') {
-                this.channel.postMessage({ type: 'pong', id: event.data.id, gameId: this.gameView?.gameId || null });
-            }
+        this.channel.addEventListener('message', ({ data }) => {
+            if (data?.type !== 'ping') return;
+            const { gameId, doc } = this.gameView || {};
+            const shown = document.hidden ? [] : [gameId, doc?.rematchGameId].filter(Boolean);
+            this.channel.postMessage({ type: 'pong', id: data.id, gameId, shown, lobby: !document.hidden && this.view === 'lobby' });
         });
     }
 
@@ -168,6 +178,7 @@ class ChessPage {
         const uid = globalThis.firebaseManager?.auth?.currentUser?.uid || null;
         if (this.started && uid === this.uid) return;
         this.started = true;
+        this.savedUser = null;
         this.teardownSession();
         this.uid = uid;
         if (uid) {
@@ -183,7 +194,8 @@ class ChessPage {
             this.service.ping().catch(() => {});
             this.touchTimer = setInterval(() => this.touchOpenGames(), TOUCH_INTERVAL_MS);
         }
-        this.route(true);
+        // A game against the bot goes on: it does not depend on the account.
+        this.route(!(this.gameView instanceof ChessBotView));
     }
 
     teardownSession() {
@@ -197,18 +209,23 @@ class ChessPage {
             this.gameView.destroy();
             this.gameView = null;
         }
-        this.player = null;
-        this.lobby = null;
+        this.player = undefined;
+        this.lobby = undefined;
     }
 
     route(force = false) {
         const params = new URLSearchParams(location.search);
         const gameId = normalizeGameCode(params.get('game'));
         if (gameId) {
+            if (this.savedUser) {
+                // An online game opens once the sign-in is confirmed.
+                this.showView('loading');
+                return;
+            }
             if (!this.uid) {
                 this.closeGameView();
                 this.showView('lobby');
-                this.toast(tc('guest.online_link'));
+                Utils.showToast(tc('guest.online_link'));
                 return;
             }
             if (!force && this.gameView?.gameId === gameId) return;
@@ -252,7 +269,7 @@ class ChessPage {
             prefs: this.prefs,
             onPrefs: patch => this.savePrefs(patch),
             onNavigate: target => this.navigate(target),
-            onToast: (text, tone) => this.toast(text, tone),
+            onToast: (text, tone) => Utils.showToast(text, tone),
             onSubtitle: text => { if (this.view === 'game' && text) this.elements.subtitle.textContent = text; },
             onAttention: state => {
                 this.attention = state;
@@ -273,7 +290,7 @@ class ChessPage {
         const level = start?.level ?? saved?.level ?? this.prefs.level;
         const playerColor = start?.color ?? saved?.playerColor ?? this.resolveBotSide();
         this.showView('game');
-        const user = globalThis.firebaseManager?.auth?.currentUser || null;
+        const user = globalThis.firebaseManager?.auth?.currentUser || this.savedUser;
         this.gameView = new ChessBotView({
             ...this.viewOptions(),
             store: this.store,
@@ -311,6 +328,12 @@ class ChessPage {
 
     async showView(view) {
         this.view = view;
+        if (view === 'lobby') {
+            // The game to go on with is a part of the lobby: known before the lobby shows.
+            this.savedBotGame = await this.store.loadBotGame();
+            if (this.view !== view) return;
+            this.renderLobby();
+        }
         for (const name of ['loading', 'lobby', 'game']) {
             this.elements[name].hidden = name !== view;
         }
@@ -328,8 +351,6 @@ class ChessPage {
                     this.renderLobby();
                 });
             }
-            this.savedBotGame = await this.store.loadBotGame();
-            this.renderLobby();
         } else {
             this.unsubscribeLobby?.();
             this.unsubscribeLobby = null;
@@ -345,16 +366,6 @@ class ChessPage {
         } else {
             document.title = this.baseTitle;
         }
-    }
-
-    toast(text, tone = 'info') {
-        const toast = this.elements.toast;
-        toast.textContent = text;
-        toast.dataset.tone = tone;
-        toast.setAttribute('role', tone === 'error' ? 'alert' : 'status');
-        toast.hidden = false;
-        clearTimeout(this.toastTimer);
-        this.toastTimer = setTimeout(() => { toast.hidden = true; }, tone === 'error' ? TOAST_MS * 1.5 : TOAST_MS);
     }
 
     describeError(error) {
@@ -403,7 +414,7 @@ class ChessPage {
         this.renderSides();
         this.renderBotRecord();
         this.renderResume();
-        const signedIn = Boolean(this.uid);
+        const signedIn = Boolean(this.uid || this.savedUser);
         this.elements.guest.hidden = signedIn;
         this.elements.onlineControls.hidden = !signedIn;
         this.elements.side.hidden = !signedIn;
@@ -498,6 +509,11 @@ class ChessPage {
         return rating ? ` · ${rating}` : '';
     }
 
+    /** The line of a list without rows. Until the database answers (`source` undefined) it only holds its place. */
+    emptyLine(source, text) {
+        return `<li class="chess-empty${source === undefined ? ' holds-place' : ''}">${escapeHtml(text)}</li>`;
+    }
+
     renderInvites() {
         const invites = Object.entries(this.player?.invites || {})
             .filter(([, invite]) => this.isLive(invite))
@@ -538,7 +554,7 @@ class ChessPage {
             .filter(([, summary]) => summary && this.isLive(summary))
             .sort(([, a], [, b]) => Number(b.updatedAtMs) - Number(a.updatedAtMs));
         if (!games.length) {
-            this.elements.myGames.innerHTML = `<li class="chess-empty">${escapeHtml(tc('lobby.my_games_empty'))}</li>`;
+            this.elements.myGames.innerHTML = this.emptyLine(this.player, tc('lobby.my_games_empty'));
             return;
         }
         this.elements.myGames.innerHTML = games.map(([gameId, summary]) => {
@@ -563,7 +579,7 @@ class ChessPage {
             .filter(([, entry]) => entry && this.isLive(entry))
             .sort(([, a], [, b]) => Number(b.createdAtMs) - Number(a.createdAtMs));
         if (!entries.length) {
-            this.elements.openGames.innerHTML = `<li class="chess-empty">${escapeHtml(tc('lobby.open_empty'))}</li>`;
+            this.elements.openGames.innerHTML = this.emptyLine(this.lobby, tc('lobby.open_empty'));
             return;
         }
         this.elements.openGames.innerHTML = entries.map(([gameId, entry]) => {
@@ -589,6 +605,7 @@ class ChessPage {
         const player = this.player;
         const stats = player?.stats || { played: 0, wins: 0, draws: 0, losses: 0 };
         const rating = Number(player?.rating) || 1200;
+        this.elements.stats.classList.toggle('holds-place', player === undefined);
         this.elements.stats.innerHTML = `
             <div><dt>${escapeHtml(tc('lobby.stats_rating'))}</dt><dd>${rating}</dd></div>
             <div><dt>${escapeHtml(tc('lobby.stats_wins'))}</dt><dd>${Number(stats.wins) || 0}</dd></div>
@@ -596,7 +613,7 @@ class ChessPage {
             <div><dt>${escapeHtml(tc('lobby.stats_losses'))}</dt><dd>${Number(stats.losses) || 0}</dd></div>`;
         const recent = Array.isArray(player?.recent) ? player.recent : [];
         if (!recent.length) {
-            this.elements.recent.innerHTML = `<li class="chess-empty">${escapeHtml(tc('lobby.recent_empty'))}</li>`;
+            this.elements.recent.innerHTML = this.emptyLine(player, tc('lobby.recent_empty'));
             return;
         }
         this.elements.recent.innerHTML = recent.slice(0, 8).map(entry => {
@@ -682,30 +699,22 @@ class ChessPage {
         try {
             await task();
         } catch (error) {
-            this.toast(this.describeError(error), 'error');
+            Utils.showToast(this.describeError(error), 'error');
         } finally {
             this.busy.delete(key);
             this.renderLobby();
         }
     }
 
-    async createGame(visibility, button) {
-        if (button?.disabled) return;
-        if (button) {
-            button.disabled = true;
-            button.classList.add('is-pending');
-        }
-        try {
-            const result = await this.service.create({ visibility, timeControl: this.prefs.timeControl, color: this.prefs.onlineSide });
-            this.navigate(result.gameId);
-        } catch (error) {
-            this.toast(this.describeError(error), 'error');
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.classList.remove('is-pending');
+    createGame(visibility, button) {
+        return Utils.whilePending(button, async () => {
+            try {
+                const result = await this.service.create({ visibility, timeControl: this.prefs.timeControl, color: this.prefs.onlineSide });
+                this.navigate(result.gameId);
+            } catch (error) {
+                Utils.showToast(this.describeError(error), 'error');
             }
-        }
+        });
     }
 
     async joinByCode() {
@@ -721,7 +730,7 @@ class ChessPage {
             this.navigate(code);
             return;
         }
-        await this.lobbyAction('join-code', async () => {
+        await Utils.whilePending(this.elements.joinForm.querySelector('[type="submit"]'), () => this.lobbyAction('join-code', async () => {
             try {
                 await this.service.join(code);
             } catch (error) {
@@ -730,7 +739,7 @@ class ChessPage {
             }
             this.elements.joinCode.value = '';
             this.navigate(code);
-        });
+        }));
     }
 
     async startBot() {
@@ -818,7 +827,7 @@ class ChessPage {
                         timeControl: this.prefs.timeControl,
                         color: this.prefs.onlineSide
                     });
-                    this.toast(tc('lobby.challenge_sent', { name }));
+                    Utils.showToast(tc('lobby.challenge_sent', { name }));
                     this.navigate(result.gameId);
                 });
                 break;

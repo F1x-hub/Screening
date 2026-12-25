@@ -21,37 +21,10 @@
 }
 
 .cal-filters { margin-bottom: 28px; }
-.cal-filters[hidden],
-#calendarViewSwitch[hidden] { display: none; }
 
-/* «Обновляется: N из M» */
-.cal-status-slot:empty { display: none; }
-
-.cal-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 16px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-variant-numeric: tabular-nums;
-}
-
-.cal-status-bar {
-    position: relative;
-    width: 160px;
-    height: 4px;
-    overflow: hidden;
-    border-radius: var(--radius-xs);
-    background: var(--ui-color-surface-strong);
-}
-
-.cal-status-bar i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: var(--ui-color-content);
-    transition: width var(--motion-duration-fast) var(--motion-ease-out);
+/* The count of the next 30 days takes two lines in a narrow window. */
+@media (width <= 560px) {
+    #calendarSubtitle { min-height: 2lh; }
 }
 
 .cal-content {
@@ -89,7 +62,8 @@
 .cal-link {
     display: inline-flex;
     align-items: center;
-    min-height: 24px;
+    min-height: 32px;
+    margin-block: -4px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-sm);
@@ -106,6 +80,9 @@
 .cal-link:hover { text-decoration-color: currentColor; }
 
 .cal-title-link {
+    display: inline-block;
+    margin-block: -5px;
+    padding-block: 5px;
     color: var(--ui-color-content);
     font-weight: 600;
     text-decoration: none;
@@ -131,11 +108,6 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-}
-
-.cal-thumb.is-empty {
-    border: 1px dashed var(--ui-color-border-hover);
-    background: transparent;
 }
 
 .cal-thumb--xs { width: 28px; }
@@ -305,7 +277,7 @@
 
 .cal-wmore {
     justify-self: start;
-    min-height: 24px;
+    min-height: 32px;
     margin-inline-start: -4px;
     padding: 0 4px;
     border: 0;
@@ -604,9 +576,10 @@
     .page-header.cal-head { align-items: flex-start; }
     .cal-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cal-wday { min-height: 0; }
-    .cal-aday { grid-template-columns: 56px minmax(0, 1fr); gap: var(--space-smd); }
-    .cal-aev { flex-wrap: wrap; }
-    .cal-aev-info { flex-basis: 160px; }
+    /* The day stands over its list, which takes the whole width. */
+    .cal-aday { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .cal-aday-date { position: static; display: flex; align-items: baseline; gap: var(--space-sm); }
+    .cal-aday-date .tag { align-self: center; margin-top: 0; }
     .cal-mgrid { gap: 4px; }
     .cal-mcell { min-height: 72px; padding: 4px; }
     .cal-mcell-stack .cal-thumb { width: 18px; }

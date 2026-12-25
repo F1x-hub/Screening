@@ -44,7 +44,13 @@ class MovieRatingsEnrichmentService {
         // A failed (not "not found") Kinopoisk search is retried soon.
         this.searchFailureRetryMs = 2 * 60 * 1000;
         this.maxCacheEntries = 1000;
-        this.maxCardsPerFlush = options.maxCardsPerFlush || 6;
+        // Titles looked for at once: a screen of new cards does not ask Kinopoisk all together.
+        this.maxTitleSearches = options.maxTitleSearches || 6;
+        // A search that goes on for longer has moved to a hidden page, which waits in the
+        // background's own queue, so its place here goes to the next title.
+        this.titlePlaceMs = options.titlePlaceMs ?? 1500;
+        this.titleSearches = 0;
+        this.titleQueue = [];
         // Cached ratings paint together with the card, so this delay only spaces
         // out network work while a list scrolls past.
         this.batchDelayMs = options.batchDelayMs ?? 120;
@@ -70,12 +76,21 @@ class MovieRatingsEnrichmentService {
         // future attempts while still preventing duplicate requests during
         // the current page lifetime.
         this.enrichmentSessionId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        this.traceEnabled = options.trace !== false;
+        this.traceEnabled = options.trace ?? MovieRatingsEnrichmentService.isTraceWanted();
         this.trace('constructed', {
-            maxCardsPerFlush: this.maxCardsPerFlush,
+            maxTitleSearches: this.maxTitleSearches,
             rootMargin: this.rootMargin,
             detailFallbackEnabled: this.enableDetailFallback
         });
+    }
+
+    /** Traces of every card are for diagnostics: localStorage 'movielist:debug-ratings' = '1'. */
+    static isTraceWanted() {
+        try {
+            return globalThis.localStorage?.getItem('movielist:debug-ratings') === '1';
+        } catch {
+            return false;
+        }
     }
 
     trace(event, details = {}) {
@@ -112,6 +127,7 @@ class MovieRatingsEnrichmentService {
             if (card?.isConnected !== false) continue;
             this.observer?.unobserve?.(card);
             this.pendingCards.delete(card);
+            this.leaveTitleQueue(card);
             this.trackedCards.delete(card);
         }
     }
@@ -225,28 +241,20 @@ class MovieRatingsEnrichmentService {
         if (this.pendingCards.size === 0 || this.flushTimer) return;
         this.flushTimer = setTimeout(() => {
             this.flushTimer = null;
-            this.flushPendingCards()
-                .catch(error => {
-                    console.warn('[MovieRatings] Visible card enrichment failed:', error.message);
-                })
-                .finally(() => this.schedulePendingFlush());
+            this.flushPendingCards().catch(error => {
+                console.warn('[MovieRatings] Visible card enrichment failed:', error.message);
+            });
         }, delay);
     }
 
     async flushPendingCards() {
         const startedAt = Date.now();
         const flushGeneration = this.lifecycleGeneration;
-        const pendingBefore = this.pendingCards.size;
-        const cards = Array.from(this.pendingCards).slice(0, this.maxCardsPerFlush);
-        cards.forEach(card => this.pendingCards.delete(card));
+        const cards = Array.from(this.pendingCards);
+        this.pendingCards.clear();
         if (cards.length === 0) return;
 
-        this.trace('flush:start', {
-            batchSize: cards.length,
-            pendingBefore,
-            pendingAfterDequeue: this.pendingCards.size,
-            cards: cards.map(card => this.cardTraceData(card))
-        });
+        this.trace('flush:start', { batchSize: cards.length, cards: cards.map(card => this.cardTraceData(card)) });
 
         const cache = await this.readCache();
         if (flushGeneration !== this.lifecycleGeneration) return;
@@ -337,44 +345,75 @@ class MovieRatingsEnrichmentService {
 
         if (candidates.length === 0) {
             if (repairedCache || invalidatedCacheKeys.length > 0) {
-                await this.writeCache(this.boundCache(cache), invalidatedCacheKeys);
+                await this.writeCache(cache, invalidatedCacheKeys);
             }
-            this.trace('flush:complete', {
-                durationMs: Date.now() - startedAt,
-                cacheOnly: true,
-                pendingRemaining: this.pendingCards.size
-            });
-            this.schedulePendingFlush();
+            this.trace('flush:complete', { durationMs: Date.now() - startedAt, cacheOnly: true });
             return;
         }
 
-        // A title whose identity is known paints and loads now: a slow search for the
-        // card next to it holds nothing back.
+        // A title whose identity is known paints and loads now. Each of the others is searched
+        // for on its own, those on screen first: a slow search holds back only its own card.
         const known = candidates.filter(candidate => Number(candidate.kpId) > 0);
-        const unknown = candidates.filter(candidate => !(Number(candidate.kpId) > 0));
+        const unknown = Map.groupBy(candidates.filter(candidate => !(Number(candidate.kpId) > 0)),
+            candidate => this.isCardInViewport(candidate.card));
         await Promise.all([
-            this.startCandidates(known, cache, invalidatedCacheKeys),
-            ...unknown.map(async candidate => this.startCandidates([await this.resolveIdentityDedup(candidate)], cache))
+            this.startCandidates(known, invalidatedCacheKeys),
+            ...[...(unknown.get(true) || []), ...(unknown.get(false) || [])].map(async candidate => {
+                const found = await this.findTitle(candidate);
+                if (found) await this.startCandidates([found]);
+            })
         ]);
+        await this.flushCacheWrite();
 
         this.trace('flush:complete', {
             durationMs: Date.now() - startedAt,
             processed: cards.length,
             cacheHits,
             partialCacheHits,
-            networkCandidates: candidates.length,
-            pendingRemaining: this.pendingCards.size
+            networkCandidates: candidates.length
         });
-        this.schedulePendingFlush();
+    }
+
+    /**
+     * Searches for the title once there is a place for it.
+     * @returns {Promise<Object|null>} null when the card left the screen before its turn
+     */
+    async findTitle(candidate) {
+        if (Number(candidate.item.kinopoiskId || candidate.item.movieId) > 0) return this.resolveIdentityDedup(candidate);
+        if (this.titleSearches < this.maxTitleSearches) {
+            this.titleSearches += 1;
+        } else {
+            const isWanted = await new Promise(resolve => { this.titleQueue.push({ card: candidate.card, resolve }); });
+            if (!isWanted) return null;
+        }
+        const search = this.resolveIdentityDedup(candidate);
+        let timer;
+        void Promise.race([search, new Promise(resolve => { timer = setTimeout(resolve, this.titlePlaceMs); })])
+            .catch(() => {})
+            .then(() => {
+                clearTimeout(timer);
+                const next = this.titleQueue.shift();
+                if (next) next.resolve(true);
+                else this.titleSearches -= 1;
+            });
+        return search;
+    }
+
+    /** @returns {boolean} true when the card was still waiting for its turn */
+    leaveTitleQueue(card) {
+        const index = this.titleQueue.findIndex(entry => entry.card === card);
+        if (index < 0) return false;
+        this.titleQueue.splice(index, 1)[0].resolve(false);
+        return true;
     }
 
     /**
      * Shows and stores what is known about these cards, then starts loading what is not.
      * @param {Array<Object>} candidates
-     * @param {Object} cache
      * @param {string[]} [removeKeys]
      */
-    async startCandidates(candidates, cache, removeKeys = []) {
+    async startCandidates(candidates, removeKeys = []) {
+        const cache = await this.readCache();
         const withIdentity = [];
         for (const candidate of candidates) {
             if (Number(candidate.kpId) > 0) {
@@ -387,9 +426,8 @@ class MovieRatingsEnrichmentService {
                 this.settleMissingIdentity(candidate, cache);
             }
         }
-        if (candidates.length > 0 || removeKeys.length > 0) {
-            await this.writeCache(this.boundCache(cache), removeKeys);
-        }
+        if (removeKeys.length > 0) await this.writeCache(cache, removeKeys);
+        else if (candidates.length > 0) this.scheduleCacheWrite();
         const enrichable = withIdentity.filter(candidate => this.isCardCurrent(candidate)
             && (candidate.needsRefresh === true || this.hasPendingProvider(candidate)));
         if (enrichable.length > 0) this.trackBackgroundWork(this.enrichProvidersInBackground(enrichable));
@@ -609,7 +647,7 @@ class MovieRatingsEnrichmentService {
     flushCacheWrite() {
         if (this.cacheWriteTimer) clearTimeout(this.cacheWriteTimer);
         this.cacheWriteTimer = null;
-        return this.writeCache(this.boundCache(this.cacheSnapshot || {}));
+        return this.writeCache(this.cacheSnapshot);
     }
 
     /**
@@ -764,7 +802,8 @@ class MovieRatingsEnrichmentService {
         const requestKey = this.requestKeyForCard(item, card);
         this.cancelledCardKeys.add(key);
         card.dataset.ratingsState = '';
-        if (notify && requestKey && globalThis.chrome?.runtime?.sendMessage) {
+        const isSearching = !this.leaveTitleQueue(card);
+        if (notify && isSearching && requestKey && globalThis.chrome?.runtime?.sendMessage) {
             try {
                 const response = globalThis.chrome.runtime.sendMessage({
                     type: 'KINOPOISK_OFFSCREEN_CANCEL',
@@ -821,6 +860,7 @@ class MovieRatingsEnrichmentService {
         this.observer?.disconnect?.();
         this.observer = null;
         this.pendingCards.clear();
+        this.titleQueue.splice(0).forEach(entry => entry.resolve(false));
         this.identityInFlight.clear();
         this.graphqlInFlight.clear();
         this.ratingsInFlight.clear();
@@ -873,7 +913,8 @@ class MovieRatingsEnrichmentService {
                 requestKey: this.identityRequestKey(candidate.item),
                 priority: this.requestPriority(candidate.card, 'visible-identity'),
                 sessionId: this.enrichmentSessionId,
-                reportFailure: true
+                reportFailure: true,
+                isWanted: () => !this.cancelledCardKeys.has(candidate.key)
             });
             if (result?.failed) {
                 this.trace('identity:search-failed', { ...this.cardTraceData(candidate.card), reason: result.reason });
@@ -1152,7 +1193,7 @@ class MovieRatingsEnrichmentService {
         if (record.kpRating > 0) card.dataset.kpRating = String(record.kpRating);
         if (record.imdbRating > 0) card.dataset.imdbRating = String(record.imdbRating);
         if (record.imdbId) card.dataset.imdbId = record.imdbId;
-        if (record.kpId > 0) card.dataset.movieId = String(record.kpId);
+        if (record.kpId > 0 && typeof MovieCard !== 'undefined') MovieCard.setMovieId(card, record.kpId);
         if (card.classList?.contains('featured-card')) {
             this.updateFeaturedRatings(card, record);
         } else if (typeof MovieCard !== 'undefined' && MovieCard.updateCompactRatings) {
@@ -1179,7 +1220,6 @@ class MovieRatingsEnrichmentService {
         const overlay = card?.querySelector?.('.featured-badge-overlay');
         if (!overlay) return false;
 
-        const badges = [];
         const kpRating = Number(record?.kpRating) || 0;
         const imdbRating = Number(record?.imdbRating) || 0;
         const kpPending = record?.kpState === 'pending'
@@ -1187,28 +1227,9 @@ class MovieRatingsEnrichmentService {
         const imdbPending = record?.imdbState === 'pending'
             || (record?.status === 'partial' && imdbRating <= 0);
         const isSettled = record?.status !== 'loading' && !kpPending && !imdbPending;
-        const label = (key, fallback) => {
-            const fullKey = `home.${key}`;
-            const value = globalThis.i18n?.get?.(fullKey);
-            return value && value !== fullKey ? value : fallback;
-        };
-        if (kpPending && kpRating <= 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_kp_loading', 'Загрузка рейтинга КП')}"><span class="source-badge">КП</span><i aria-hidden="true"></i></span>`);
-        }
-        if (kpRating > 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--kp" title="${label('rating_kp', 'Оценка Кинопоиска')}"><span class="source-badge source-badge--kp">КП</span> ${kpRating.toFixed(1)}</span>`);
-        } else if (isSettled) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_kp_unavailable', 'Оценка Кинопоиска недоступна')}"><span class="source-badge">КП</span> —</span>`);
-        }
-        if (imdbPending && imdbRating <= 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${label('rating_imdb_loading', 'Загрузка рейтинга IMDb')}"><span class="source-badge">IMDb</span><i aria-hidden="true"></i></span>`);
-        }
-        if (imdbRating > 0) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--imdb" title="${label('rating_imdb', 'Оценка IMDb')}"><span class="source-badge source-badge--imdb">IMDb</span> ${imdbRating.toFixed(1)}</span>`);
-        } else if (isSettled) {
-            badges.push(`<span class="featured-rating-badge featured-rating-badge--unavailable" title="${label('rating_imdb_unavailable', 'Оценка IMDb недоступна')}"><span class="source-badge">IMDb</span> —</span>`);
-        }
-        overlay.innerHTML = badges.join('');
+        const badge = (source, rating, isPending) => (rating > 0 || isPending || isSettled
+            ? MovieCard.featuredRatingBadge(source, rating, isPending) : '');
+        overlay.innerHTML = badge('kp', kpRating, kpPending) + badge('imdb', imdbRating, imdbPending);
         return true;
     }
 
@@ -1335,6 +1356,7 @@ class MovieRatingsEnrichmentService {
             : callback();
     }
 
+    /** Joins these records with what other pages have stored meanwhile: the newer one of a title wins. */
     async writeCache(cache, removeKeys = []) {
         if (!this.storage?.set) return;
         const write = () => this.withCacheWriteLock(async () => {
@@ -1343,16 +1365,18 @@ class MovieRatingsEnrichmentService {
                 : {};
             const merged = { ...latest };
             removeKeys.forEach(key => delete merged[key]);
-            Object.entries(cache).forEach(([key, value]) => {
+            // The copy in use is read here, not when the write was asked for: records keep
+            // arriving while it waits for its turn. The new copy is in use before the write.
+            [cache, this.cacheSnapshot].flatMap(records => Object.entries(records || {})).forEach(([key, value]) => {
                 const oldValue = merged[key];
                 if (!oldValue || Number(value?.updatedAt) >= Number(oldValue?.updatedAt)) {
                     merged[key] = value;
                 }
             });
             const bounded = this.boundCache(merged);
-            await new Promise(resolve => this.storage.set({ [this.cacheKey]: bounded }, resolve));
             this.cachePromise = Promise.resolve(bounded);
             this.cacheSnapshot = bounded;
+            await new Promise(resolve => this.storage.set({ [this.cacheKey]: bounded }, resolve));
         });
         this.cacheWritePromise = this.cacheWritePromise.then(write, write);
         return this.cacheWritePromise;

@@ -14,6 +14,12 @@
         if (typeof value !== 'string') return fallback;
         return value.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(params, name) ? String(params[name]) : match);
     }
+    /** «Сезон 1, серия 2», with a title «S1E2 · Название»; a special is always «Спецвыпуск 3». */
+    function episodeName(season, episode, title = '') {
+        const special = Number(season) === 0 && t('special_number', { episode }, `Спецвыпуск ${episode}`);
+        if (title) return `${special || `S${season}E${episode}`} · ${title}`;
+        return special || t('season_episode', { season, episode }, `Сезон ${season}, серия ${episode}`);
+    }
     function init() {
         if (pending) return pending;
         const token = generation;
@@ -45,12 +51,12 @@
             if (typeof value === 'string' && !value.includes('{')) values.set(value, key);
         }
         // Only extension-owned labels, never provider options, track names or page text.
-        for (const element of root.querySelectorAll('button,[role="button"],[role="slider"],.player-shortcut-help,.player-settings-menu__label,.player-subtitle-appearance__body,.player-subtitle-appearance__preview')) {
+        for (const element of root.querySelectorAll('button,[role="button"],[role="slider"],.player-settings-menu__label,.player-subtitle-appearance__body,.player-subtitle-appearance__preview')) {
             for (const attribute of ['title', 'aria-label']) {
                 const key = values.get(element.getAttribute(attribute));
                 if (key) element.setAttribute(attribute, t(key));
             }
-            if (element.matches('.player-shortcut-help,.player-settings-menu__label')) {
+            if (element.matches('.player-settings-menu__label')) {
                 const key = values.get(element.textContent);
                 if (key) element.textContent = t(key);
             }
@@ -67,6 +73,6 @@
     }
     function destroy() { generation++; removeStorage?.(); removePageLocale?.(); removeStorage = removePageLocale = null; listeners.clear(); pending = null; }
     global.addEventListener?.('pagehide', event => { if (!event.persisted) destroy(); });
-    global.PlayerLocale = Object.freeze({ t, init, subscribe, destroy, localize, setLocale: setLanguage,
+    global.PlayerLocale = Object.freeze({ t, episodeName, init, subscribe, destroy, localize, setLocale: setLanguage,
         get ready() { return catalog !== null; }, get locale() { return language; } });
 })(typeof window === 'undefined' ? globalThis : window);

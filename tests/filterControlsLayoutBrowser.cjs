@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -21,6 +22,8 @@ async function fixture(page, baseUrl, surface, theme) {
         const controls = await page.evaluate(theme => {
             document.documentElement.classList.toggle('light-theme', theme === 'light');
             document.body.classList.toggle('light-theme', theme === 'light');
+            // Folded in a narrow window until it is opened (ratings.css).
+            document.querySelector('.filters-section').classList.add('expanded');
             return [...document.querySelectorAll('[data-filter-control], [data-sort-control]')].map(select => {
                 const style = getComputedStyle(select);
                 return {
@@ -57,8 +60,7 @@ async function fixture(page, baseUrl, surface, theme) {
         }
         if (captureDir) await page.locator('.filters-section').screenshot({ path: path.join(captureDir, `ratings-${theme}-${page.viewportSize().width}-startup.png`) });
     }
-    await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.testLocales') });
-    await page.addScriptTag({ content: read('src/shared/i18n/I18n.js').replace(/^import .*;\r?\n/gm, '').replace('export const i18n', 'const i18n').replace('export { I18n };', '').replace('this.locales = locales;', 'this.locales = window.testLocales;') });
+    await page.addScriptTag({ content: pageScript });
     // The pages load Utils.js too; Random formats its vote slider with Utils.formatCompactNumber.
     for (const file of ['src/shared/utils/Utils.js', 'src/shared/config/discoveryFilters.js', 'src/shared/components/NumberStepper.js', 'src/shared/components/FilterControls.js', 'src/shared/components/SortControl.js']) {
         await page.addScriptTag({ content: read(file) });

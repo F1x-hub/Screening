@@ -2,7 +2,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
 import { setMarkup } from '../../shared/utils/setMarkup.js';
 import { fetchCalendarEpisodes, readCalendarSnapshot } from '../../shared/services/CalendarService.js';
 import { readRatedEpisodes, readWatchingProgress, toDateKey, withRatedEpisodes } from '../../shared/utils/CalendarProgress.js';
-import { loadReminders, saveReminders } from '../../shared/services/CalendarReminderService.js';
+import { changeReminder, loadReminders } from '../../shared/services/CalendarReminderService.js';
 import {
     AGENDA_STEP_DAYS,
     MONTHS_AHEAD,
@@ -12,23 +12,22 @@ import {
     buildWeek,
     episodeText,
     filterEvents,
+    progressText,
     reminderId,
     renderAgenda,
     renderEmptyState,
     renderErrorState,
     renderMissed,
     renderMonthView,
-    renderSignedOutState,
     renderSkeleton,
-    renderStatusLine,
     renderWeek,
     subtitleText
 } from './CalendarView.js';
 
 const PROGRESS_RENDER_INTERVAL_MS = 400;
-const AUTH_READY_TIMEOUT_MS = 10000;
 const VIEW_STORAGE_KEY = 'calendarView';
 const HIDDEN_KEY_PREFIX = 'calendar_missed_hidden_';
+const RATED_KEY_PREFIX = 'calendar_rated_';
 
 function ensureNavigationState() {
     if (window.navigation && typeof window.navigation.updateActivePage === 'function') {
@@ -58,13 +57,14 @@ function saveView(view) {
     try { localStorage.setItem(VIEW_STORAGE_KEY, view); } catch { /* Per-viewer convenience only. */ }
 }
 
-async function readHidden(userId) {
+/** The account's part of «missed» this browser keeps: hidden titles and the episodes rated by the last visit. */
+async function readMissedMarks(userId) {
     try {
-        const key = `${HIDDEN_KEY_PREFIX}${userId}`;
-        const list = (await chrome.storage.local.get([key]))[key];
-        return new Set(Array.isArray(list) ? list.map(String) : []);
+        const stored = await chrome.storage.local.get([HIDDEN_KEY_PREFIX + userId, RATED_KEY_PREFIX + userId]);
+        const hidden = stored[HIDDEN_KEY_PREFIX + userId];
+        return { hidden: new Set(Array.isArray(hidden) ? hidden.map(String) : []), rated: stored[RATED_KEY_PREFIX + userId] || {} };
     } catch {
-        return new Set();
+        return { hidden: new Set(), rated: {} };
     }
 }
 
@@ -94,6 +94,7 @@ function createCalendarPage(elements) {
         rated: {},           // kinoId -> rated "season:episode" keys
         hidden: new Set(),
         reminders: [],
+        bellsPressed: 0, // whose lists are not kept yet
         view: readSavedView(),
         filterKind: 'all',
         onlyWatching: false,
@@ -104,11 +105,15 @@ function createCalendarPage(elements) {
         selectedDay: toDateKey(new Date()),
         missedExpanded: false
     };
+    // The choices «Back» from a film returns to; the view itself is remembered on this device.
+    const kept = ['filterKind', 'onlyWatching', 'weekOffset', 'weekOpen', 'agendaDays', 'monthOffset', 'selectedDay', 'missedExpanded'];
+    Object.assign(state, Utils.keepPlace(() => ({ view: Object.fromEntries(kept.map(name => [name, state[name]])) })).view);
 
-    const setControlsVisible = (visible) => {
-        viewSwitch.hidden = !visible;
-        filters.hidden = !visible;
-    };
+    /** @param {boolean|null} shown - null while it is not known yet: the controls hold their place. */
+    const showControls = (shown) => [viewSwitch, filters].forEach((node) => {
+        node.hidden = shown === false;
+        node.classList.toggle('holds-place', shown === null);
+    });
 
     const syncControls = () => {
         viewSwitch.querySelectorAll('[data-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.view === state.view)));
@@ -118,40 +123,42 @@ function createCalendarPage(elements) {
 
     const paint = () => {
         syncControls();
-        setMarkup(status, renderStatusLine(state.progress));
         if (state.kind === 'signed-out') {
-            setControlsVisible(false);
+            showControls(false);
             subtitle.textContent = i18n.get('calendar.subtitle');
-            setMarkup(content, renderSignedOutState());
+            // A guest has no lists, so the page does not say that they are empty.
+            setMarkup(content, Utils.guestHtml('calendar.guest', 'rows'));
             content.setAttribute('aria-busy', 'false');
             return;
         }
         if (state.kind === 'error') {
-            setControlsVisible(false);
+            showControls(false);
+            subtitle.textContent = '';
             setMarkup(content, renderErrorState());
             content.setAttribute('aria-busy', 'false');
             return;
         }
         const events = state.data?.events || [];
         if (state.kind === 'loading' || (!events.length && !state.final)) {
-            setControlsVisible(false);
+            showControls(null);
+            subtitle.textContent = progressText(state.progress);
             setMarkup(content, renderSkeleton());
             content.setAttribute('aria-busy', 'true');
             return;
         }
         if (!events.length) {
-            setControlsVisible(false);
+            showControls(false);
             subtitle.textContent = i18n.get('calendar.subtitle');
             setMarkup(content, renderEmptyState());
             content.setAttribute('aria-busy', 'false');
             return;
         }
 
-        setControlsVisible(true);
+        showControls(true);
         const now = new Date();
         const filtered = filterEvents(events, { kind: state.filterKind, onlyWatching: state.onlyWatching });
         const agenda = buildAgenda(filtered, { now, days: state.agendaDays });
-        subtitle.textContent = subtitleText(agenda.upcomingIn30);
+        subtitle.textContent = progressText(state.progress) || subtitleText(agenda.upcomingIn30);
 
         const reminderIds = new Set(state.reminders.map(item => item.id));
         const missed = state.filterKind === 'movie'
@@ -176,27 +183,46 @@ function createCalendarPage(elements) {
 
     const findEventByReminder = id => (state.data?.events || []).find(event => event.airDate && reminderId(event) === id);
 
+    const showReminder = (id, reminder) => {
+        state.reminders = [...state.reminders.filter(item => item.id !== id), ...(reminder ? [reminder] : [])];
+        paint();
+    };
     const toggleReminder = async (button) => {
         const id = button.dataset.reminder;
-        const previous = state.reminders;
-        const exists = previous.some(item => item.id === id);
-        let next;
-        if (exists) {
-            next = previous.filter(item => item.id !== id);
-        } else {
-            const event = findEventByReminder(id);
-            if (!event) return;
-            next = [...previous, { id, kinoId: event.kinoId, airDate: event.airDate, title: event.showName, text: episodeText(event) }];
-        }
-        state.reminders = next;
-        paint();
+        const before = state.reminders.find(item => item.id === id) || null;
+        const event = findEventByReminder(id);
+        if (!before && !event) return;
+        const reminder = before ? null : { id, kinoId: event.kinoId, airDate: event.airDate, title: event.showName, text: episodeText(event) };
+        showReminder(id, reminder);
+        state.bellsPressed += 1;
+        let kept = null;
         try {
-            state.reminders = await saveReminders(next, { uid: state.userId });
+            kept = await changeReminder(id, reminder, { uid: state.userId });
         } catch (error) {
             console.warn('[Calendar] Reminder was not saved:', error);
-            state.reminders = previous;
+            showReminder(id, before);
+            Utils.showToast(i18n.get('calendar.remind_failed'), 'error');
         }
+        state.bellsPressed -= 1;
+        if (!kept || state.bellsPressed) return;
+        state.reminders = kept;
         paint();
+    };
+
+    const setMissedHidden = (kinoId, isHidden) => {
+        state.hidden[isHidden ? 'add' : 'delete'](kinoId);
+        void writeHidden(state.userId, state.hidden);
+    };
+    const hideMissed = (kinoId) => {
+        setMissedHidden(kinoId, true);
+        const title = state.data.events.find(event => String(event.kinoId) === kinoId)?.showName || '';
+        Utils.showToast(i18n.get('calendar.hidden_one').replace('{title}', () => title), 'info', 3000, {
+            actionLabel: i18n.get('confirm_dialog.undo'),
+            onAction: () => {
+                setMissedHidden(kinoId, false);
+                paint();
+            }
+        });
     };
 
     const handleAction = (button) => {
@@ -209,17 +235,12 @@ function createCalendarPage(elements) {
         else if (action === 'month-next') state.monthOffset = Math.min(MONTHS_AHEAD, state.monthOffset + 1);
         else if (action === 'select-day') state.selectedDay = button.dataset.day;
         else if (action === 'toggle-missed') state.missedExpanded = !state.missedExpanded;
-        else if (action === 'hide-missed') {
-            state.hidden.add(String(button.dataset.kinoId));
-            void writeHidden(state.userId, state.hidden);
-        } else if (action === 'unhide-missed') {
+        else if (action === 'hide-missed') hideMissed(button.dataset.kinoId);
+        else if (action === 'unhide-missed') {
             state.hidden = new Set();
             void writeHidden(state.userId, state.hidden);
         } else if (action === 'remind') {
-            void toggleReminder(button);
-            return;
-        } else if (action === 'sign-in') {
-            window.navigation?.showAuthModal?.('login');
+            toggleReminder(button);
             return;
         } else if (action === 'retry') {
             elements.onRetry?.();
@@ -232,7 +253,10 @@ function createCalendarPage(elements) {
             const now = new Date();
             state.selectedDay = state.monthOffset === 0 ? toDateKey(now) : toDateKey(new Date(now.getFullYear(), now.getMonth() + state.monthOffset, 1));
         }
-        const focusKey = button.dataset.action === 'select-day' ? `[data-day="${button.dataset.day}"]` : `[data-action="${action}"]`;
+        let focusKey = `[data-action="${action}"]`;
+        if (action === 'select-day') focusKey = `[data-day="${button.dataset.day}"]`;
+        // The pressed one is gone: the next title, or the way back to the hidden ones.
+        else if (action === 'hide-missed' || action === 'unhide-missed') focusKey = '[data-action$="hide-missed"]';
         paint();
         content.querySelector(focusKey)?.focus({ preventScroll: true });
     };
@@ -241,14 +265,6 @@ function createCalendarPage(elements) {
         const button = event.target.closest('button[data-action]');
         if (button && content.contains(button)) handleAction(button);
     });
-    // Posters that fail to load leave an empty well (the CSP blocks inline onerror).
-    content.addEventListener('error', (event) => {
-        const img = event.target;
-        if (img?.tagName !== 'IMG' || !img.parentElement?.classList.contains('cal-thumb')) return;
-        img.parentElement.classList.add('is-empty');
-        img.remove();
-    }, true);
-
     viewSwitch.addEventListener('click', (event) => {
         const button = event.target.closest('[data-view]');
         if (!button) return;
@@ -268,7 +284,8 @@ function createCalendarPage(elements) {
         state,
         paint,
         reset(kind = 'loading') {
-            Object.assign(state, { kind, data: null, final: false, progress: null, watchProgress: {}, rated: {}, hidden: new Set(), reminders: [], missedExpanded: false });
+            status.replaceChildren();
+            Object.assign(state, { kind, data: null, final: false, progress: null, watchProgress: {}, rated: {}, hidden: new Set(), reminders: [] });
             paint();
         }
     };
@@ -303,19 +320,51 @@ async function init() {
     const ratingService = () => {
         try { return manager?.getSeriesEpisodeRatingService?.() || null; } catch { return null; }
     };
-    const refreshPositions = async (userId, events, isCurrent) => {
+    const refreshPositions = async (userId, events, asked, isCurrent) => {
         const ids = [...new Set((events || [])
             .filter(event => !event.isMovie && event.listStatus === 'watching')
             .map(event => String(event.kinoId)))]
-            .filter(id => !(id in state.rated));
+            .filter(id => !asked.has(id));
+        ids.forEach(id => asked.add(id));
         const [cloud, rated] = await Promise.all([
             typeof ProgressService !== 'undefined' ? new ProgressService().getAllProgress().catch(() => null) : null,
             readRatedEpisodes(ratingService(), userId, ids)
         ]);
         if (!isCurrent()) return;
         if (cloud) state.watchProgress = { ...state.watchProgress, ...cloud };
-        for (const id of ids) state.rated[id] = rated[id] || [];
+        Object.assign(state.rated, rated);
         if (state.kind === 'data') page.paint();
+        void chrome.storage.local.set({ [RATED_KEY_PREFIX + userId]: state.rated }).catch(() => {});
+    };
+
+    // What this browser keeps for the account: on screen before the sign-in is confirmed and fresh
+    // dates arrive. Asked for again, it leaves the page as it is.
+    const NOTHING_KEPT = { userId: null, found: null };
+    let kept = NOTHING_KEPT;
+    const showKept = (userId) => {
+        if (kept.userId === userId) return kept.found;
+        page.reset('loading');
+        state.userId = userId;
+        const own = kept = { userId, found: null };
+        own.found = Promise.all([
+            readCalendarSnapshot({ userId }).catch(() => null),
+            readWatchingProgress(),
+            readMissedMarks(userId),
+            loadReminders({ uid: userId, db: null })
+        ]).then(([snapshot, watchProgress, marks, reminders]) => {
+            if (kept !== own) return;
+            Object.assign(state, { watchProgress, ...marks, reminders });
+            if (!snapshot?.events?.length) return;
+            Object.assign(state, { kind: 'data', data: snapshot });
+            page.paint();
+        });
+        return own.found;
+    };
+    /** The dates on screen stay under a line that says they were not refreshed. */
+    const showStale = () => {
+        Object.assign(state, { final: true, progress: null });
+        page.paint();
+        elements.status.replaceChildren(Utils.retryBanner('errors.refresh_failed', elements.onRetry, 'warning'));
     };
 
     const load = async (userId) => {
@@ -323,41 +372,31 @@ async function init() {
         shownUserId = userId;
         const isCurrent = () => current === generation;
         if (!userId) {
+            kept = NOTHING_KEPT;
             page.reset('signed-out');
             return;
         }
-        page.reset('loading');
-        state.userId = userId;
-
-        // 1. Instant paint from the last result while fresh data loads.
-        const [snapshot, watchProgress, hidden] = await Promise.all([
-            readCalendarSnapshot({ userId }).catch(() => null),
-            readWatchingProgress(),
-            readHidden(userId)
-        ]);
+        await showKept(userId);
         if (!isCurrent()) return;
-        Object.assign(state, { watchProgress, hidden });
-        if (snapshot?.events?.length) {
-            Object.assign(state, { kind: 'data', data: snapshot });
-            page.paint();
-        }
-        void refreshPositions(userId, snapshot?.events, isCurrent);
+        const shown = state.data?.events;
+        const asked = new Set();
+        void refreshPositions(userId, shown, asked, isCurrent);
         void loadReminders({ uid: userId }).then((items) => {
-            if (!isCurrent()) return;
+            // A bell pressed meanwhile brings its own, newer list.
+            if (!isCurrent() || state.bellsPressed) return;
             state.reminders = items;
             if (state.kind === 'data') page.paint();
         });
 
-        // 2. Fresh data, painted as titles resolve, with the 'updating N of M' line.
+        // Fresh dates. Without any on the page they are painted as titles resolve; those already
+        // there stay as they are until all the fresh ones have come.
         let lastPaint = 0;
         try {
             const result = await fetchCalendarEpisodes({
                 userId,
                 onProgress: (partial, progress) => {
-                    if (!isCurrent()) return;
-                    state.progress = progress;
-                    // A snapshot already fills the page: only the status line moves, no flicker.
-                    if (!snapshot?.events?.length) Object.assign(state, { kind: 'data', data: partial });
+                    if (!isCurrent() || shown?.length) return;
+                    Object.assign(state, { kind: 'data', data: partial, progress });
                     const now = Date.now();
                     if (now - lastPaint < PROGRESS_RENDER_INTERVAL_MS && progress.done < progress.total) return;
                     lastPaint = now;
@@ -367,21 +406,33 @@ async function init() {
             if (!isCurrent()) return;
             Object.assign(state, { kind: 'data', data: result, final: true, progress: null });
             page.paint();
-            void refreshPositions(userId, result?.events, isCurrent);
+            void refreshPositions(userId, result?.events, asked, isCurrent);
         } catch (error) {
             console.error('[Calendar]', error);
             if (!isCurrent()) return;
-            state.progress = null;
-            if (state.data?.events?.length) {
-                state.final = true; // keep what is already shown
-                page.paint();
-            } else {
-                state.kind = 'error';
-                page.paint();
-            }
+            if (state.data?.events?.length) showStale();
+            else page.reset('error');
         }
     };
-    elements.onRetry = () => load(shownUserId);
+    const open = async () => {
+        try {
+            void manager.savedUserId().then(saved => { if (saved && shownUserId === undefined) return showKept(saved); });
+            const user = await manager.getVisitor();
+            // Signing in meanwhile has started its own load.
+            if (shownUserId === undefined) load(user?.uid || null);
+        } catch (error) {
+            console.error('[Calendar]', error);
+            if (state.kind === 'data') showStale();
+            else page.reset('error');
+        }
+    };
+    elements.onRetry = () => {
+        if (state.kind !== 'data') {
+            kept = NOTHING_KEPT;
+            page.reset('loading');
+        }
+        return shownUserId ? load(shownUserId) : open();
+    };
 
     // Signing in or out in another tab reaches this page as authStateChanged.
     window.addEventListener('authStateChanged', (event) => {
@@ -398,25 +449,7 @@ async function init() {
         });
     });
 
-    // An unresolved auth state is not a guest session: keep the skeleton until Firebase answers.
-    if (manager) {
-        await manager.waitForAuthReady?.(AUTH_READY_TIMEOUT_MS);
-        const userId = manager.getCurrentUser?.()?.uid || null;
-        if (!userId && !manager.isAuthReady) return; // authStateChanged will start the load
-        if (shownUserId === undefined) load(userId);
-        return;
-    }
-    // A page without Firebase cannot tell who is signed in; the service falls back to the stored account.
-    load(await readStoredUserId());
-}
-
-async function readStoredUserId() {
-    try {
-        const result = await chrome.storage.local.get(['user']);
-        return result.user?.uid || null;
-    } catch {
-        return null;
-    }
+    await open();
 }
 
 document.addEventListener('DOMContentLoaded', init);

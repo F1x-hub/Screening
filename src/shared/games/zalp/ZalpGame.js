@@ -436,6 +436,15 @@ Z.Game = class {
         }
     }
 
+    /** Plays on at once, without picture or sound, while `wanted` agrees and something can run. */
+    rush(wanted) {
+        const { muted } = Z.audio;
+        Z.audio.muted = true;
+        while (wanted() && this.tick()) { /* every rule runs in tick() */ }
+        Z.audio.muted = muted;
+        this.fx = new Z.Particles();
+    }
+
     /** Per frame: run the simulation at its fixed rate, then everything that only shows. */
     update(dt) {
         this.clock += dt;

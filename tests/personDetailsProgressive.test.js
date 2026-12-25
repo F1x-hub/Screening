@@ -4,6 +4,7 @@ import PersonDetailsService from '../src/shared/services/PersonDetailsService.js
 import KinopoiskPersonHtmlService from '../src/shared/services/KinopoiskPersonHtmlService.js';
 import KinopoiskService from '../src/shared/services/KinopoiskService.js';
 import { PersonDetailsPageController } from '../src/pages/person-details/person-details.js';
+import UtilsPkg from '../src/shared/utils/Utils.js';
 
 const deferred = () => {
     let resolve;
@@ -19,6 +20,13 @@ const rawKp = { id: 10, name: 'Person', movies: [
 const rawTmdb = { id: 20, name: 'Person', combined_credits: { cast: [
     { id: 200, title: 'Film', media_type: 'movie', release_date: '2020-01-01', vote_count: 100 }
 ], crew: [] } };
+// The shared page card has its own test (pageState.test.cjs); here only the order counts.
+const pageStates = [];
+globalThis.Utils = { fitFolds() {}, createPageStateManager: () => ({
+    showLoader: () => pageStates.push('loader'),
+    showContent: () => pageStates.push('content'),
+    showError: error => pageStates.push(error)
+}), keepPlace: () => ({}), filmTitles: UtilsPkg.filmTitles };
 const store = {};
 let storageReads = [];
 globalThis.chrome = { storage: { local: {
@@ -218,7 +226,7 @@ globalThis.chrome = { storage: { local: {
 
 // Controller renders before poster resolution; updates replace only affected cards, preserving hero/track/scroll/filter.
 {
-    const dom = new JSDOM('<div id="loadingState"></div><div id="errorState"></div><main id="personDetailsContainer"></main>');
+    const dom = new JSDOM('<div id="loadingState"></div><main id="personDetailsContainer"></main>');
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
     window.i18n = { get: key => key };
@@ -247,7 +255,7 @@ globalThis.chrome = { storage: { local: {
         controller.mountMovieCards(person);
     };
     await controller.loadPerson('kp:10');
-    assert.equal(controller.personContainer.style.display, 'flex');
+    assert.deepEqual(pageStates, ['loader', 'content']);
     assert.equal(controller.currentPerson.knownFor[0].posterSource, null, 'First render must precede poster completion');
     const hero = document.getElementById('hero');
     const track = document.getElementById('knownForCarousel');
@@ -286,7 +294,7 @@ globalThis.chrome = { storage: { local: {
 // The filmography in a real DOM: role tabs, media filters, whole-row paging, sorting,
 // credit lines on the cards, and late data that keeps the cards it can.
 {
-    const dom = new JSDOM('<div id="loadingState"></div><div id="errorState"></div><main id="personDetailsContainer"></main>', { url: 'https://example.test/person', pretendToBeVisual: true });
+    const dom = new JSDOM('<div id="loadingState"></div><main id="personDetailsContainer"></main>', { url: 'https://example.test/person', pretendToBeVisual: true });
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
     const saved = new Map();
@@ -401,7 +409,7 @@ globalThis.chrome = { storage: { local: {
     observer.disconnect();
     assert.ok(!kept.includes(after[0]), 'The title with a new date gets a new card');
     assert.equal(after[1], kept[0], 'A late poster goes into the card already shown');
-    assert.ok(after[1].querySelector('.mc-poster') && !after[1].querySelector('.person-details-poster-placeholder'), 'in place of its placeholder');
+    assert.ok(after[1].querySelector('.mc-poster'), 'in place of its stand-in');
     assert.equal(after.filter(card => kept.includes(card)).length, 11, 'Every other card is kept');
     assert.ok(after.slice(1).every(card => !moved.includes(card)), 'and none of them leaves the page, so nothing appears twice');
 
@@ -598,7 +606,7 @@ globalThis.chrome = { storage: { local: {
 // The person page translates role lines by itself in the Russian interface, also the
 // cards that show later, and keeps the original names in English.
 {
-    const dom = new JSDOM('<div id="loadingState"></div><div id="errorState"></div><main id="personDetailsContainer"></main>', { url: 'https://example.test/person', pretendToBeVisual: true });
+    const dom = new JSDOM('<div id="loadingState"></div><main id="personDetailsContainer"></main>', { url: 'https://example.test/person', pretendToBeVisual: true });
     globalThis.window = dom.window;
     globalThis.document = dom.window.document;
     const { I18n } = await import('../src/shared/i18n/I18n.js');

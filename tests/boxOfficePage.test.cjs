@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { dates } = require('./helpers/i18n.cjs');
 const BoxOfficeService = require('../src/shared/services/BoxOfficeService.js');
 
 const root = path.resolve(__dirname, '..');
@@ -40,7 +41,15 @@ function openPage(hash, behaviour = {}) {
         }
         return Function(`return (${source.slice(start + 'box_office: '.length, end + 1)});`)();
     })();
+    if (behaviour.now) {
+        const RealDate = window.Date;
+        window.Date = class extends RealDate {
+            constructor(...args) { super(...(args.length ? args : [behaviour.now])); }
+            static now() { return behaviour.now; }
+        };
+    }
     window.i18n = {
+        ...dates(),
         currentLocale: 'ru',
         init: async () => {},
         translatePage: () => {},
@@ -50,7 +59,7 @@ function openPage(hash, behaviour = {}) {
             return typeof value === 'string' ? value : key;
         }
     };
-    window.Utils = { escapeHtml: value => (value === null || value === undefined ? '' : String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')) };
+    window.Utils = { escapeHtml: value => (value === null || value === undefined ? '' : String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')), keepPlace: () => window.history.state?.place || {}, posterHtml: require('../src/shared/utils/Utils.js').posterHtml };
     window.Icons = { WARNING: '<svg></svg>', CHART_BARS: '<svg></svg>', CHEVRON_LEFT: '<svg></svg>', CHEVRON_RIGHT: '<svg></svg>', CLOSE: '<svg></svg>' };
     window.eval(read('src/shared/services/BoxOfficeService.js'));
     const Real = window.BoxOfficeService;
@@ -63,12 +72,21 @@ function openPage(hash, behaviour = {}) {
             if (behaviour.recordsFail?.includes(scope)) throw new Error('BOX_OFFICE_HTTP_503');
             return { data: scope === 'world' ? WORLD : DOMESTIC, fetchedAt: Date.now(), stale: false };
         }
-        async getYear(year) { return { data: YEAR.map(film => ({ ...film, gross: Math.round(film.gross * (1 + (year % 7) / 10)) })), fetchedAt: Date.now(), stale: false }; }
-        async getWorldYear() { return { data: WORLD, fetchedAt: Date.now(), stale: false }; }
+        async getYear(year) {
+            if (year === behaviour.emptyYear) throw new Error('BOX_OFFICE_PARSE_EMPTY');
+            return { data: YEAR.map(film => ({ ...film, gross: Math.round(film.gross * (1 + (year % 7) / 10)) })), fetchedAt: Date.now(), stale: false };
+        }
+        async getWorldYear(year) {
+            if (year === behaviour.emptyYear) throw new Error('BOX_OFFICE_PARSE_EMPTY');
+            return { data: WORLD, fetchedAt: Date.now(), stale: false };
+        }
         async matchFilms(_films, { onMatch } = {}) { calls.onMatch = onMatch; return {}; }
     };
-    const source = read('src/pages/box-office/box-office.js').replace(/^import .*$/m, 'const i18n = window.i18n;');
-    window.eval(source);
+    // jsdom has no moveBefore; it differs from insertBefore only in what a browser keeps.
+    window.Element.prototype.moveBefore = window.Node.prototype.insertBefore;
+    const source = read('src/pages/box-office/box-office.js').replace(/^(?:import .*\r?\n)+/, 'const i18n = window.i18n;\n');
+    const helpers = ['intl', 'repaint'].map(name => read(`src/shared/utils/${name}.js`).replace(/^export /gm, ''));
+    window.eval([...helpers, source].join('\n'));
     return { window, document: window.document, calls };
 }
 
@@ -129,6 +147,22 @@ function openPage(hash, behaviour = {}) {
         panel.querySelector(`.bo-bar-group[data-year="${now - 1}"]`).dispatchEvent(new document.defaultView.MouseEvent('click', { bubbles: true }));
         await frames();
         assert.match(panel.querySelector('.bo-kpi .bo-kpi__note').textContent, /[▲▼]/, 'a finished year shows its change');
+    }
+
+    // The first days of January: no films of the new year yet, so the year tabs open on the last whole one.
+    {
+        const now = new Date(2027, 0, 2, 12).getTime();
+        for (const [hash, id, action] of [['#genres', 'boPanelGenres', 'genre-year'], ['#years', 'boPanelYears', 'selected-year-step']]) {
+            const { document } = openPage(hash, { now, emptyYear: 2027 });
+            const panel = document.getElementById(id);
+            const year = () => panel.querySelector('.bo-year-nav__value')?.textContent;
+            for (let i = 0; i < 30 && year() !== '2026'; i += 1) await frames();
+            assert.equal(year(), '2026', `${hash} opens on the last year that has films`);
+            assert.ok(!panel.querySelector('.error-state'), 'and shows no failure');
+            panel.querySelector(`[data-action="${action}"][data-step="1"]`).click();
+            await frames();
+            assert.ok(panel.querySelector('.empty-state') && !panel.querySelector('.error-state'), 'the new year itself says it has no films yet');
+        }
     }
 
     console.log('Box office page tests passed');

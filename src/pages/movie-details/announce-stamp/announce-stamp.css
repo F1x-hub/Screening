@@ -185,7 +185,7 @@
     justify-content: center;
     gap: 12px 16px;
     max-width: min(560px, calc(100vw - 32px));
-    max-height: calc(var(--stamp-panel-space) - 40px);
+    max-height: calc(var(--stamp-panel-space) - 20px);
     min-height: 62px;
     margin-block-end: 28px;
     overflow: auto;

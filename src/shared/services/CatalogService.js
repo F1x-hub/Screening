@@ -94,8 +94,10 @@ class CatalogService {
         const seen = new Set();
         const items = rawItems.map(item => {
             const tmdbId = Number(item?.tmdbId || item?.id);
-            if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0 || seen.has(tmdbId)) return null;
-            seen.add(tmdbId);
+            // A film and a series may share a number: TMDB counts them apart.
+            const identity = `${item?.mediaType || 'movie'}:${tmdbId}`;
+            if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0 || seen.has(identity)) return null;
+            seen.add(identity);
             return {
                 ...item,
                 tmdbId,
@@ -164,6 +166,8 @@ class CatalogService {
 
     buildPageKey(category, query) {
         const queryKey = [
+            // The titles of a page are in the language of the interface.
+            ...(globalThis.i18n?.currentLocale === 'en' ? ['en'] : []),
             query.page,
             query.pageSize,
             query.sort,

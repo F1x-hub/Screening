@@ -122,6 +122,16 @@ class RandomPoolService {
         });
     }
 
+    /** Puts a removed film back in its place, with the date its chances grow from. */
+    static async restoreMovie(entry, index) {
+        return this._withPoolLock(async () => {
+            const pool = await this.getPool();
+            if (this.isInPool(pool, entry)) return pool;
+            pool.splice(index, 0, entry);
+            return this._writePool(pool);
+        });
+    }
+
     static async clear() {
         return this._withPoolLock(() => this._writePool([]));
     }

@@ -37,9 +37,12 @@
   item through `Navigation.openYearReviewHere`, which imports the launcher on the click with a
   literal relative `import()` and falls back to `profile.html?yearReview=open`; the profile's
   banner, «Статистика» link and `?yearReview=open|card` through `YearReviewView.js`, which hands
-  over what the page already loaded (`launcher.handOver`). Nothing is read on page load. On
+  over what the page loads (`launcher.handOver`; the ratings are a promise, so the stage opens before
+  they come). The banner and the link are drawn from a few facts (`factsOf`) kept in
+  `yearReviewAvailable.facts`: `showKept` puts them into the profile's first frame, and `load` changes
+  only what differs. Nothing is read on page load. On
   another page the launcher loads the classic service scripts the page lacks, including
-  `kinopoisk.config.js` (without `KINOPOISK_CONFIG` `getBatchCachedMovies` returns `{}`), and
+  `kinopoisk.config.js` (`MovieCacheService` checks a document's age with `KINOPOISK_CONFIG`), and
   reads through the profile's own loaders (`RatedLibrary.js`, `YearReviewExtras.js`); what it
   loaded lives until the page reloads. The stage contract the launcher relies on:
   `openPending({ year, user, opener })`, `open(review, { titles, movies, user, opener, atCard })`,
@@ -58,7 +61,10 @@
   pages by `kit.delta()`;
   `localStorage` `movieExtensionYearReviewPreviewDate` (YYYY-MM-DD) pins the clock for testing.
   The film-frame card over the page (`YearReviewInvite.js`, styles in `navigation.css`, shown
-  by `Navigation.refreshYearReviewCue` on every page but profile and admin) is decided by
+  by `Navigation.refreshYearReviewCue` on every page but profile and admin) covers what stands in
+  that corner, so it is whole once per browser session (`chrome.storage.session.yearInviteShown`)
+  and folds (`.is-folded`) at the first press, key or wheel on the page or after 8 s to a frame that
+  fits the margin of a 1366px window; the pointer or the focus opens it. It is decided by
   `yearReviewCue.js`: signed in, in the window, the year has `MIN_YEAR_RATINGS` (owned there,
   re-exported by `YearReview.js`), not opened (`yearReviewOpened`) and banner not hidden;
   availability is cached per uid and year (`yearReviewAvailable`, written by the profile, the

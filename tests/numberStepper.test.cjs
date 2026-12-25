@@ -41,6 +41,26 @@ async function main() {
         input.disabled = false; input.value = ''; stepper.sync();
         stepper.controls[0].click();
         assert.equal(input.value, '1', 'Empty fields use native bounded stepping');
+
+        const year = document.createElement('input');
+        Object.assign(year, { type: 'number', min: '1870', max: '2100' });
+        year.dataset.start = 'year';
+        document.body.append(year);
+        const yearStepper = window.NumberStepper.enhance(year);
+        const thisYear = new Date().getFullYear();
+        const press = key => {
+            const event = new window.KeyboardEvent('keydown', { key, cancelable: true });
+            year.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+        yearStepper.controls[1].click();
+        assert.equal(year.value, String(thisYear), 'an empty year starts from the current one, whichever arrow is pressed');
+        yearStepper.controls[1].click();
+        assert.equal(year.value, String(thisYear - 1), 'and then goes year by year');
+        assert.equal(press('ArrowUp'), false, 'a filled field keeps the arrow keys of the browser');
+        year.value = '';
+        assert.equal(press('ArrowUp'), true);
+        assert.equal(year.value, String(thisYear), 'the arrow keys start an empty year the same way');
         window.i18n = { currentLocale: 'ru', get: key => key.endsWith('increase') ? 'Увеличить' : 'Уменьшить' };
         input.setAttribute('aria-label', 'Средняя оценка от'); stepper.sync();
         assert.equal(stepper.controls[0].getAttribute('aria-label'), 'Увеличить: Средняя оценка от');
@@ -57,7 +77,7 @@ async function main() {
         dynamic.disabled = true;
         await new Promise(resolve => window.setTimeout(resolve, 0));
         assert.ok(dynamicStepper.controls.every(button => button.disabled), 'Disabled state is observed after dynamic updates');
-        assert.equal(document.querySelectorAll('.number-stepper').length, 2, 'Observing component markup does not create nested steppers');
+        assert.equal(document.querySelectorAll('.number-stepper').length, 3, 'Observing component markup does not create nested steppers');
     } finally { window.close(); }
 
     const pages = fs.readdirSync(path.join(root, 'src/pages'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => `src/pages/${entry.name}/${entry.name}.html`);

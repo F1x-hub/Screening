@@ -20,14 +20,9 @@ function harness(t, { gate, storageGate } = {}) {
     w.SourceRefreshCoordinator = SourceRefreshCoordinator;
     w.eval(fs.readFileSync(path.join(root, 'src/pages/movie-details/WatchEntryPage.js'), 'utf8'));
     const selection = { kinopoiskId: 42, seasonNumber: 1, episodeNumber: 2, initialTimestamp: 10 };
-    const runtime = { progressConfidence: 'RELIABLE', currentTime: 83, mediaIdentity: { ...selection } };
-    const writes = [];
     const manager = Object.assign({
         sourceSwitchRequestId: 1, sourceRefreshGeneration: 7, selectedMovie: { kinopoiskId: 42 }, refreshes: 0,
-        playbackController: {
-            getSelection: () => selection, getRuntimeState: () => runtime,
-            updateSelection: value => { writes.push(value); Object.assign(selection, value); }
-        },
+        playbackController: { getSelection: () => selection },
         sourceRefreshCoordinator: new SourceRefreshCoordinator({ storage: storageGate ? {
             get: async () => { await storageGate.promise; return {}; }, set: async () => {}
         } : null }),
@@ -48,7 +43,7 @@ function harness(t, { gate, storageGate } = {}) {
         parserId: 'animego', movieId: 42, requestId: manager.sourceSwitchRequestId,
         status: 403, resource: 'manifest', ...extra
     });
-    return { w, manager, selection, runtime, writes, expire };
+    return { w, manager, selection, expire };
 }
 
 test('fresh physical mount shares one refresh budget and repeated 403 enters identity cooldown', async t => {
@@ -106,18 +101,6 @@ test('external changes during refresh invalidate completion while owned request 
         else if (change === 'manual') { h.manager.sourceRefreshGeneration++; h.manager.sourceSwitchRequestId++; }
         else h.manager.watchRoomController = { room: {} };
         gate.resolve(); assert.equal(await pending, false, change);
-    }
-});
-
-test('only reliable runtime matching canonical movie and episode is restored', async t => {
-    for (const mismatch of [null, 'movie', 'episode', 'confidence']) {
-        const h = harness(t);
-        if (mismatch === 'movie') h.runtime.mediaIdentity.kinopoiskId = 43;
-        if (mismatch === 'episode') h.runtime.mediaIdentity.episodeNumber = 3;
-        if (mismatch === 'confidence') h.runtime.progressConfidence = 'ESTIMATED';
-        assert.equal(await h.expire(), true);
-        assert.equal(h.writes.length, mismatch ? 0 : 1);
-        assert.equal(h.selection.initialTimestamp, mismatch ? 10 : 83);
     }
 });
 

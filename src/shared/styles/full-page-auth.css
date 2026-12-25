@@ -11,16 +11,21 @@
     min-height: calc(100vh - 120px);
     padding: 32px 16px;
     box-sizing: border-box;
-    animation: fpaFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+    animation: fpaFadeIn var(--motion-duration-slow) var(--motion-ease-out);
 }
 
-.full-page-auth-container.full-page-auth--modal {
-    position: fixed;
-    inset: 0;
-    min-height: 100vh;
-    background: var(--ui-color-scrim);
-    z-index: var(--z-modal);
-    padding: 24px;
+/* Over a page the window is the box, and the card scrolls in it when the page is low. */
+.modal.full-page-auth-window {
+    width: 440px;
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+}
+
+.full-page-auth-window > .full-page-auth-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 .full-page-auth-card {
@@ -173,6 +178,7 @@
 }
 
 .full-page-auth-form-group {
+    position: relative;
     margin-bottom: 16px;
     text-align: left;
 }
@@ -306,6 +312,26 @@
 
 .full-page-auth-switch-link:hover {
     opacity: 0.8;
+}
+
+/* On the line of the label «Пароль»; for Tab it comes after the field. */
+.full-page-auth-forgot {
+    position: absolute;
+    top: -7px;
+    right: 0;
+    padding: 7px 0;
+    font-size: var(--font-size-xs);
+    font-weight: 500;
+    line-height: inherit;
+}
+
+/* What a view asks for or answers */
+.full-page-auth-help {
+    margin: 0 0 20px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+    text-align: center;
 }
 
 /* Approval Gate Screen */

@@ -5,6 +5,9 @@ import { YearReviewLauncher, loadPageServices } from '../src/pages/profile/YearR
 import { buildTitleIndex, loadRatedLibrary, loadRatedMovies, safeImageUrl } from '../src/pages/profile/RatedLibrary.js';
 import { loadYearReviewExtras } from '../src/pages/profile/YearReviewExtras.js';
 import { MIN_YEAR_RATINGS } from '../src/pages/profile/YearReview.js';
+import Utils from '../src/shared/utils/Utils.js';
+
+globalThis.Utils = Utils;
 
 const warn = console.warn;
 console.warn = () => {};
@@ -35,12 +38,10 @@ function fakeStory({ pending = true } = {}) {
 }
 
 class FakeProfileService {
-    static MOVIE_LOCAL_MAX_AGE_MS = 12345;
-
     constructor(ratings, { failRatings = false } = {}) {
         this.reads = { ratings: 0, movies: 0, room: 0, movieOptions: null };
         this.movieCacheService = {
-            getBatchCachedMovies: async (ids, options) => {
+            getLibraryFilms: async (ids, options) => {
                 this.reads.movies++;
                 this.reads.movieOptions = options;
                 return Object.fromEntries(Object.entries(moviesOf(ratings)).filter(([id]) => ids.includes(id)));
@@ -122,7 +123,7 @@ function fakeOpener(inner = null) {
     const ratings = ratingsOf(3);
     const service = new FakeProfileService(ratings);
     assert.deepEqual(Object.keys(await loadRatedMovies(service, ratings)), ['10', '11', '12']);
-    assert.deepEqual(service.reads.movieOptions, { localMaxAgeMs: 12345 }, 'compact local copies, as on the profile');
+    assert.deepEqual(service.reads.movieOptions, { withCommunity: true }, 'the room of the review is the community\'s figures');
     assert.deepEqual(await loadRatedMovies(service, []), {});
     assert.equal(service.reads.movies, 1, 'no ratings: no read');
 
@@ -134,7 +135,7 @@ function fakeOpener(inner = null) {
     assert.equal(safeImageUrl('//evil/b.jpg'), '');
 
     // Movie documents that cannot be read leave the titles to the ratings.
-    service.movieCacheService.getBatchCachedMovies = async () => { throw new Error('offline'); };
+    service.movieCacheService.getLibraryFilms = async () => { throw new Error('offline'); };
     const library = await loadRatedLibrary({ profileService: service, uid: 'me', unknownTitle: '?' });
     assert.equal(library.ratings, ratings);
     assert.deepEqual(library.movies, {});
@@ -418,7 +419,7 @@ function fakeOpener(inner = null) {
         scope[name] = class { constructor(owner) { this.owner = owner; } };
     };
     const services = await loadPageServices({ manager, loadScript, scope });
-    assert.deepEqual(loaded.sort(), ['FavoriteService', 'KINOPOISK_CONFIG', 'MovieCacheService', 'ProfileService', 'WatchlistService'], 'only what the page lacks');
+    assert.deepEqual(loaded.sort(), ['FavoriteService', 'KINOPOISK_CONFIG', 'MovieCacheService', 'ProfileService'], 'only what the page lacks');
     assert.equal(services.db, manager.db);
     assert.equal(services.profileService.owner, manager);
     assert.equal(services.userService, 'users');

@@ -155,10 +155,6 @@
     }
 }
 
-.game-menu-card:active {
-    transform: scale(0.98);
-}
-
 .game-menu-icon {
     width: 38px;
     height: 38px;
@@ -444,7 +440,6 @@ a.game-menu-card {
 }
 
 .quiz-option:hover:not(:disabled) { border-color: var(--games-border-hover); background: var(--games-fill-hover); }
-.quiz-option:active:not(:disabled) { transform: scale(0.98); }
 .quiz-option:disabled { cursor: var(--cursor-default, default); }
 /* Semantic answer feedback: colour plus the text verdict below the options. */
 .quiz-option.correct {
@@ -556,8 +551,6 @@ a.game-menu-card {
     }
 }
 
-.quiz-source-card:active { transform: scale(0.98); }
-
 /* Poster question: the zoomed, blurred poster clears up until the answer. */
 .quiz-poster-reveal {
     position: relative;
@@ -657,8 +650,11 @@ a.game-menu-card {
     padding: 8px 10px;
 }
 
-.games-modal-container.square-game .game-controls-guide {
+.games-modal-container.square-game :is(#gameSubStatCard, .game-controls-guide) {
     grid-column: 1 / -1;
+}
+
+.games-modal-container.square-game .game-controls-guide {
     padding: 8px 10px;
     gap: 4px;
 }
@@ -894,10 +890,6 @@ a.game-menu-card {
     }
 }
 
-.rubiks-size-card:active {
-    transform: scale(0.97);
-}
-
 .rubiks-size-card:focus-visible {
     outline: 2px solid var(--games-focus);
     outline-offset: 2px;
@@ -1061,10 +1053,6 @@ a.game-menu-card {
         background: var(--games-fill-hover);
         border-color: var(--games-border-hover);
     }
-}
-
-.rubiks-move-group button:active {
-    transform: scale(0.96);
 }
 
 .rubiks-hint {
@@ -1293,32 +1281,6 @@ a.game-menu-card {
 
 .games-modal-container:focus {
     outline: none;
-}
-
-/* Close confirmation (Escape / backdrop click during a running round) */
-.games-close-confirm {
-    position: absolute;
-    inset: 0;
-    z-index: 20;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    background: var(--ui-color-scrim);
-}
-
-.games-close-confirm[hidden] {
-    display: none;
-}
-
-.games-close-confirm-card { width: min(400px, 100%); padding: 20px; }
-.games-close-confirm-card p { margin: 8px 0 20px; color: var(--games-content-muted); font-size: var(--font-size-md); }
-
-.games-close-confirm-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
 }
 
 @media (max-width: 768px) {

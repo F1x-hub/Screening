@@ -14,6 +14,20 @@
     white-space: nowrap;
 }
 
+/* A person without a photo: the first letter of the name in the photo's place (Utils.avatarHtml).
+   The class of the place gives the size and the round shape. */
+.avatar-letter {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ui-color-surface-strong);
+    color: var(--ui-color-content);
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: 1;
+    user-select: none;
+}
+
 /* Buttons: one height (40px, 32px with .btn-sm), one weight, no lift and no glow.
    .btn-primary is the one main action of a block; .on-media is for a poster or a film frame. */
 .btn {
@@ -32,8 +46,7 @@
     line-height: 1.4;
     text-decoration: none;
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-press) var(--motion-ease-out),
-        background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
         border-color var(--motion-duration-fast) var(--motion-ease-out),
         color var(--motion-duration-fast) var(--motion-ease-out);
     user-select: none;
@@ -86,6 +99,12 @@
     border-top-color: currentColor;
     border-radius: var(--radius-circle);
     animation: btn-pending-spinner 150ms step-end, btn-pending-spin 800ms linear infinite;
+}
+
+/* The icon goes with the label. */
+.btn--pending svg {
+    visibility: hidden;
+    transition: visibility 0s 150ms;
 }
 
 @keyframes btn-pending-label {
@@ -181,6 +200,11 @@
     color: var(--ui-media-on-inverse);
 }
 
+.btn-primary.on-media:hover:not(:disabled) {
+    background: var(--ui-media-inverse-hover);
+    border-color: var(--ui-media-inverse-hover);
+}
+
 .btn.on-media:focus-visible,
 .icon-btn.on-media:focus-visible {
     outline-color: var(--ui-media-inverse);
@@ -203,18 +227,13 @@
     background: transparent;
     color: var(--ui-color-content-muted);
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-press) var(--motion-ease-out),
-        background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
         color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .icon-btn:hover:not(:disabled) {
     background: var(--ui-color-surface-muted);
     color: var(--ui-color-content);
-}
-
-.icon-btn:active:not(:disabled) {
-    transform: scale(var(--motion-scale-press));
 }
 
 .icon-btn:disabled {
@@ -295,13 +314,83 @@
     color: var(--ui-color-content);
 }
 
-.tabs > :is([aria-selected="true"], [aria-current]:not([aria-current="false"]))::after {
+/* The chosen one of a row is marked by one box, anchored to it, that moves to the next choice:
+   the line under a tab, the fill of a .segmented option. */
+.tabs,
+.segmented {
+    position: relative;
+    anchor-scope: --chosen;
+}
+
+/* Brought into view, one of a scrolling row shows a part of its neighbour too: there is more that way.
+   The row opens with its chosen one in view (only a row that scrolls by itself may say so: the
+   property moves the nearest scroller, which for any other row is the page). */
+:is(.tabs, .segmented--scroll) > * {
+    scroll-margin-inline: 40px;
+}
+
+:is(.tabs, .segmented--scroll) > :is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), :has(> input:checked)) {
+    scroll-initial-target: nearest;
+}
+
+/* An edge of such a row fades while more lies beyond it. */
+@property --edge-start {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@property --edge-end {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0px;
+}
+
+@keyframes edge-start {
+    to { --edge-start: 32px; }
+}
+
+@keyframes edge-end {
+    from { --edge-end: 32px; }
+}
+
+/* Runs only in a row that has something to scroll. Any other gets no mask at all: letters under one lose their crisp smoothing. */
+@keyframes edge-scrolls {
+    from, to { --edge-scrolls: yes; }
+}
+
+:is(.tabs, .segmented--scroll, .chips--scroll) {
+    --edge-scrolls: no;
+    mask: if(style(--edge-scrolls: yes): linear-gradient(to right, transparent, black var(--edge-start), black calc(100% - var(--edge-end)), transparent); else: none);
+    animation: edge-start linear both, edge-end linear both, edge-scrolls linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 32px, calc(100% - 32px) 100%, normal;
+}
+
+:is(.tabs, .segmented) > :is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), :has(> input:checked)) {
+    anchor-name: --chosen;
+}
+
+:is(.tabs, .segmented)::before {
     content: '';
     position: absolute;
-    inset: auto 0 0;
+    position-anchor: --chosen;
+    top: anchor(top);
+    left: anchor(left);
+    width: anchor-size(width);
+    height: anchor-size(height);
+    border-radius: var(--radius-sm);
+    background: var(--ui-color-inverse);
+    transition: left var(--motion-duration-disclosure) var(--motion-ease-out),
+        width var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+
+.tabs::before {
+    top: auto;
+    bottom: 0;
     height: 2px;
     border-radius: var(--radius-xs) var(--radius-xs) 0 0;
-    background: currentColor;
+    background: var(--ui-color-content);
 }
 
 .tabs > :is(a, button):focus-visible {
@@ -348,12 +437,10 @@
     background: var(--ui-color-surface-muted);
 }
 
-.tabs--boxed > :is([aria-selected="true"], [aria-current]:not([aria-current="false"])) {
+.tabs--boxed::before {
+    height: 100%;
+    border-radius: var(--ui-control-radius);
     background: var(--ui-color-surface-strong);
-}
-
-.tabs--boxed > :is([aria-selected="true"], [aria-current]:not([aria-current="false"]))::after {
-    content: none;
 }
 
 /* One of a few short options. Children are <button aria-pressed>, <a aria-current> or
@@ -398,7 +485,6 @@
 }
 
 .segmented > :is([aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]:not([aria-current="false"]), :has(> input:checked)) {
-    background: var(--ui-color-inverse);
     color: var(--ui-color-on-inverse);
 }
 
@@ -455,6 +541,20 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-sm);
+}
+
+/* A phone keeps them on one line that scrolls sideways. */
+@media (max-width: 640px) {
+    .chips--scroll {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+    }
+
+    .chips--scroll > * {
+        flex: none;
+    }
 }
 
 .chip {
@@ -533,6 +633,24 @@
 .chip__remove:hover {
     background: var(--ui-color-surface-strong);
     color: var(--ui-color-content);
+}
+
+/* What must stay small to the eye answers around itself, 32px each way. A control without a
+   background of its own simply gets padding and the same negative margin instead. */
+.chip__remove,
+.mc-raters-count {
+    position: relative;
+}
+
+.chip__remove::after,
+.mc-raters-count::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 32px);
+    height: max(100%, 32px);
+    translate: -50% -50%;
+    content: '';
 }
 
 /* A word about the thing beside it: never clickable. */
@@ -683,6 +801,9 @@
     line-height: 1.5;
 }
 
+/* A subtitle that comes with the data keeps its line. */
+.page-header__sub:empty::before { content: '\200b'; }
+
 .page-header__actions {
     display: flex;
     flex: none;
@@ -790,8 +911,9 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    margin-block: -8px;
     margin-inline-start: auto;
-    padding: 0;
+    padding: 8px 0;
     border: 0;
     background: none;
     color: var(--ui-color-content-muted);
@@ -812,6 +934,48 @@
 .section-header__link:hover {
     color: var(--ui-color-content);
 }
+
+/* A long text (Utils.foldHtml): its first lines fade out above a button that opens the rest. */
+.fold {
+    --fold-lines: 6;
+    scroll-margin-top: calc(var(--nav-height) + var(--space-md));
+}
+
+.fold__text {
+    overflow: hidden;
+    interpolate-size: allow-keywords;
+    transition: max-height var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+
+.fold.is-cut .fold__text { max-height: max-content; }
+
+.fold.is-cut:not(.is-open) .fold__text {
+    max-height: var(--fold-height);
+    mask: linear-gradient(black calc(100% - 2lh), transparent);
+}
+
+.fold__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: var(--ui-control-height-sm);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ui-color-content-muted);
+    font: 500 var(--font-size-md)/1 var(--font-family);
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.fold__more:hover { color: var(--ui-color-content); }
+
+.fold__more svg {
+    width: 16px;
+    height: 16px;
+    transition: rotate var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+
+.fold__more[aria-expanded="true"] svg { rotate: 180deg; }
 
 /* The sections of a long page (Settings, the admin panel): a list beside the content, and in a
    narrow window one row that scrolls sideways. The open section has .active. */
@@ -1079,6 +1243,11 @@
     color: var(--ui-color-warning-text);
 }
 
+/* Over or under a list that was not refreshed or continued (Utils.retryBanner). */
+.banner--list {
+    margin-block: var(--space-md);
+}
+
 @media (max-width: 640px) {
     .banner {
         flex-wrap: wrap;
@@ -1116,6 +1285,14 @@
     line-height: 1.5;
 }
 
+/* What went wrong, in a line of its own under the fields. */
+.form-error {
+    margin: 0;
+    color: var(--ui-color-danger-text);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+}
+
 /* A field is 40px, like the button beside it. .form-input is the field itself; .field-box is
    a frame for a bare input with an icon, a unit or a clear button. */
 .form-input,
@@ -1131,6 +1308,11 @@
     font-family: var(--font-family);
     font-size: var(--ui-control-font-size);
     line-height: 1.5;
+}
+
+/* The frame of a field under the mouse, until the field has the focus or an error. */
+:is(.form-input, .field-box, .dropdown-trigger, .sort-control__trigger, .filter-field, .filter-range__field-label):hover:not(:disabled, :focus-within, [aria-invalid="true"], :has(:disabled, [aria-invalid="true"])) {
+    border-color: var(--ui-color-content-subtle);
 }
 
 textarea.form-input {
@@ -1214,21 +1396,23 @@ textarea.form-input {
     height: 24px;
 }
 
+/* 4px taller than the switch both ways: a finger's 32px. */
 .toggle-switch input {
     position: absolute;
-    inset: 0;
+    inset: -4px 0;
     z-index: 1;
     width: 100%;
-    height: 100%;
+    height: calc(100% + 8px);
     margin: 0;
     opacity: 0;
     cursor: var(--cursor-pointer, pointer);
 }
 
 .toggle-slider {
-    position: absolute;
-    inset: 0;
+    position: relative;
+    display: block;
     box-sizing: border-box;
+    height: 100%;
     border: 1px solid var(--ui-color-border-field);
     border-radius: var(--radius-md);
     background: var(--ui-color-surface-strong);
@@ -1261,6 +1445,17 @@ textarea.form-input {
     transform: translateX(16px);
 }
 
+.toggle-switch input:hover:not(:disabled) + .toggle-slider,
+[role="switch"]:hover:not(:disabled) .toggle-slider {
+    border-color: var(--ui-color-content-subtle);
+}
+
+.toggle-switch input:checked:hover:not(:disabled) + .toggle-slider,
+[role="switch"][aria-checked="true"]:hover:not(:disabled) .toggle-slider {
+    border-color: var(--ui-color-inverse-hover);
+    background: var(--ui-color-inverse-hover);
+}
+
 .toggle-switch input:focus-visible + .toggle-slider {
     outline: 2px solid var(--ui-color-interactive);
     outline-offset: 2px;
@@ -1280,8 +1475,8 @@ input[type="range"].range {
     display: block;
     width: 100%;
     min-width: 0;
-    height: 24px;
-    margin: 0;
+    height: 32px;
+    margin: -4px 0;
     background: none;
     appearance: none;
     cursor: var(--cursor-pointer, pointer);
@@ -1304,10 +1499,13 @@ input[type="range"].range {
     appearance: none;
 }
 
+.range:hover:not(:disabled)::-webkit-slider-thumb {
+    background: color-mix(in srgb, var(--ui-color-inverse) 30%, var(--ui-color-page));
+}
+
 .range:focus-visible {
     border-radius: var(--radius-sm);
     outline: 2px solid var(--ui-color-interactive);
-    outline-offset: 2px;
 }
 
 /* One of a few choices that need a word of explanation: a tile with a name and a line of text.
@@ -1413,47 +1611,7 @@ input[type="range"].range {
     letter-spacing: 0.5px;
 }
 
-.btn:active:not(:disabled) {
-    transform: scale(var(--motion-scale-press));
-    transition-duration: var(--motion-duration-press);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .btn:active:not(:disabled),
-    .icon-btn:active:not(:disabled) { transform: none !important; }
-}
-
 /* Modal Components */
-/* Reusable dialog nodes close semantically at once. Discrete display transitions
-   keep only their visual rendering alive; unsupported browsers close instantly. */
-.modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog) {
-    opacity: 1;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
-        display var(--motion-duration-fast) allow-discrete;
-}
-.modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog)[hidden] {
-    opacity: 0;
-    pointer-events: none;
-    transition-duration: var(--motion-duration-fast);
-    transition-timing-function: var(--motion-ease-in);
-}
-.modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog) > .modal {
-    animation: none;
-    transform: translateY(0) scale(1);
-    transition: transform var(--motion-duration-base) var(--motion-ease-out);
-}
-.modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog)[hidden] > .modal {
-    transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
-    transition-duration: var(--motion-duration-fast);
-    transition-timing-function: var(--motion-ease-in);
-}
-@starting-style {
-    .modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog) { opacity: 0; }
-    .modal-overlay:is(.confirm-dialog-overlay, .app-error-dialog) > .modal {
-        transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
-    }
-}
-
 /* The three toast owners share motion while retaining their own placement. */
 .motion-toast:not(.is-leaving) {
     animation: ui-toast-enter var(--motion-duration-base) var(--motion-ease-out);
@@ -1486,16 +1644,11 @@ input[type="range"].range {
     color: var(--ui-color-content);
     box-shadow: var(--elevation-2, 0 8px 24px rgba(0, 0, 0, 0.35));
     font-family: var(--font-family);
-    animation: hub-prompt-enter var(--motion-duration-slow, 240ms) var(--motion-ease-out, ease-out);
 }
 .hub-prompt__title { margin: 0; font-size: var(--font-size-md); font-weight: 600; }
 .hub-prompt__text { margin: 0; color: var(--ui-color-content-muted); font-size: var(--font-size-sm); line-height: 1.5; }
 .hub-prompt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .hub-prompt__actions .btn { text-decoration: none; }
-@keyframes hub-prompt-enter {
-    from { opacity: 0; transform: translateY(var(--motion-distance-enter, 6px)); }
-}
-@media (prefers-reduced-motion: reduce) { .hub-prompt { animation: none; } }
 @media (max-width: 480px) { .hub-prompt { right: 16px; bottom: 16px; } }
 
 .whats-new-overlay {
@@ -1550,7 +1703,7 @@ input[type="range"].range {
 .whats-new-version-label { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; gap: 3px 8px; font-size: var(--font-size-sm); }
 .whats-new-version-date { color: var(--ui-color-content-muted); font-size: var(--font-size-xs); font-weight: 400; }
 .whats-new-version-new { border: 1px solid var(--ui-color-border); border-radius: var(--radius-sm); padding: 2px 4px; font-size: var(--font-size-xs); }
-.whats-new-version-chevron { font-size: var(--font-size-xl); transition: transform var(--motion-duration-base) var(--motion-ease-out); }
+.whats-new-version-chevron { display: flex; color: var(--ui-color-content-muted); transition: transform var(--motion-duration-base) var(--motion-ease-out); }
 .whats-new-version-toggle[aria-expanded="true"] .whats-new-version-chevron { transform: rotate(90deg); }
 .whats-new-version-panel { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--motion-duration-base) var(--motion-ease-out), visibility var(--motion-duration-base); }
 .whats-new-version-panel.is-open { grid-template-rows: 1fr; visibility: visible; }
@@ -1573,6 +1726,82 @@ input[type="range"].range {
     z-index: var(--z-modal);
 }
 
+/* The page under a window stands still: the wheel and the scroll keys end at its scrim. */
+.modal-overlay,
+dialog::backdrop { overflow: hidden; }
+
+.modal-overlay,
+dialog,
+dialog::backdrop { overscroll-behavior: contain; }
+
+/* A window comes up in 180 ms and leaves in 120, whatever closes it: `hidden`, the class `hidden` or an inline
+   `display: none`. One made for a single opening leaves through Utils.removeAfterExit. The fading scrim still takes
+   presses, so the second half of a double click does not land on the page; the window on it takes none. */
+.modal-overlay {
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
+        display var(--motion-duration-fast) allow-discrete;
+
+    @starting-style { opacity: 0; }
+}
+
+.modal-overlay > * {
+    transition: transform var(--motion-duration-base) var(--motion-ease-out);
+}
+
+/* The player measures its stage while it opens, so it only fades in. */
+.modal-overlay > :not(.player-workspace) {
+    @starting-style { transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter)); }
+}
+
+.modal-overlay:is([hidden], .hidden, .minimized-overlay, [style*="display: none"]) {
+    opacity: 0;
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-in);
+}
+
+.modal-overlay:is([hidden], .hidden, .minimized-overlay, [style*="display: none"]) > * {
+    transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-in);
+    pointer-events: none;
+}
+
+/* The same for a native dialog, which has to stay over the page until it is gone. */
+dialog.modal {
+    margin: auto;
+    padding: 0;
+    color: var(--ui-color-content);
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
+        transform var(--motion-duration-base) var(--motion-ease-out),
+        display var(--motion-duration-fast) allow-discrete, overlay var(--motion-duration-fast) allow-discrete;
+
+    @starting-style {
+        opacity: 0;
+        transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
+    }
+}
+
+dialog.modal::backdrop {
+    background: var(--ui-color-scrim);
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
+        display var(--motion-duration-fast) allow-discrete, overlay var(--motion-duration-fast) allow-discrete;
+
+    @starting-style { opacity: 0; }
+}
+
+dialog.modal:not([open]) {
+    opacity: 0;
+    transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
+    pointer-events: none;
+}
+
+dialog.modal:not([open]),
+dialog.modal:not([open])::backdrop {
+    opacity: 0;
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-in);
+}
+
 .modal {
     box-sizing: border-box;
     background: var(--ui-color-surface);
@@ -1582,7 +1811,6 @@ input[type="range"].range {
     max-width: 90vw;
     max-height: 90vh;
     overflow: hidden;
-    animation: ui-scale-in var(--transition-fast);
 }
 
 .modal-header {
@@ -1644,6 +1872,18 @@ input[type="range"].range {
     overflow-y: auto;
 }
 
+/* The fields of a window stand at equal distances. */
+.modal-body--form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+}
+
+.modal-body--form > .form-group {
+    display: block;
+    margin: 0;
+}
+
 .modal-footer {
     display: flex;
     align-items: center;
@@ -1653,14 +1893,54 @@ input[type="range"].range {
     border-top: 1px solid var(--ui-color-border);
 }
 
+/* «Сообщить об ошибке» (ReportDialog.js). */
+.report-dialog {
+    width: min(520px, calc(100vw - 32px));
+}
+
+.report-dialog__lead {
+    margin: 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+}
+
+/* The field grows with the text until the window is full. */
+.report-dialog textarea {
+    max-height: 32vh;
+    field-sizing: content;
+    resize: none;
+}
+
+.report-dialog__picture {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    justify-items: start;
+    gap: var(--space-sm);
+}
+
+.report-dialog__picture > :is(img, .form-hint) {
+    grid-column: 1 / -1;
+    margin: 0;
+}
+
+.report-dialog__picture > img {
+    max-width: 100%;
+    max-height: 160px;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--ui-control-radius);
+}
+
+/* A picture is being dragged over the window. */
+.report-dialog.is-drop-target .modal-body {
+    outline: 2px dashed var(--ui-color-interactive);
+    outline-offset: -8px;
+}
+
 /* Shared confirmation dialog (ConfirmDialog.js) — replaces window.confirm().
    Sits above every page dialog, including the Movie Details player. */
 .modal-overlay.confirm-dialog-overlay {
     z-index: calc(var(--z-modal) + 10);
-}
-
-.modal-overlay.confirm-dialog-overlay[hidden] {
-    display: none;
 }
 
 .modal.confirm-dialog {
@@ -1896,6 +2176,45 @@ input[type="range"].range {
     -webkit-backdrop-filter: var(--popover-surface-backdrop);
 }
 
+/* Whatever opens at a control (a menu, a list under a field) and a notice in a corner of the window or of the picture:
+   it comes from the side of its control (--surface-enter) in 160 ms and leaves in 120, whatever closes it: `hidden`, the
+   class `hidden`, an inline `display: none` or the popover API. While it leaves, its items take no presses. */
+.popover-surface,
+.sort-control__list,
+.mc-menu-dropdown,
+.comment-reaction-picker,
+.hub-prompt,
+.reaction-inbox,
+.battleship-notice,
+.player-notice {
+    transition: opacity var(--motion-duration-menu) var(--motion-ease-out),
+        translate var(--motion-duration-menu) var(--motion-ease-out),
+        display var(--motion-duration-fast) allow-discrete, overlay var(--motion-duration-fast) allow-discrete;
+
+    @starting-style {
+        opacity: 0;
+        translate: 0 var(--surface-enter, calc(-1 * var(--motion-distance-enter)));
+    }
+}
+
+.hub-prompt,
+.battleship-notice,
+.player-notice,
+.comment-reaction-picker[data-placement="above"] {
+    --surface-enter: var(--motion-distance-enter);
+}
+
+:is(.popover-surface, .sort-control__list, .mc-menu-dropdown, .comment-reaction-picker, .hub-prompt, .reaction-inbox, .battleship-notice, .player-notice):is([hidden], .hidden, [style*="display: none"], [popover]:not(:popover-open)) {
+    opacity: 0;
+    translate: 0 var(--surface-enter, calc(-1 * var(--motion-distance-enter)));
+    transition-duration: var(--motion-duration-fast);
+    transition-timing-function: var(--motion-ease-in);
+}
+
+:is(.popover-surface, .sort-control__list, .mc-menu-dropdown, .comment-reaction-picker, .hub-prompt, .reaction-inbox, .battleship-notice, .player-notice):is([hidden], .hidden, [style*="display: none"], [popover]:not(:popover-open)) > * {
+    pointer-events: none;
+}
+
 /* Loading Components */
 .loading {
     display: flex;
@@ -1904,6 +2223,16 @@ input[type="range"].range {
     gap: var(--space-sm);
     padding: var(--space-lg);
     color: var(--ui-color-content-muted);
+}
+
+/* A list that still shows the last choice while the new one loads (aria-busy). A quick answer never dims it. */
+.refreshable {
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.refreshable[aria-busy="true"] {
+    opacity: 0.5;
+    transition-delay: 150ms;
 }
 
 /* Empty and error states: one look on every page (docs/design-system.md, "Page states").
@@ -1997,6 +2326,34 @@ input[type="range"].range {
     margin-top: var(--space-md);
 }
 
+/* The technical cause under the button, for a report. */
+.error-state-details {
+    width: min(420px, 100%);
+    margin-top: var(--space-lg);
+    color: var(--ui-color-content-subtle);
+    font-size: var(--font-size-xs);
+}
+
+.error-state-details summary {
+    justify-content: center;
+}
+
+.error-state-details summary::after {
+    margin-inline-start: 0;
+}
+
+.error-state-details pre {
+    max-height: 120px;
+    margin: var(--space-sm) 0 0;
+    padding: var(--space-sm);
+    overflow: auto;
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--ui-color-surface-muted);
+    border-radius: var(--radius-sm);
+}
+
 .empty-state-actions,
 .error-state .error-actions {
     display: flex;
@@ -2009,87 +2366,112 @@ input[type="range"].range {
     from { opacity: 0; transform: translateY(8px); }
 }
 
+/* A page that works for an account, seen by a guest (Utils.guestHtml): the outline of the page, still
+   and fading, behind an invitation that looks like the sign-in window it opens. */
+.guest {
+    display: grid;
+    justify-items: center;
+}
+
+.guest > * { grid-area: 1 / 1; }
+
+.guest__outline {
+    display: grid;
+    align-content: start;
+    gap: var(--space-md);
+    width: 100%;
+    height: 520px;
+    overflow: hidden;
+    mask: linear-gradient(black, transparent);
+}
+
+.guest__outline > i {
+    box-sizing: border-box;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-card);
+}
+
+.guest__outline--cards { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.guest__outline--cards > i { aspect-ratio: 2 / 3; }
+.guest__outline--rows { grid-auto-rows: 88px; gap: var(--space-smd); }
+
+/* The poster on the left; the title, the facts, the buttons and the panels beside it. */
+.guest__outline--film {
+    grid-template-columns: 260px repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+}
+
+.guest__outline--film > i:nth-child(1) { grid-row: 1 / span 4; aspect-ratio: 2 / 3; }
+.guest__outline--film > i:nth-child(-n + 4):not(:first-child) { grid-column: 2 / -1; border-radius: var(--radius-md); }
+.guest__outline--film > i:nth-child(2) { width: 60%; height: 40px; }
+.guest__outline--film > i:nth-child(3) { width: 40%; height: 20px; }
+.guest__outline--film > i:nth-child(4) { height: 96px; }
+.guest__outline--film > i:nth-child(n + 5) { grid-row: 4; height: 180px; }
+.guest__outline--film > i:nth-child(n + 7) { display: none; }
+
+/* The head of a profile and its numbers. */
+.guest__outline--profile { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 104px; }
+.guest__outline--profile > i:first-child { grid-area: span 2 / 1 / auto / -1; }
+
+.guest__card {
+    align-self: start;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-sm);
+    box-sizing: border-box;
+    width: min(440px, 100%);
+    margin-top: 88px;
+    padding: 32px;
+    border: 1px solid var(--ui-color-border-hover);
+    border-radius: var(--radius-xl);
+    background: var(--ui-color-surface);
+    box-shadow: var(--elevation-3);
+    text-align: center;
+    animation: empty-state-rise 320ms var(--ease-out-soft) both;
+}
+
+.guest__title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ui-color-content);
+    text-wrap: balance;
+}
+
+.guest__text {
+    margin: 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-md);
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.guest__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--space-sm);
+    margin-top: var(--space-md);
+}
+
+@media (max-width: 640px) {
+    .guest__card { margin-top: 48px; padding: 24px 20px; }
+    .guest__outline--cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .guest__outline--film { grid-template-columns: 112px repeat(2, minmax(0, 1fr)); column-gap: var(--space-md); }
+    .guest__outline--film > i:nth-child(1) { grid-row-end: span 3; }
+    .guest__outline--film > i:nth-child(4) { height: auto; }
+    .guest__outline--film > i:nth-child(n + 5) { grid-area: auto / 1 / auto / -1; height: 120px; }
+    .guest__outline--profile { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Small inline error icon used by the home and admin banners and the router error. */
 .error-icon {
     width: 48px;
     height: 48px;
     margin-bottom: var(--space-md);
-}
-
-/* Shared, localized blocking error dialog */
-.app-error-dialog[hidden] {
-    display: none;
-}
-
-.app-error-dialog {
-    padding: var(--space-md);
-}
-
-.app-error-dialog__modal {
-    width: min(480px, calc(100vw - 2 * var(--space-md)));
-    padding: var(--space-xl) var(--space-lg);
-    text-align: center;
-}
-
-.app-error-dialog__icon {
-    width: 48px;
-    height: 48px;
-    margin: 0 auto var(--space-md);
-    box-sizing: border-box;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-danger-text);
-    font-size: var(--font-size-2xl);
-    font-weight: 700;
-}
-
-.app-error-dialog__title {
-    margin: 0 0 var(--space-sm);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-xl);
-}
-
-.app-error-dialog__message {
-    margin: 0 auto;
-    max-width: 360px;
-    color: var(--ui-color-content-muted);
-    line-height: 1.55;
-}
-
-.app-error-dialog__details {
-    margin-top: var(--space-lg);
-    text-align: left;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
-}
-
-.app-error-dialog__details pre {
-    max-height: 120px;
-    margin: var(--space-sm) 0 0;
-    padding: var(--space-sm);
-    overflow: auto;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--ui-color-surface-muted);
-    border-radius: var(--radius-sm);
-}
-
-.app-error-dialog__actions {
-    display: flex;
-    justify-content: center;
-    gap: var(--space-sm);
-    margin-top: var(--space-xl);
-}
-
-.app-error-dialog__actions [hidden] {
-    display: none !important;
-}
-
-body.app-error-dialog-open {
-    overflow: hidden;
 }
 
 /* Responsive adjustments */
@@ -2252,13 +2634,38 @@ body.app-error-dialog-open {
 .sort-control__hint[hidden],
 select.sort-control__native[hidden] { display: none; }
 
-/* Shared Utils.showToast surface: neutral chrome, status carried by a bar + role */
-.utils-toast {
+/* Utils.showToast: the messages at the bottom of the window, the newest below. A row grows and closes, so the others make way smoothly. */
+.toast-stack {
     position: fixed;
-    left: 50%;
-    bottom: 24px;
-    translate: -50% 0;
-    z-index: var(--z-modal);
+    inset: auto 0 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: none;
+    pointer-events: none;
+}
+.toast-stack > * {
+    display: flow-root;
+    min-height: 0; /* the automatic one of a flex item would hold the full height from the first frame */
+    transition: height var(--motion-duration-base) var(--motion-ease-out);
+    interpolate-size: allow-keywords;
+}
+@starting-style { .toast-stack > * { height: 0; } }
+.toast-stack > :has(> .is-leaving) {
+    height: 0;
+    transition-duration: var(--motion-duration-fast);
+}
+
+/* A neutral surface; the status is carried by a bar and the role. */
+.utils-toast {
+    position: relative;
+    margin-bottom: 8px;
+    pointer-events: auto;
     display: flex;
     align-items: center;
     gap: 14px;

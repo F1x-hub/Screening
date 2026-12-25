@@ -20,6 +20,7 @@ global.chrome = {
                 if (typeof callback === 'function') { callback(); return undefined; }
                 return Promise.resolve();
             },
+            getKeys: async () => Object.keys(storage),
             remove(key, callback) {
                 delete storage[key];
                 if (typeof callback === 'function') callback();
@@ -34,6 +35,8 @@ global.firebase = { firestore: { FieldValue: { serverTimestamp: () => SERVER_TS 
 
 const cloud = new Map();
 const writes = [];
+let reads = 0;
+let readFails = false;
 const db = {
     collection(name) {
         assert.strictEqual(name, 'watchProgress');
@@ -41,6 +44,8 @@ const db = {
             doc(id) {
                 return {
                     async get() {
+                        reads += 1;
+                        if (readFails) throw new Error('offline');
                         const data = cloud.get(id);
                         return { exists: Boolean(data), data: () => data };
                     },
@@ -107,9 +112,36 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
     assert.strictEqual(storage.watching_progress_412344.episode, 7);
     assert.strictEqual(storage.watching_progress_412344.movieTitle, 'Менталист');
 
+    // The title's page, «Смотреть» and the frame's resume ask in a row: one read serves them, and a newer
+    // local position still wins.
+    const asked = reads;
+    await Promise.all([service.getProgress(412344), service.getProgress(412344)]);
+    assert.strictEqual(reads, asked);
+    storage.watching_progress_412344 = { ...storage.watching_progress_412344, episode: 8, timestamp: 30, updatedAt: Date.now() + 120_000 };
+    assert.strictEqual((await service.getProgress(412344)).episode, 8);
+    assert.strictEqual(reads, asked);
+    // Later the cloud is asked again: the TV may have moved on.
+    const now = Date.now;
+    cloud.set('u1_412344', { ...doc, episode: 9, timestamp: 15, updatedAt: { toMillis: () => now() + 180_000 } });
+    Date.now = () => now() + 21_000;
+    try {
+        assert.strictEqual((await service.getProgress(412344)).episode, 9);
+    } finally {
+        Date.now = now;
+    }
+    assert.strictEqual(reads, asked + 1);
+
     // An older cloud position does not replace a newer local one.
     cloud.set('u1_412344', { ...doc, episode: 1, timestamp: 10, updatedAt: { toMillis: () => 5 } });
-    assert.strictEqual((await service.getProgress(412344)).episode, 7);
+    assert.strictEqual((await new ProgressService().getProgress(412344)).episode, 9);
+
+    // A failed read answers with the local position and is asked again.
+    const page = new ProgressService();
+    readFails = true;
+    assert.strictEqual((await page.getProgress(412344)).episode, 9);
+    readFails = false;
+    cloud.set('u1_412344', { ...doc, episode: 10, timestamp: 5, updatedAt: { toMillis: () => now() + 240_000 } });
+    assert.strictEqual((await page.getProgress(412344)).episode, 10);
 
     // getAllProgress takes in titles only the TV has watched; other users' documents are not listed.
     cloud.set('u1_555', { userId: 'u1', movieId: 555, mediaType: 'movie', season: null, episode: null, timestamp: 40, duration: 100, completed: false, updatedAt: { toMillis: () => Date.now() } });

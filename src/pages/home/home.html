@@ -18,10 +18,10 @@
     <link rel="preconnect" href="https://image.tmdb.org">
     <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
     <link rel="dns-prefetch" href="https://image.tmdb.org">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -31,14 +31,6 @@
     <!-- The frame of the hero's film, behind the top of the page (Utils.setPageAtmosphere) -->
     <div class="page-atmosphere home-atmosphere" id="home-atmosphere" aria-hidden="true"></div>
     <main class="page-shell">
-        <!-- Error State -->
-        <div id="error-screen" class="error-state" style="display: none;">
-            <div class="error-state-icon"><svg data-icon="WARNING" aria-hidden="true" width="24" height="24" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></div>
-            <h2 class="error-state-title" data-i18n="home.error_title">Ошибка загрузки</h2>
-            <p id="error-message" class="error-state-text" data-i18n="home.error_message">Не удалось загрузить данные</p>
-            <button type="button" id="retry-btn" class="btn error-state-btn" data-i18n="home.retry">Повторить</button>
-        </div>
-
         <!-- Content Area -->
         <div id="content" class="home-stack" style="display: none;">
             <h1 class="sr-only" data-i18n="home.page_heading">Главная</h1>
@@ -157,22 +149,16 @@
     <script defer src="../../shared/config/rating.config.js"></script>
     <script defer src="../../shared/services/ExternalRatingSync.js"></script>
     <script defer src="../../shared/services/RatingService.js"></script>
-    <script defer src="../../shared/services/RatingsCacheService.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
     <script defer src="../../shared/services/ProgressService.js"></script>
     <script defer src="../../shared/services/CollectionService.js"></script>
-    <script defer src="../../shared/services/ProfileService.js"></script>
     <script defer src="../../shared/errors/AppError.js"></script>
     <script defer src="../../shared/errors/ErrorRegistry.js"></script>
     <script defer src="../../shared/errors/modules/ProviderErrorModules.js"></script>
     <script defer src="../../shared/errors/ErrorNormalizer.js"></script>
     <script defer src="../../shared/errors/ErrorPresentation.js"></script>
-    <script defer src="../../shared/errors/ErrorDialog.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
@@ -186,6 +172,5 @@
     <script type="module" src="../../shared/i18n/I18n.js"></script>
     <script defer src="home.js"></script>
     <script defer src="HomeBoxOffice.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

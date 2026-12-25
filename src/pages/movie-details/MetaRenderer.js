@@ -12,35 +12,14 @@
  */
 
 class MovieDetailsMetaRendererMethods {
-    formatTheNumbersAmount(value) {
-        const amount = Number(value);
-        if (!Number.isFinite(amount)) return '';
-        return `$${String(Math.round(amount)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')}`;
-    }
-
-    formatTheNumbersUpdatedAt(value) {
-        const timestamp = Number(value);
-        if (!Number.isFinite(timestamp) || timestamp <= 0) return '';
-        try {
-            return new Intl.DateTimeFormat('ru-RU', {
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-            }).format(new Date(timestamp));
-        } catch {
-            return '';
-        }
-    }
-
     renderTheNumbersChart(movie, { inline = false } = {}) {
         const points = movie?.boxOffice?.chart?.points;
         if (!Array.isArray(points) || points.length < 2) return '';
 
-        const width = 720;
+        // Drawn at the size it is shown: a wide drawing shrunk into a phone has unreadable labels.
+        const width = window.innerWidth <= 480 ? 340 : 720;
         const height = 320;
-        const padding = { top: 24, right: 18, bottom: 44, left: 120 };
+        const padding = { top: 24, right: 18, bottom: 44, left: width < 720 ? 76 : 88 };
         const plotWidth = width - padding.left - padding.right;
         const plotHeight = height - padding.top - padding.bottom;
         const numericValues = points.flatMap(point => [
@@ -49,8 +28,13 @@ class MovieDetailsMetaRendererMethods {
             point.band?.median,
             point.band?.top10
         ].filter(value => Number.isFinite(Number(value)) && Number(value) >= 0));
-        const maxValue = Math.max(...numericValues, 0);
-        if (!Number.isFinite(maxValue) || maxValue <= 0) return '';
+        const topValue = Math.max(...numericValues, 0);
+        if (!Number.isFinite(topValue) || topValue <= 0) return '';
+        // Round numbers on the scale: 0, 20, 40, 60 rather than quarters of the largest sum.
+        const power = 10 ** Math.floor(Math.log10(topValue / 4));
+        const tickStep = [1, 2, 2.5, 5, 10].find(step => step * power * 4 >= topValue) * power;
+        const tickCount = Math.ceil(topValue / tickStep);
+        const maxValue = tickStep * tickCount;
 
         const hasAmount = value => Number.isFinite(Number(value)) && Number(value) >= 0;
         const xAt = index => padding.left + (index / Math.max(points.length - 1, 1)) * plotWidth;
@@ -88,35 +72,32 @@ class MovieDetailsMetaRendererMethods {
         });
         flushBand();
 
-        const tickCount = 4;
         const yTicks = Array.from({ length: tickCount + 1 }, (_, index) => {
-            const value = maxValue * (index / tickCount);
+            const value = tickStep * index;
             const y = yAt(value);
             return `
                 <line class="the-numbers-chart__gridline" x1="${padding.left}" y1="${y.toFixed(2)}" x2="${(width - padding.right).toFixed(2)}" y2="${y.toFixed(2)}"></line>
-                <text class="the-numbers-chart__axis-label" x="${padding.left - 12}" y="${(y + 4.5).toFixed(2)}" text-anchor="end">${this.escapeHtml(this.formatTheNumbersAmount(value))}</text>`;
+                <text class="the-numbers-chart__axis-label" x="${padding.left - 12}" y="${(y + 4.5).toFixed(2)}" text-anchor="end">${this.escapeHtml(Utils.formatMoney(value, { short: true }) || '$0')}</text>`;
         }).join('');
 
         const tickIndexes = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
-        const xTicks = tickIndexes.map(index => {
-            const date = points[index]?.date || '';
-            const label = /^\d{4}-\d{2}-\d{2}$/.test(date)
-                ? `${date.slice(8, 10)}.${date.slice(5, 7)}.${date.slice(0, 4)}`
-                : date;
-            return `<text class="the-numbers-chart__axis-label" x="${xAt(index).toFixed(2)}" y="${height - 14}" text-anchor="middle">${this.escapeHtml(label)}</text>`;
+        const xTicks = tickIndexes.map((index, place) => {
+            const anchor = index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle';
+            // The year is written once, at the last date it holds for.
+            const nextDate = points[tickIndexes[place + 1]]?.date;
+            const year = nextDate?.slice(0, 4) === points[index].date.slice(0, 4) ? 'never' : 'always';
+            return `<text class="the-numbers-chart__axis-label" x="${xAt(index).toFixed(2)}" y="${height - 14}" text-anchor="${anchor}">${this.escapeHtml(i18n.formatDate(points[index].date, { month: 'short', year }))}</text>`;
         }).join('');
 
         const pointTooltips = points.map((point, index) => hasAmount(point.cumulative) ? `
             <circle class="the-numbers-chart__point-hit-area" cx="${xAt(index).toFixed(2)}" cy="${yAt(point.cumulative).toFixed(2)}" r="8" tabindex="0"
                 data-chart-index="${index}"
-                data-chart-date="${this.escapeHtml(point.date)}"
+                data-chart-date="${this.escapeHtml(i18n.formatDate(point.date))}"
                 data-chart-cume="${point.cumulative}"
                 data-chart-median="${hasAmount(point.band?.median) ? point.band.median : ''}"
                 data-chart-bottom10="${hasAmount(point.band?.bottom10) ? point.band.bottom10 : ''}"
                 data-chart-top10="${hasAmount(point.band?.top10) ? point.band.top10 : ''}"
-                aria-label="${this.escapeHtml(point.date)} — ${this.escapeHtml(this.formatTheNumbersAmount(point.cumulative))}">
-                <title>${this.escapeHtml(point.date)} · ${this.escapeHtml(this.formatTheNumbersAmount(point.cumulative))}</title>
-            </circle>
+                aria-label="${this.escapeHtml(`${i18n.formatDate(point.date)}: ${Utils.formatMoney(point.cumulative) || '$0'}`)}"></circle>
             <circle class="the-numbers-chart__data-point${index === points.length - 1 ? ' the-numbers-chart__data-point--current' : ''}" cx="${xAt(index).toFixed(2)}" cy="${yAt(point.cumulative).toFixed(2)}" r="${index === points.length - 1 ? '4' : '3'}"></circle>` : '').join('');
         const medianPointMarkup = points.map((point, index) => hasAmount(point.band?.median)
             ? `<circle class="the-numbers-chart__median-point" data-chart-index="${index}" cx="${xAt(index).toFixed(2)}" cy="${yAt(point.band.median).toFixed(2)}" r="2.5"></circle>`
@@ -128,23 +109,24 @@ class MovieDetailsMetaRendererMethods {
                                 <circle class="the-numbers-chart__active-point the-numbers-chart__active-point--median" cx="0" cy="0" r="4"></circle>
                             </g>`;
         const sourceUrl = this.escapeHtml(movie?.boxOffice?.sourceUrl || '');
+        const label = key => this.escapeHtml(i18n.get(`movie_details.chart.${key}`));
         const chartClass = inline ? 'the-numbers-chart the-numbers-chart--inline' : 'the-numbers-chart';
 
         return `
             <details class="${chartClass}">
                 <summary class="the-numbers-chart__summary">
-                    <span class="the-numbers-chart__title">Динамика сборов</span>
-                    <span class="the-numbers-chart__summary-meta">Domestic · накопительный итог</span>
+                    <span class="the-numbers-chart__title">${label('title')}</span>
+                    <span class="the-numbers-chart__summary-meta">${label('note')}</span>
                     <span class="the-numbers-chart__chevron" aria-hidden="true"><svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg></span>
                 </summary>
                 <div class="the-numbers-chart__content">
-                    <div class="the-numbers-chart__legend" aria-label="Легенда графика">
-                        <span><i class="the-numbers-chart__legend-line the-numbers-chart__legend-line--cume"></i>Сборы</span>
-                        <span><i class="the-numbers-chart__legend-line the-numbers-chart__legend-line--median"></i>Median</span>
-                        <span><i class="the-numbers-chart__legend-band"></i>Bottom 10% — Top 10%</span>
+                    <div class="the-numbers-chart__legend" role="group" aria-label="${label('legend')}">
+                        <span><i class="the-numbers-chart__legend-line the-numbers-chart__legend-line--cume"></i>${label('film')}</span>
+                        <span><i class="the-numbers-chart__legend-line the-numbers-chart__legend-line--median"></i>${label('median')}</span>
+                        <span><i class="the-numbers-chart__legend-band"></i>${label('band')}</span>
                     </div>
                     <div class="the-numbers-chart__viewport" data-chart-view-width="${width}" data-chart-plot-left="${padding.left}" data-chart-plot-width="${plotWidth}" data-chart-point-count="${points.length}">
-                        <svg class="the-numbers-chart__svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="График накопительных domestic-сборов The Numbers">
+                        <svg class="the-numbers-chart__svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${label('title')}. ${label('note')}">
                             ${yTicks}
                             <path class="the-numbers-chart__band" d="${bandPaths.join(' ')}"></path>
                             <path class="the-numbers-chart__median" d="${pathFor(point => point.band?.median)}"></path>
@@ -153,92 +135,80 @@ class MovieDetailsMetaRendererMethods {
                             ${pointTooltips}
                             ${activePointMarkup}
                             ${xTicks}
-                            <text class="the-numbers-chart__axis-title" x="16" y="${padding.top + plotHeight / 2}" text-anchor="middle" transform="rotate(-90 16 ${padding.top + plotHeight / 2})">USD</text>
                         </svg>
                         <div class="the-numbers-chart__tooltip" role="tooltip" hidden></div>
                     </div>
                     <div class="the-numbers-chart__footer">
-                        <span>${points.length} точек · данные The Numbers</span>
-                        ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">Источник</a>` : ''}
+                        <span>${label('data')}</span>
+                        ${sourceUrl ? `<a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">${this.escapeHtml(i18n.get('movie_details.meta.finance_source'))}</a>` : ''}
                     </div>
                 </div>
             </details>`;
     }
 
     /**
-     * «О фильме» / «О сериале»: one column of «label — value» rows in four named groups.
-     * An empty group is left out; the release group stays hidden in place, because the
-     * box office numbers arrive later (updateFinanceSection).
+     * «О фильме» / «О сериале»: who made it, when it came out, what critics say and what it earned.
+     * The line under the title already has the year, the countries, the genres and the length. A group
+     * whose rows are all hidden is not shown (CSS); the money comes later (updateFinanceSection).
      */
     renderAboutTab(movie, {
-        isSeries = false, kinopoiskService = null, duration = 0, localizedCountries = '', localizedGenres = '', ageDisplayStr = '',
-        tmdbRating = 0, tmdbVotes = 0, crew = [], premiereRussiaStr = '', premiereWorldStr = '', premiereDigitalStr = ''
+        isSeries = false, ageDisplayStr = '', tmdbRating = 0, tmdbVotes = 0, cast = [], crew = [],
+        premiereRussiaStr = '', premiereWorldStr = '', premiereDigitalStr = ''
     } = {}) {
-        const label = key => this.metaLabel(`movie_details.meta.${key}`);
-        const row = (key, value, { item = '', valueClass = '' } = {}) => value
-            ? `<div class="meta-item${item ? ` ${item}` : ''}"><span class="meta-label">${label(key)}</span><span class="meta-value${valueClass ? ` ${valueClass}` : ''}">${value}</span></div>`
+        // «keep»: a row whose value may come after the first paint (patchSeriesFacts).
+        const row = (key, value, { item = '', valueClass = '', keep = false } = {}) => value || keep
+            ? `<div class="meta-item${item ? ` ${item}` : ''}"${value ? '' : ' hidden'}><span class="meta-label">${this.metaLabel(`movie_details.meta.${key}`)}</span><span class="meta-value${valueClass ? ` ${valueClass}` : ''}">${value}</span></div>`
             : '';
         const text = value => this.escapeHtml(value || '');
         const people = (role, limit) => this.formatCrewCategory(crew, role, limit);
-
-        const statusLabel = this.translateStatus(movie.status);
-        const main = [
-            isSeries ? row('years', text(this.getSeriesYears(movie))) : row('year', text(movie.year)),
-            row('country', text(localizedCountries)),
-            row('genre', text(localizedGenres)),
-            isSeries ? row('seasons', text(this.getSeriesCountLabel(movie)), { item: 'meta-item--seasons' }) : '',
-            row(isSeries ? 'episode_length' : 'duration', duration ? text(this.formatDurationLabel(duration)) : ''),
-            row('age_rating', text(ageDisplayStr)),
-            row('slogan', movie.slogan ? `«${text(movie.slogan)}»` : ''),
-            row('status', text(statusLabel), { item: 'meta-item-status', valueClass: `status-badge status-badge--${this.getStatusBadgeClass(movie.status)}` })
-        ];
-
-        const tmdbValue = tmdbRating > 0 ? `
-                <strong class="meta-tmdb-score">${parseFloat(tmdbRating.toFixed(1))}</strong>
-                ${tmdbVotes > 0 ? `<span class="meta-tmdb-separator">·</span><span class="meta-tmdb-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(tmdbVotes))}</span>` : ''}` : '';
-        const ratings = [
-            row('tmdb_rating', tmdbValue, { item: 'meta-item--tmdb', valueClass: 'meta-value--tmdb' }),
-            row('critics', this.renderCriticRatings(movie.criticRatings), { item: 'meta-item--critics' })
-        ];
-
         const makers = [
             row('director', people('DIRECTOR', 3)),
-            row('writer', people('WRITER', 5)),
-            row('producer', people('PRODUCER', 5)),
+            row('writer', people('WRITER', 4)),
+            row(crew.filter(person => person?.role === 'PRODUCER').length > 1 ? 'producers' : 'producer', people('PRODUCER', 4)),
+            row('cast', this.formatPeople(cast, 4, 'open-cast')),
             row('studios', this.renderProductionCompanies(movie.productionCompanies, { isSeries }), { item: 'meta-item--companies' }),
             this.renderSecondaryCrew([
-                row('operator', people('CINEMATOGRAPHY', 3), { item: 'meta-item--nested' }),
-                row('composer', people('COMPOSER', 3), { item: 'meta-item--nested' }),
-                row('designer', people('DESIGNER', 3), { item: 'meta-item--nested' }),
-                row('editor', people('EDITOR', 3), { item: 'meta-item--nested' })
+                row('operator', people('CINEMATOGRAPHY', 3)),
+                row('composer', people('COMPOSER', 3)),
+                row('designer', people('DESIGNER', 3)),
+                row('editor', people('EDITOR', 3))
             ])
         ];
-
         const release = [
-            row('premiere_world', text(premiereWorldStr)),
-            row('premiere_russia', text(premiereRussiaStr)),
-            row('premiere_digital', text(premiereDigitalStr)),
-            isSeries ? row('last_episode', this.renderEpisodeDateValue(movie.lastEpisode, movie), { item: 'meta-item--last-episode' }) : '',
-            isSeries ? row('next_episode', this.renderEpisodeDateValue(movie.nextEpisode, movie), { item: 'meta-item--next-episode' }) : '',
-            this.renderFinanceMetaItem(movie, kinopoiskService)
+            row('out_world', text(premiereWorldStr)),
+            row('out_russia', text(premiereRussiaStr)),
+            row('out_digital', text(premiereDigitalStr)),
+            ...(isSeries ? [
+                row('seasons', text(this.getSeriesCountLabel(movie)), { item: 'meta-item--seasons', keep: true }),
+                row('last_episode', this.renderEpisodeDateValue(movie.lastEpisode, movie), { item: 'meta-item--last-episode', keep: true }),
+                row('next_episode', this.renderEpisodeDateValue(movie.nextEpisode, movie), { item: 'meta-item--next-episode', keep: true })
+            ] : []),
+            row('age_rating', text(ageDisplayStr)),
+            row('slogan', text(this.quoted(movie.slogan))),
+            row('status', text(this.translateStatus(movie.status)), { item: 'meta-item-status', valueClass: `status-badge status-badge--${this.getStatusBadgeClass(movie.status)}` })
+        ];
+        const { international, russian } = movie.criticRatings || {};
+        const ratings = [
+            row('critics_world', this.renderCriticScore(international, Number(international?.rating) > 10), { item: 'meta-item--critics' }),
+            row('critics_russia', this.renderCriticScore(russian, true), { item: 'meta-item--critics' }),
+            row('tmdb', tmdbRating > 0 ? `<strong class="meta-score">${Utils.formatDecimal(tmdbRating, { least: 0 })}</strong>${this.renderVotes('movie_card.votes', tmdbVotes)}` : '', { item: 'meta-item--tmdb' })
         ];
 
-        const group = (id, rows, { keep = false } = {}) => {
-            const body = rows.filter(Boolean).join('');
-            if (!body && !keep) return '';
-            return `
-                <section class="meta-group" data-meta-group="${id}" aria-labelledby="metaGroup-${id}"${body ? '' : ' hidden'}>
-                    <h3 class="meta-group__title" id="metaGroup-${id}">${this.escapeHtml(i18n.get(`movie_details.meta.group_${id}${isSeries && id === 'release' ? '_series' : ''}`))}</h3>
-                    ${body}
-                </section>`;
-        };
-
         return `<div class="movie-detail-meta-grid">
-                ${group('main', main)}
-                ${group('ratings', ratings)}
-                ${group('makers', makers)}
-                ${group('release', release, { keep: true })}
+                ${this.renderMetaGroup('makers', makers.join(''))}
+                ${this.renderMetaGroup('release', release.join(''))}
+                ${this.renderMetaGroup('ratings', ratings.join(''))}
+                ${this.renderFinanceGroup(movie)}
+                <p class="meta-empty">${this.escapeHtml(i18n.get('movie_details.meta.nothing_yet'))}</p>
             </div>`;
+    }
+
+    renderMetaGroup(id, body, action = '') {
+        return body ? `
+                <section class="meta-group" data-meta-group="${id}" aria-labelledby="metaGroup-${id}">
+                    <div class="meta-group__head"><h3 class="meta-group__title" id="metaGroup-${id}">${this.escapeHtml(i18n.get(`movie_details.meta.group_${id}`))}</h3>${action}</div>
+                    ${body}
+                </section>` : '';
     }
 
     /** «2024 — сейчас» while it airs, «2024 — 2026» once it ended, or one year. */
@@ -262,8 +232,7 @@ class MovieDetailsMetaRendererMethods {
     }
 
     countLabel(count, kind) {
-        const form = new Intl.PluralRules(i18n?.currentLocale || 'ru').select(count);
-        return i18n.get(`movie_details.meta.${kind}s_count.${form}`).replace('{count}', count);
+        return i18n.plural(`movie_details.meta.${kind}s_count`, count);
     }
 
     /** «Сериал · 2 сезона» for the tag above the title. */
@@ -287,20 +256,34 @@ class MovieDetailsMetaRendererMethods {
         if (!Number.isInteger(season) || !Number.isInteger(number)) return '';
         const ended = ['ended', 'canceled', 'cancelled', 'completed'].includes(String(movie?.status || '').trim().toLowerCase());
         if (ended && episode === movie?.nextEpisode) return '';
-        const date = episode.airDate ? this.formatDate(episode.airDate) : '';
+        const date = i18n.formatDate(episode.airDate);
         return this.escapeHtml(`${this.getEpisodeCode(season, number)}${date ? ` · ${date}` : ''}`);
     }
 
-    /** The series' main facts in one line under its title; the full table is in «О сериале». */
-    renderHeroFacts(movie, { localizedCountries = '', localizedGenres = '', ageDisplayStr = '', duration = 0 } = {}) {
+    /** A slogan or a company in the quotes of the interface's language. */
+    quoted(text) {
+        return text ? i18n.get('movie_details.meta.quoted').replace('{text}', () => text) : '';
+    }
+
+    /** The main facts in one line under the title: «О фильме» does not repeat them. */
+    renderHeroFacts(movie, { isSeries = false, localizedCountries = '', localizedGenres = '', age = '', duration = 0 } = {}) {
+        const length = duration ? this.formatDurationLabel(duration) : '';
         const facts = [
-            this.getSeriesYears(movie),
+            isSeries ? this.getSeriesYears(movie) : String(movie.year || ''),
             localizedCountries,
-            localizedGenres.split(', ').slice(0, 3).join(', '),
-            ageDisplayStr.replace(' • ', ' '),
-            duration ? i18n.get('movie_details.meta.episode_length_fact').replace('{time}', this.formatDurationLabel(duration)) : ''
+            localizedGenres,
+            isSeries && length ? i18n.get('movie_details.meta.episode_length_fact').replace('{time}', length) : length,
+            age
         ].filter(Boolean);
         return facts.length ? `<p class="movie-detail-facts">${facts.map(fact => `<span>${this.escapeHtml(fact)}</span>`).join('')}</p>` : '';
+    }
+
+    /** The description stands right under the title; a long one is cut after its first lines. */
+    renderLead(description, isSeries) {
+        const paragraphs = String(description || '').split(/\n+/).map(text => text.trim()).filter(Boolean);
+        if (!paragraphs.length) return '';
+        return `<section class="movie-detail-lead${isSeries ? ' movie-detail-lead--series' : ''}" aria-label="${this.escapeHtml(i18n.get('movie_details.description'))}">${
+            Utils.foldHtml(paragraphs.map(text => `<p>${this.escapeHtml(text)}</p>`).join(''))}</section>`;
     }
 
     /** «Вся съёмочная группа»: the quieter professions behind a full-width row button. */
@@ -315,135 +298,79 @@ class MovieDetailsMetaRendererMethods {
         }
         return `
             <div class="meta-item meta-item--secondary-crew">
-                <button type="button" class="meta-toggle-btn meta-crew-toggle" data-action="toggle-crew" aria-expanded="${expanded}" aria-controls="metaSecondaryCrew">
-                    <span class="meta-toggle-text">${this.metaLabel('movie_details.meta.crew')}</span>
-                    <svg data-icon="CHEVRON_DOWN" class="meta-toggle-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>
-                </button>
+                ${this.renderMetaToggle('toggle-crew', 'metaSecondaryCrew', this.metaLabel('movie_details.meta.crew'), expanded)}
                 <div class="meta-secondary-crew" id="metaSecondaryCrew"${expanded ? '' : ' hidden'}>${body}</div>
             </div>`;
     }
 
-    /** «$714,1 млн»: the summary's short form; the exact sum stays in the details. */
-    formatMoneyShort(value) {
-        const amount = Number(value && typeof value === 'object' ? value.value : value);
-        if (!Number.isFinite(amount) || amount <= 0) return '';
-        const currency = value && typeof value === 'object' ? (value.currency || 'USD') : 'USD';
-        const symbol = { USD: '$', RUB: '₽', EUR: '€' }[currency] || currency;
-        const locale = typeof i18n !== 'undefined' && i18n.currentLocale === 'en' ? 'en-US' : 'ru-RU';
-        const text = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(amount);
-        return currency === 'RUB' ? `${text} ${symbol}` : `${symbol}${text}`;
+    renderMetaToggle(action, regionId, label, isOpen) {
+        return `<button type="button" class="meta-toggle-btn" data-action="${action}" aria-expanded="${isOpen}" aria-controls="${regionId}">${label}${globalThis.Icons?.CHEVRON_DOWN || ''}</button>`;
     }
 
-    renderFinanceMetaItem(movie, kinopoiskService = null) {
-        const service = kinopoiskService || new KinopoiskService();
-        const budgetStr = service.formatCurrency(movie?.budget);
-        const feesUsaStr = service.formatCurrency(movie?.fees?.usa);
-        const feesWorldStr = service.formatCurrency(movie?.fees?.world);
-        const feesRussiaStr = service.formatCurrency(movie?.fees?.russia);
+    /** «Деньги»: the main sums on a plate, everything else behind «Подробнее о деньгах»; '' when nothing is known. */
+    renderFinanceGroup(movie, { isOpen = false } = {}) {
+        const label = key => this.escapeHtml(this.metaLabel(`movie_details.meta.finance_${key}`));
+        const money = Utils.formatMoney;
         const boxOffice = movie?.boxOffice;
         const theatrical = boxOffice?.theatrical || {};
-        const physicalMedia = boxOffice?.physicalMedia || {};
-        const hasAmount = amount => amount !== null
-            && amount !== undefined
-            && Number.isFinite(Number(amount))
-            && Number(amount) > 0;
-        const boxOfficeRows = [
-            ['США:', theatrical.domestic],
-            ['Международные:', theatrical.international],
-            ['Мировые:', theatrical.worldwide]
-        ].filter(([, amount]) => hasAmount(amount))
-            .map(([label, amount]) => [label, this.formatTheNumbersAmount(amount)]);
-        const physicalRows = [
-            ['DVD:', physicalMedia.dvdSales],
-            ['Blu-ray:', physicalMedia.bluRaySales],
-            ['Всего:', physicalMedia.total]
-        ].filter(([, item]) => hasAmount(item?.amount))
-            .map(([label, item]) => [
-                label,
-                `${this.formatTheNumbersAmount(item.amount)}${item.estimated ? ' <span class="meta-finance-estimated">оценка</span>' : ''}`
-            ]);
-        const chartHtml = this.renderTheNumbersChart(movie, { inline: true });
-        const hasTheNumbersBoxOffice = boxOfficeRows.length > 0;
-        const hasKinopoiskFinance = Boolean(
-            budgetStr
-            || feesRussiaStr
-            || (!hasAmount(theatrical.domestic) && feesUsaStr)
-            || (!hasAmount(theatrical.worldwide) && feesWorldStr)
-        );
-        const hasTheNumbers = hasTheNumbersBoxOffice || physicalRows.length > 0 || Boolean(chartHtml);
-        const placeHtml = this.renderBoxOfficePlace(movie?.boxOfficePlace);
-        if (!hasKinopoiskFinance && !hasTheNumbers && !placeHtml) return '';
-
-        const sourceUrl = this.escapeHtml(boxOffice?.sourceUrl || '');
-        const updatedAt = this.formatTheNumbersUpdatedAt(boxOffice?.fetchedAt);
-        const isStale = boxOffice?.status === 'stale';
-        const renderRows = rows => rows.map(([label, value]) => `
-            <div class="meta-finance-row"><span class="meta-finance-tag">${label}</span><span class="meta-finance-val">${value}</span></div>
+        const discs = boxOffice?.physicalMedia || {};
+        const worldwide = money(theatrical.worldwide);
+        const domestic = money(theatrical.domestic);
+        const discSales = item => {
+            const amount = money(item?.amount);
+            return amount && item.estimated ? `${amount} <span class="meta-finance-estimated">${label('estimate')}</span>` : amount;
+        };
+        const rows = list => list.filter(([, amount]) => amount).map(([name, amount]) => `
+            <div class="meta-finance-row"><span class="meta-finance-tag">${name}</span><span class="meta-finance-val">${amount}</span></div>
         `).join('');
 
-        // Up to four numbers at a glance; everything else is behind «Подробнее о деньгах».
-        const summary = [
-            [this.metaLabel('movie_details.meta.finance_budget'), this.formatMoneyShort(movie?.budget), budgetStr],
-            [this.metaLabel('movie_details.meta.finance_world'), this.formatMoneyShort(hasAmount(theatrical.worldwide) ? theatrical.worldwide : movie?.fees?.world), hasAmount(theatrical.worldwide) ? this.formatTheNumbersAmount(theatrical.worldwide) : feesWorldStr],
-            [this.metaLabel('movie_details.meta.finance_russia'), this.formatMoneyShort(movie?.fees?.russia), feesRussiaStr]
-        ].filter(([, value]) => value)
-            .map(([name, value, exact]) => `<span class="meta-finance-summary__item"${exact ? ` title="${this.escapeHtml(exact)}"` : ''}>${this.escapeHtml(name)} <b>${this.escapeHtml(value)}</b></span>`);
-        const placeShort = this.renderBoxOfficePlaceLabel(movie?.boxOfficePlace);
-        if (placeShort) summary.push(`<span class="meta-finance-summary__item meta-finance-summary__item--place">${placeShort}</span>`);
+        // Kinopoisk tells what The Numbers does not.
+        const kinopoiskRows = rows([
+            [label('budget'), money(movie?.budget)],
+            [label('world'), worldwide ? '' : money(movie?.fees?.world)],
+            [label('usa'), domestic ? '' : money(movie?.fees?.usa)],
+            [label('russia'), money(movie?.fees?.russia)]
+        ]);
+        const cinemaRows = rows([
+            [label('domestic'), domestic],
+            [label('international'), money(theatrical.international)],
+            [label('world'), worldwide]
+        ]);
+        const discRows = rows([
+            ['DVD', discSales(discs.dvdSales)],
+            ['Blu-ray', discSales(discs.bluRaySales)],
+            [label('total'), discSales(discs.total)]
+        ]);
+        const chartHtml = this.renderTheNumbersChart(movie, { inline: true });
+        const hasMore = Boolean(cinemaRows || discRows || chartHtml);
 
-        return `
-            <div class="meta-item meta-item--finance">
-                <span class="meta-label">${this.metaLabel('movie_details.meta.finance')}</span>
-                <div class="meta-value">
-                    ${summary.length ? `<div class="meta-finance-summary">${summary.join('')}</div>` : ''}
-                    ${hasTheNumbers || feesUsaStr || placeHtml || summary.length === 0 ? `<details class="meta-finance-more">
-                    <summary>${this.escapeHtml(i18n.get('movie_details.meta.finance_more'))}<svg data-icon="CHEVRON_DOWN" class="meta-toggle-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg></summary>
-                    <div class="meta-finance-group">
-                    <div class="meta-finance-groups">
-                    ${hasKinopoiskFinance ? `
-                    <div class="meta-finance-subgroup">
-                        <span class="meta-finance-heading">Kinopoisk</span>
-                        ${renderRows([
-                            ['Бюджет:', budgetStr],
-                            ...(!hasAmount(theatrical.worldwide) ? [['В мире:', feesWorldStr]] : []),
-                            ...(!hasAmount(theatrical.domestic) ? [['В США:', feesUsaStr]] : []),
-                            ['В России:', feesRussiaStr]
-                        ].filter(([, value]) => value))}
-                    </div>` : ''}
-                    ${boxOfficeRows.length > 0 ? `
-                    <div class="meta-finance-subgroup meta-finance-subgroup--the-numbers">
-                        <span class="meta-finance-heading">Кассовые сборы · The Numbers</span>
-                        ${placeHtml}
-                        ${renderRows(boxOfficeRows)}
-                    </div>` : ''}
-                    ${placeHtml && boxOfficeRows.length === 0 ? `
-                    <div class="meta-finance-subgroup meta-finance-subgroup--the-numbers">
-                        <span class="meta-finance-heading">Прокат · The Numbers</span>
-                        ${placeHtml}
-                    </div>` : ''}
-                    ${physicalRows.length > 0 ? `
-                    <div class="meta-finance-subgroup meta-finance-subgroup--physical">
-                        <span class="meta-finance-heading">Продажи физических носителей</span>
-                        ${renderRows(physicalRows)}
-                    </div>` : ''}
-                    </div>
-                    ${hasTheNumbers ? `
-                    <div class="meta-finance-source ${isStale ? 'meta-finance-source--stale' : ''}">
-                        ${isStale ? 'Данные устарели' : (updatedAt ? `Обновлено: ${this.escapeHtml(updatedAt)}` : 'Данные загружены')}
-                        ${sourceUrl ? ` · <a href="${sourceUrl}" target="_blank" rel="noopener noreferrer">Источник</a>` : ''}
-                    </div>` : ''}
-                    ${chartHtml}
-                    </div>
-                    </details>` : ''}
-                </div>
-            </div>`;
-    }
+        const plate = [
+            ['budget', movie?.budget],
+            ['world', worldwide ? theatrical.worldwide : movie?.fees?.world],
+            domestic ? ['domestic', theatrical.domestic] : ['usa', movie?.fees?.usa],
+            ['russia', movie?.fees?.russia]
+        ].filter(([, sum]) => money(sum)).map(([key, sum]) =>
+            `<div title="${money(sum)}"><dt>${label(key)}</dt><dd>${money(sum, { short: true })}</dd></div>`).join('');
 
-    /** «№2 в прокате США и Канады» without the date or the link, for the summary row. */
-    renderBoxOfficePlaceLabel(place) {
-        if (!place || typeof BoxOfficeService !== 'function' || !Number.isFinite(Number(place.rank))) return '';
-        const text = String(i18n.get(`box_office.${place.kind === 'weekend' ? 'place_weekend' : 'place_records'}`) || '');
-        return this.escapeHtml(text.replaceAll('{rank}', String(Number(place.rank))));
+        const isStale = boxOffice?.status === 'stale';
+        const updatedAt = i18n.formatRelativeTime(boxOffice?.fetchedAt);
+        const source = [
+            isStale ? label('stale') : updatedAt && label('updated').replace('{when}', this.escapeHtml(updatedAt)),
+            boxOffice?.sourceUrl && `<a href="${this.escapeHtml(boxOffice.sourceUrl)}" target="_blank" rel="noopener noreferrer">${label('source')}</a>`
+        ].filter(Boolean).join(' · ');
+        const group = (title, body) => body ? `
+                        <div class="meta-finance-subgroup">
+                            <span class="meta-finance-heading">${title}</span>
+                            ${body}
+                        </div>` : '';
+
+        return this.renderMetaGroup('finance', `${plate && `<dl class="meta-money">${plate}</dl>`}${this.renderBoxOfficePlace(movie?.boxOfficePlace)}${hasMore ? `
+                    <div class="meta-finance-group" id="metaFinanceMore"${isOpen ? '' : ' hidden'}>
+                        <div class="meta-finance-groups">${group(label('cinema'), cinemaRows)}${group(this.escapeHtml(i18n.get('movie_card.kinopoisk')), kinopoiskRows)}${group(label('discs'), discRows)}
+                        </div>
+                        ${source ? `<div class="meta-finance-source${isStale ? ' meta-finance-source--stale' : ''}">${source}</div>` : ''}
+                        ${chartHtml}
+                    </div>` : ''}`, hasMore ? this.renderMetaToggle('toggle-finance', 'metaFinanceMore', label('more'), isOpen) : '');
     }
 
     /**
@@ -459,10 +386,7 @@ class MovieDetailsMetaRendererMethods {
         const weekend = place.kind === 'weekend';
         let note = '';
         if (weekend && place.date) {
-            const [year, month, day] = place.date.split('-').map(Number);
-            const locale = i18n.currentLocale === 'en' ? 'en-US' : 'ru-RU';
-            const date = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
-            note = ` · ${this.escapeHtml(get('place_weekend_note', { date }))}`;
+            note = ` · ${this.escapeHtml(get('place_weekend_note', { date: i18n.formatDate(place.date, { year: 'other' }) }))}`;
         }
         const label = get(weekend ? 'place_weekend' : 'place_records', { rank: Number(place.rank) });
         const href = BoxOfficeService.pageUrl(weekend ? 'now' : 'records', place.slug);
@@ -472,27 +396,18 @@ class MovieDetailsMetaRendererMethods {
         </div>`;
     }
 
+    /** How far a title is; '' for a film that is simply out, which its dates already say. */
     translateStatus(status) {
-        if (!status || typeof status !== 'string') return null;
-        const s = status.trim();
-        const map = {
-            'released': 'Выпущен',
-            'post production': 'Постпродакшн',
-            'in production': 'В производстве',
-            'planned': 'Запланирован',
-            'returning series': 'Онгоинг',
-            'ended': 'Завершён',
-            'canceled': 'Отменён',
-            'cancelled': 'Отменён',
-            'pilot': 'Пилот'
-        };
-        return map[s.toLowerCase()] || s;
+        const key = {
+            rumored: 'rumored', planned: 'planned', 'in production': 'in_production', 'post production': 'post_production',
+            'returning series': 'returning', ended: 'ended', canceled: 'canceled', cancelled: 'canceled', pilot: 'pilot'
+        }[String(status || '').trim().toLowerCase()];
+        return key ? i18n.get(`movie_details.status.${key}`) : '';
     }
 
     getStatusBadgeClass(status) {
         if (!status || typeof status !== 'string') return 'default';
         const s = status.trim().toLowerCase();
-        if (s === 'released') return 'released';
         if (s === 'in production' || s === 'post production' || s === 'planned') return 'upcoming';
         if (s === 'returning series') return 'ongoing';
         if (s === 'ended' || s === 'canceled' || s === 'cancelled') return 'ended';
@@ -500,93 +415,47 @@ class MovieDetailsMetaRendererMethods {
     }
 
     /**
-     * The «Студии» row. A studio with a TMDB ID links to its studio page (series open on
-     * the series tab); one without (a title known only from Kinopoisk) stays a plain label.
-     * Past the first six, «+N» shows the rest in place (`toggleProductionCompanies`).
-     * @param {Array<{tmdbId?: number, name: string, logoUrl?: string, originCountry?: string}>} companies
+     * The «Студии» row. A studio with a TMDB ID links to its studio page (series open on the series tab);
+     * one without (a title known only from Kinopoisk) stays a name. The ones that do not fit are opened
+     * in place by «и ещё N» (`toggleProductionCompanies`).
+     * @param {Array<{tmdbId?: number, name: string}>} companies
      * @param {{ isSeries?: boolean }} [options]
      */
     renderProductionCompanies(companies, { isSeries = false } = {}) {
-        if (!Array.isArray(companies) || companies.length === 0) return '';
-        const valid = companies.filter(c => c && c.name && typeof c.name === 'string' && c.name.trim().length > 0);
-        if (valid.length === 0) return '';
-
-        const limit = 6;
-        const remaining = valid.length - limit;
-        const label = (key, fallback, params = {}) => {
-            const value = typeof i18n !== 'undefined' ? i18n.get(`studio.${key}`) : null;
-            let text = value && value !== `studio.${key}` ? value : fallback;
-            Object.entries(params).forEach(([name, replacement]) => { text = text.replaceAll(`{${name}}`, String(replacement)); });
-            return text;
-        };
-
-        const pill = (c, index) => {
-            const name = this.escapeHtml(c.name);
-            const title = `${name}${c.originCountry ? ` (${this.escapeHtml(c.originCountry)})` : ''}`;
-            const extraAttrs = index >= limit ? ' hidden data-extra="true"' : '';
-            const resolvedLogoUrl = c.logoUrl
-                ? (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function' ? Utils.resolveTmdbImageUrl(c.logoUrl) : c.logoUrl)
-                : '';
-            const inner = `
-                        ${resolvedLogoUrl ? `<img src="${this.escapeHtml(resolvedLogoUrl)}" alt="" class="production-company-logo" data-fallback="company-logo" loading="lazy" decoding="async">` : globalThis.Icons?.BUILDING || ''}
-                        <span class="production-company-name">${name}</span>`;
-            const tmdbId = Number(c.tmdbId);
-            if (Number.isSafeInteger(tmdbId) && tmdbId > 0) {
-                const href = `../studio/studio.html?id=${tmdbId}${isSeries ? '&amp;media=tv' : ''}`;
-                return `
-                    <a class="chip production-company-pill production-company-pill--link" href="${href}" title="${this.escapeHtml(label('row_open', '{name}: открыть страницу студии', { name: c.name }))}"${extraAttrs}>${inner}
-                    </a>`;
-            }
-            return `
-                    <span class="chip production-company-pill" title="${title}"${extraAttrs}>${inner}
-                    </span>`;
-        };
-
-        return `
-            <div class="production-companies-list" data-companies-expanded="false">
-                ${valid.map(pill).join('')}
-                ${remaining > 0 ? `<button type="button" class="btn btn-ghost btn-sm production-company-more" data-action="toggle-production-companies" data-more-count="${remaining}" aria-expanded="false" aria-label="${this.escapeHtml(label('row_more', 'Показать ещё студии: {count}', { count: remaining }))}">+${remaining}</button>` : ''}
-            </div>
-        `;
+        const known = (Array.isArray(companies) ? companies : []).filter(company => typeof company?.name === 'string' && company.name.trim());
+        const limit = known.length > 5 ? 4 : 5;
+        const rest = known.length - limit;
+        return known.map(({ tmdbId, name }, index) => {
+            const id = Number(tmdbId);
+            const studio = this.escapeHtml(name.trim());
+            return `<span class="production-company"${index < limit ? '' : ' data-extra hidden'}>${index ? ', ' : ''}${Number.isSafeInteger(id) && id > 0
+                ? `<a class="crew-link" href="../studio/studio.html?id=${id}${isSeries ? '&amp;media=tv' : ''}">${studio}</a>` : studio}</span>`;
+        }).join('') + (rest > 0 ? ` <button type="button" class="crew-link" data-action="toggle-production-companies" data-rest="${rest}" aria-expanded="false">${this.restLabel(rest)}</button>` : '');
     }
 
-    /** «+N» shows the studios past the first six in place; pressed again, it hides them. */
     toggleProductionCompanies(button) {
-        const list = button?.closest?.('.production-companies-list');
-        if (!list) return;
-        const expanded = list.dataset.companiesExpanded !== 'true';
-        list.dataset.companiesExpanded = String(expanded);
-        list.querySelectorAll('[data-extra="true"]').forEach(pill => { pill.hidden = !expanded; });
-        const count = Number(button.dataset.moreCount) || 0;
-        const text = key => {
-            const value = typeof i18n !== 'undefined' ? i18n.get(`studio.${key}`) : null;
-            return value && value !== `studio.${key}` ? value : null;
-        };
-        button.setAttribute('aria-expanded', String(expanded));
-        if (expanded) {
-            button.textContent = text('row_collapse') || 'Свернуть';
-            button.removeAttribute('aria-label');
-        } else {
-            button.textContent = `+${count}`;
-            button.setAttribute('aria-label', (text('row_more') || 'Показать ещё студии: {count}').replaceAll('{count}', String(count)));
-        }
+        const isOpen = button.getAttribute('aria-expanded') !== 'true';
+        for (const studio of button.parentElement.querySelectorAll('[data-extra]')) studio.hidden = !isOpen;
+        button.setAttribute('aria-expanded', String(isOpen));
+        button.textContent = isOpen ? i18n.get('app.read_less') : this.restLabel(button.dataset.rest);
     }
 
-    renderCriticRatings(criticRatings) {
-        if (!criticRatings || typeof criticRatings !== 'object') return '';
-        const items = [];
-        if (criticRatings.international && Number(criticRatings.international.rating) > 0) {
-            const r = parseFloat(Number(criticRatings.international.rating).toFixed(1));
-            const v = Number(criticRatings.international.votes) || 0;
-            items.push(`Мировые: <strong class="critic-score">${r}%</strong>${v > 0 ? ` <span class="critic-votes">(${v})</span>` : ''}`);
-        }
-        if (criticRatings.russian && Number(criticRatings.russian.rating) > 0) {
-            const r = parseFloat(Number(criticRatings.russian.rating).toFixed(1));
-            const v = Number(criticRatings.russian.votes) || 0;
-            items.push(`Российские: <strong class="critic-score">${r}%</strong>${v > 0 ? ` <span class="critic-votes">(${v})</span>` : ''}`);
-        }
-        if (items.length === 0) return '';
-        return items.join(' · ');
+    /** «и ещё 18» after the names that are shown */
+    restLabel(count) {
+        return this.escapeHtml(i18n.get('movie_details.meta.and_more').replace('{count}', count));
+    }
+
+    /** «7,4 из 10 · 186 рецензий»; Russian critics have a share of good reviews instead of an average. */
+    renderCriticScore(critics, isShare) {
+        if (!(Number(critics?.rating) > 0)) return '';
+        const score = Utils.formatDecimal(critics.rating, { least: 0 });
+        return i18n.get(`movie_details.meta.${isShare ? 'critics_positive' : 'critics_of_ten'}`)
+            .replace(/\{score\}%?/, mark => `<strong class="meta-score">${mark.replace('{score}', score)}</strong>`)
+            + this.renderVotes('movie_details.meta.reviews_count', critics.votes);
+    }
+
+    renderVotes(key, count) {
+        return Number(count) > 0 ? `&nbsp;<span class="meta-votes">·</span> <span class="meta-votes">${i18n.plural(key, Number(count), true)}</span>` : '';
     }
 
     // Utility Methods
@@ -716,19 +585,19 @@ class MovieDetailsMetaRendererMethods {
         }
 
         const rows = [
-            ['Cume:', point.dataset.chartCume, 'cume'],
-            ['Median:', point.dataset.chartMedian, 'median'],
-            ['Bottom 10%:', point.dataset.chartBottom10, 'bottom'],
-            ['Top 10%:', point.dataset.chartTop10, 'top']
+            ['film', point.dataset.chartCume, 'cume'],
+            ['median_short', point.dataset.chartMedian, 'median'],
+            ['band_from', point.dataset.chartBottom10, 'bottom'],
+            ['band_to', point.dataset.chartTop10, 'top']
         ].filter(([, value]) => value !== undefined && value !== '');
 
         tooltip.innerHTML = `
             <div class="the-numbers-chart__tooltip-date">${this.escapeHtml(point.dataset.chartDate || '')}</div>
-            ${rows.map(([label, value, tone]) => `
+            ${rows.map(([key, value, tone]) => `
                 <div class="the-numbers-chart__tooltip-row">
                     <span class="the-numbers-chart__tooltip-swatch the-numbers-chart__tooltip-swatch--${tone}" aria-hidden="true"></span>
-                    <span class="the-numbers-chart__tooltip-label">${label}</span>
-                    <strong>${this.escapeHtml(this.formatTheNumbersAmount(value))}</strong>
+                    <span class="the-numbers-chart__tooltip-label">${this.escapeHtml(i18n.get(`movie_details.chart.${key}`))}</span>
+                    <strong>${Utils.formatMoney(value) || '$0'}</strong>
                 </div>
             `).join('')}`;
         tooltip.hidden = false;

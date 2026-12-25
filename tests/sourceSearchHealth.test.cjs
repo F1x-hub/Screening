@@ -60,11 +60,6 @@ test('an honest miss is not searched again for a while; clearCache() forgets it'
     fake.clearCache();
     await fake.cachedSearch('Нет такого', 2020, { mediaType: 'movie' });
     assert.equal(fake.calls.length, 3, 'forceResearchSources (clearCache) searches again');
-    // A pending access check (HDRezka) is no answer.
-    fake.accessRequired = true;
-    await fake.cachedSearch('Ещё', 2020, {});
-    await fake.cachedSearch('Ещё', 2020, {});
-    assert.equal(fake.calls.length, 5);
 });
 
 test('a broken provider is a searchFail with a reason, not cached, written once per gap', async t => {
@@ -85,7 +80,6 @@ test('a broken provider is a searchFail with a reason, not cached, written once 
     assert.equal(classify(new TypeError('Failed to fetch')), 'network');
     assert.equal(classify(Base.searchFailure('markup')), 'markup');
     assert.equal(classify(new TypeError("Cannot read properties of null (reading 'x')")), 'parse');
-    assert.equal(classify(Object.assign(new Error('x'), { code: 'HDREZKA_ACCESS_REQUIRED' })), null, 'the viewer\'s access check is not a breakage');
     assert.equal(classify(Object.assign(new Error('x'), { name: 'AbortError' })), null);
 });
 

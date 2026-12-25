@@ -17,8 +17,14 @@
   re-mounts for the current season: markup drawn once for the season at first paint would show
   the wrong mark (`.season-<id> .season-logo` shows any mark). A `prefers-reduced-motion` rule in
   `seasonal-newyear.css` must be at least as specific as the rule that starts the animation.
-  `NewYearDecor` restarts its loop on a theme or reduced-motion change, and drops a ticker that
-  throws. Snow piles are cut at the sides by the card's nearest ancestor whose `overflow-x` is
+  What moves in the New Year sky (snow, aurora, Santa, fireworks, sparks) is drawn by a worker,
+  `newyear/sky.js`, on canvases `fx.js` hands over; the page has no loop of its own except while
+  the opened sign is on the screen (`addTicker(fn, el)`; one that throws is dropped). A canvas
+  given away takes no 2D context on the page again: every aurora and every restart makes a new
+  one. A theme switch only recolors; a change of reduced motion mounts the layer anew. Heights of
+  snow live in the worker, in document coordinates (`came`, `moved`, `left`); the page draws each
+  pile on its card's own canvas in `.ny-piles`, so whatever moves a card without scrolling has to
+  reach `remeasure()`. Snow piles are cut at the sides by the card's nearest ancestor whose `overflow-x` is
   not `visible` (`sideClipOf` in `newyear/fx.js`), never by a page's class. A pile is rebuilt
   only when the card's `offsetWidth` changes, never on its rect: a pressed card is scaled, and a
   rect width that never matches rebuilt the pile endlessly in one frame (frozen page). A
@@ -27,11 +33,9 @@
   `SURFACE_SELECTOR` is let go. `#seasonalDecor` is at z-index 8: over the card parts
   (1 to 5), under a hovered card (10), card menus and dropdowns (20 and up), `--z-floating`
   and the bar; never raise it back above menus. In the dark theme the aurora's mask keeps
-  the 1280px column calm from the first frame (headings stand on the page without cards). The frame
-  loops over a copy of `active`, since a rebuilt pile is added to it. The New Year aurora is painted in a worker (`newyear/aurora.js`, both the page's
-  script and the worker's) on a canvas given away with `transferControlToOffscreen`: such a
-  canvas takes no 2D context on the page again, so `NyAurora.create` puts a copy in its place
-  when the same element comes back. Seasonal achievements count only ratings inside their window and stay out of
+  the 1280px column calm from the first frame (headings stand on the page without cards). `frost.js`
+  measures every panel before it changes one, and fits a panel again only when its size or
+  content changed. Seasonal achievements count only ratings inside their window and stay out of
   `maxPoints()`; `tests/seasonalTheme.test.cjs` keeps the dates of those named after a theme season in step.
   `YEARLY_SERIES` (year review, Halloween, New Year) are one catalog entry per year, `<series>_<year>`,
   from the series' `first` year to next year; their metrics are maps by season year, texts live under

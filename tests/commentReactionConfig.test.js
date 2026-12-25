@@ -39,7 +39,6 @@ assert.ok(bar.includes('static bindPickerPositioning(bar, picker, trigger)'));
 assert.ok(commentsCss.includes('position: absolute;'));
 assert.ok(commentsCss.includes('.comment-reaction-picker[data-placement="above"]'));
 assert.ok(commentsCss.includes('bottom: calc(100% + 8px);'));
-assert.ok(commentsCss.includes('.comment-reaction-btn.is-active {\n    border-color: transparent;'));
 assert.ok(commentsCss.includes('.comment-reaction-picker-btn.is-active {\n    border-color: transparent;'));
 assert.ok(commentsCss.includes('.comment-reaction-emoji {\n    font-size: 15.75px;'));
 assert.ok(commentsCss.includes('.comment-reaction-visual {\n    display: inline-grid;'));

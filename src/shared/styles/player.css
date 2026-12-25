@@ -12,37 +12,6 @@ body.player-modal-open {
     z-index: var(--z-modal);
 }
 
-#trailerModal.modal-overlay {
-    animation: trailerOverlayIn 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-
-#trailerModal .trailer-modal-content {
-    animation: trailerModalIn 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-
-@keyframes trailerOverlayIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
-}
-
-@keyframes trailerModalIn {
-    from {
-        opacity: 0;
-        transform: translateY(8px) scale(0.985);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    #trailerModal.modal-overlay,
-    #trailerModal .trailer-modal-content {
-        animation: none;
-    }
-}
-
 .video-modal {
     /* Reserve vertical room for the header, toolbar and guidance at any browser zoom. */
     width: min(94vw, 1180px, calc(177.78dvh - 320px));
@@ -83,9 +52,11 @@ body.player-modal-open {
 
 /* Ambient light (PlayerAmbientLight.js): a 48x27 copy of the picture behind the dialog,
    placed over the video by script. Colour from the frame is content, never chrome: the
-   dialog paints over it and stays neutral. */
+   dialog paints over it and stays neutral. Fixed, because it reaches past the window: an
+   absolute one would give the window room to scroll, and a focus or a dragged selection
+   would push the player off its place. */
 .player-ambient {
-    position: absolute;
+    position: fixed;
     pointer-events: none;
     opacity: 0;
     filter: blur(56px) saturate(1.3);
@@ -448,10 +419,6 @@ body.player-modal-open {
     transform: translateY(-1px);
 }
 
-.player-nav-btn:active:not(:disabled) {
-    transform: scale(0.96);
-}
-
 /* Disabled keeps readable text and its tooltip; state is carried by the flat, dashed frame. */
 .player-nav-btn:disabled {
     color: var(--theme-text-muted);
@@ -533,10 +500,6 @@ body.player-modal-open {
     background: rgba(9, 9, 11, 0.07);
 }
 
-.video-header .modal-close:active {
-    transform: scale(0.94);
-}
-
 .video-modal > .video-body {
     flex: 0 1 auto;
     min-height: 0;
@@ -551,6 +514,12 @@ body.player-modal-open {
     max-height: none;
     border-bottom-left-radius: 22px;
     border-bottom-right-radius: 22px;
+}
+
+/* A trailer fits its window: nothing scrolls, so no room is kept for a scrollbar. */
+.trailer-modal-content > .video-body {
+    padding: 14px 20px 20px;
+    scrollbar-gutter: auto;
 }
 
 /* Anchors overlays that must survive provider resets of #videoContainer. */
@@ -612,12 +581,13 @@ body.player-modal-open {
     color: var(--theme-text-primary);
     background:
         radial-gradient(circle at 50% 42%, rgba(63, 63, 70, 0.2), transparent 34%),
-        rgba(9, 9, 11, 0.94);
+        #09090b;
     font-family: var(--font-family);
 }
 
 .video-modal .player-source-lifecycle__content {
     gap: 14px;
+    max-width: 560px;
 }
 
 .video-modal .player-source-lifecycle__indicator {
@@ -633,6 +603,7 @@ body.player-modal-open {
     font-size: var(--font-size-sm, 13px);
     font-weight: 600;
     letter-spacing: -0.01em;
+    text-wrap: balance;
 }
 
 .video-modal .player-source-lifecycle__action {
@@ -651,8 +622,28 @@ body.player-modal-open {
     border-color: rgba(255, 255, 255, 0.18);
 }
 
-.video-modal .player-source-lifecycle__action:active {
-    transform: scale(0.97);
+/* On a narrow picture the title bar reaches down to its middle: the card stands under the bar, and the picture
+   grows with a card that has buttons. */
+@container player-modal (width < 640px) {
+    #videoPlayerModal:not(.mini-overlay) .player-source-lifecycle {
+        padding: 100px 16px 16px;
+    }
+
+    #videoPlayerModal:not(.mini-overlay) .video-container:has(.player-source-lifecycle__action) {
+        aspect-ratio: auto;
+        min-height: 56.25cqi;
+
+        .player-source-lifecycle {
+            position: relative;
+            flex: 1 1 100%;
+            align-self: stretch;
+        }
+    }
+}
+
+/* The picture of the small window takes no clicks: the card only says what happened. */
+#videoPlayerModal.mini-overlay .player-source-lifecycle__actions {
+    display: none;
 }
 
 .source-toolbar {
@@ -770,37 +761,6 @@ body.player-modal-open {
     display: none;
 }
 
-.source-buttons-container:has(.hdrezka-access-actions) {
-    flex-wrap: wrap;
-    max-height: none;
-    overflow: visible;
-}
-
-.hdrezka-access-actions {
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-}
-
-.hdrezka-access-actions > .btn {
-    flex: 0 1 auto;
-    max-width: 100%;
-    min-height: 34px;
-    height: auto;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    line-height: 1.35;
-}
-
-.source-buttons-container:has(.hdrezka-access-actions) .source-rail-note {
-    flex-basis: 100%;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm, 13px);
-    line-height: 1.4;
-}
-
 .source-buttons-container:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--theme-text-primary) 62%, transparent);
     outline-offset: -4px;
@@ -848,10 +808,6 @@ body.player-modal-open {
 
 .light-theme .source-btn:hover {
     background-color: rgba(9, 9, 11, 0.04);
-}
-
-.source-btn:active {
-    transform: scale(0.96);
 }
 
 .source-btn.active {
@@ -1009,10 +965,6 @@ body.player-modal-open {
 
 .player-surface__primary-action:hover {
     background-color: var(--theme-text-primary);
-}
-
-.player-surface__primary-action:active {
-    transform: scale(0.97);
 }
 
 .player-surface__primary-action svg {
@@ -1206,10 +1158,6 @@ body.player-modal-open {
     display: none !important;
 }
 
-.video-container .player-control-dock .player-control-button:active {
-    transform: scale(0.96);
-}
-
 .video-container .player-control-dock .player-control-button svg {
     width: 20px !important;
     height: 20px !important;
@@ -1362,6 +1310,16 @@ body.player-modal-open {
     display: none !important;
 }
 
+/* The last frame while the stream under it is replaced (HlsPlaybackFactory.holdPicture). */
+.player-held-picture {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+}
+
 /* Floating Restore Player Button */
 .restore-player-btn {
     position: fixed;
@@ -1433,10 +1391,6 @@ body.player-modal-open {
 .light-theme .restore-player-btn:hover {
     border-color: var(--theme-border-hover, rgba(9, 9, 11, 0.18));
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
-}
-
-.restore-player-btn:active {
-    transform: translateY(0) scale(0.97);
 }
 
 .restore-icon {
@@ -1545,178 +1499,80 @@ body.player-modal-open {
    Auto-Next Countdown Prompt Overlay (Phase 3G)
    ========================================================================== */
 
-.player-autonext-prompt {
-    position: absolute;
-    bottom: 24px;
-    right: 24px;
-    z-index: 50;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 14px 18px;
-    background: rgba(15, 15, 18, 0.88);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: var(--radius-lg, 12px);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
-    max-width: 340px;
-    min-width: 250px;
-    color: var(--theme-text-primary, #fff);
-    animation: autoNextSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+/* What the player says over the picture: the next episode, a rating, the resumed place. One look, dark in both themes
+   like the rest of the player, and the shared motion of notices (components.css). */
+.player-notice {
+    background: color-mix(in srgb, var(--ui-color-page) 90%, transparent);
+    backdrop-filter: blur(18px);
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--elevation-3);
+    color: var(--ui-color-content);
     pointer-events: auto;
 }
 
-@keyframes autoNextSlideIn {
-    from {
-        opacity: 0;
-        transform: translateY(12px) scale(0.96);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-.light-theme .player-autonext-prompt {
-    background: rgba(255, 255, 255, 0.92);
-    border-color: rgba(9, 9, 11, 0.12);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(9, 9, 11, 0.05);
-    color: var(--theme-text-primary, #09090b);
-}
-
-/* Inside «Кинозал» (.cinema), theme tokens are intentionally dark over the video canvas;
-   keep the auto-next card dark-glass too so light theme never renders white text on white. */
-.light-theme .video-modal.cinema .player-autonext-prompt {
-    background: color-mix(in srgb, var(--ui-color-page) 90%, transparent);
-    border-color: var(--ui-color-border);
-    box-shadow: var(--elevation-3);
-    color: var(--ui-color-content);
-}
-
-.player-autonext-prompt__header {
+/* The cards share one corner, above the player's own row: the rating, and under it the next episode. The corner has a
+   width of its own: a card as wide as its words was squeezed until a longer hint came. */
+.player-cards {
+    position: absolute;
+    right: 24px;
+    bottom: 76px;
+    z-index: 50;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
+    gap: 12px;
+    width: min(356px, 100% - 48px);
+    pointer-events: none;
+}
+
+.player-autonext-prompt {
+    display: grid;
+    gap: 8px;
+    padding: 14px 16px;
+    font-size: var(--font-size-sm);
 }
 
 .player-autonext-prompt__countdown {
-    font-size: var(--font-size-sm, 13px);
     font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--ui-color-interactive);
-}
-
-.light-theme .player-autonext-prompt__countdown {
-    color: var(--ui-color-interactive);
+    font-variant-numeric: tabular-nums;
 }
 
 .player-autonext-prompt__target {
-    font-size: var(--font-size-sm, 13px);
-    font-weight: 500;
-    line-height: 1.35;
-    color: var(--theme-text-primary, #fff);
-    white-space: nowrap;
     overflow: hidden;
+    color: var(--ui-color-content-muted);
     text-overflow: ellipsis;
-}
-
-.light-theme .player-autonext-prompt__target {
-    color: var(--theme-text-primary, #09090b);
+    white-space: nowrap;
 }
 
 .player-autonext-prompt__actions {
     display: flex;
-    align-items: center;
     gap: 8px;
     margin-top: 4px;
-}
 
-.player-autonext-prompt__btn-play {
-    flex: 1 1 auto;
-    font-size: var(--font-size-xs, 12px);
-    font-weight: 600;
-    padding: 6px 14px;
-    border-radius: var(--radius-md, 8px);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.player-autonext-prompt__btn-cancel {
-    flex: 0 0 auto;
-    font-size: var(--font-size-xs, 12px);
-    font-weight: 500;
-    padding: 6px 12px;
-    border-radius: var(--radius-md, 8px);
-    cursor: var(--cursor-pointer, pointer);
-}
-
-@media (max-width: 480px) {
-    .player-autonext-prompt {
-        bottom: 12px;
-        right: 12px;
-        left: 12px;
-        max-width: none;
-        min-width: 0;
-        padding: 12px 14px;
-    }
+    & > :first-child { flex: 1 1 auto; }
 }
 
 /* «Продолжаем с 1:12:30 · С начала»: a few seconds after the player resumed a saved
-   position. Top left, away from the provider's controls and the auto-next prompt. */
+   position. The free corner above the player's own row: the title is at the top. */
 .player-resume-hint {
     position: absolute;
-    top: var(--space-md);
-    left: var(--space-md);
+    bottom: 76px;
+    left: 24px;
     z-index: 50;
     display: flex;
     align-items: center;
     gap: var(--space-sm);
-    max-width: calc(100% - 2 * var(--space-md));
+    max-width: calc(100% - 48px);
     padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
-    background: color-mix(in srgb, var(--ui-color-page) 86%, transparent);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--elevation-2);
-    color: var(--ui-color-content);
     font-size: var(--font-size-sm);
-    animation: autoNextSlideIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
-    pointer-events: auto;
 }
 
-.player-resume-hint[hidden] {
-    display: none;
-}
-
-/* In-player film & episode rating card («Оценить произведение» / «Оценить серию»).
-   Shown at credits / near-end without leaving the player; lifts above auto-next when both appear. */
+/* In-player film & episode rating card («Оценить произведение» / «Оценить серию»), shown at the credits or near the end. */
 .player-rating-prompt {
-    position: absolute;
-    right: 24px;
-    bottom: 74px;
-    z-index: 52;
     display: flex;
     flex-direction: column;
     gap: 10px;
-    width: min(356px, calc(100% - 32px));
     padding: 14px 16px;
-    background: color-mix(in srgb, var(--ui-color-page) 90%, transparent);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--elevation-3);
-    color: var(--ui-color-content);
-    pointer-events: auto;
-    animation: autoNextSlideIn 260ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.player-rating-prompt[hidden] {
-    display: none;
-}
-
-#playerStage:has(#playerAutoNextPrompt:not([style*="display: none"])) .player-rating-prompt {
-    bottom: 168px;
 }
 
 .player-rating-prompt__head {
@@ -1755,8 +1611,8 @@ body.player-modal-open {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 1px solid transparent;
     border-radius: var(--radius-md);
@@ -1806,10 +1662,6 @@ body.player-modal-open {
     background: var(--ui-color-interactive);
     border-color: var(--ui-color-interactive);
     color: var(--ui-color-page);
-}
-
-.player-rating-prompt__btn:active {
-    transform: scale(0.95);
 }
 
 .player-rating-prompt__btn:focus-visible {
@@ -1917,17 +1769,28 @@ body.player-modal-open {
 }
 
 @media (max-width: 480px) {
-    .player-rating-prompt {
+    .player-cards {
         right: 12px;
-        left: 12px;
         bottom: 66px;
+        left: 12px;
         width: auto;
+    }
+
+    .player-autonext-prompt,
+    .player-rating-prompt {
         padding: 12px 14px;
     }
 
-    #playerStage:has(#playerAutoNextPrompt:not([style*="display: none"])) .player-rating-prompt {
-        bottom: 158px;
+    /* No room for both: the next episode does not wait, and an episode is rated in the list too. */
+    .player-cards:has(.player-autonext-prompt:not([hidden])) .player-rating-prompt,
+    .player-cards:has(> :not([hidden])) ~ .player-resume-hint {
+        display: none;
     }
+}
+
+/* It gives way to a list opened from the title bar. */
+.player-stage:has(.cinema-top [aria-expanded="true"]) .player-resume-hint {
+    display: none;
 }
 
 .player-resume-hint__text {
@@ -1943,17 +1806,11 @@ body.player-modal-open {
     cursor: var(--cursor-pointer, pointer);
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .player-resume-hint {
-        animation: none;
-    }
-}
-
 @media (max-width: 480px) {
     .player-resume-hint {
-        top: var(--space-sm);
-        left: var(--space-sm);
-        max-width: calc(100% - 2 * var(--space-sm));
+        bottom: 66px;
+        left: 12px;
+        max-width: calc(100% - 24px);
     }
 }
 
@@ -1989,24 +1846,12 @@ body.player-modal-open {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    animation: pickerFadeIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .light-theme .player-episode-picker {
     --popover-surface-bg: rgba(255, 255, 255, 0.96);
     --popover-surface-border: rgba(0, 0, 0, 0.12);
     --popover-surface-shadow: 0 16px 36px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(0, 0, 0, 0.05);
-}
-
-@keyframes pickerFadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(-8px) scale(0.98);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
 }
 
 .player-episode-picker__header {
@@ -2071,7 +1916,7 @@ body.player-modal-open {
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--theme-text-muted, #71717a);
+    color: var(--theme-text-muted);
 }
 
 .player-episode-picker__seasons {
@@ -2226,8 +2071,8 @@ body.player-modal-open {
 }
 
 .player-episode-picker__search-input {
-    width: 76px;
-    height: 28px;
+    width: 84px;
+    height: 32px;
     padding: 0 8px;
     color: var(--ui-color-content);
     background: var(--ui-color-surface);
@@ -2239,7 +2084,7 @@ body.player-modal-open {
     -moz-appearance: textfield;
 }
 
-.player-episode-picker__search .number-stepper { width: 76px; }
+.player-episode-picker__search .number-stepper { width: 84px; }
 
 .player-episode-picker__search-input::-webkit-outer-spin-button,
 .player-episode-picker__search-input::-webkit-inner-spin-button {
@@ -2264,7 +2109,7 @@ body.player-modal-open {
 }
 
 .picker-range-btn {
-    height: 28px;
+    height: 32px;
     padding: 0 10px;
     color: var(--ui-color-content-muted);
     background: transparent;
@@ -2324,21 +2169,20 @@ body.player-modal-open {
 .watch-source-popover .source-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .player-diagnostics-trigger { flex-shrink: 0; }
 .player-diagnostics-trigger[hidden] { display: none; }
-.video-container .native-player-wrapper .player-settings-menu__diagnostics {
-    margin-top: 6px; border-top: 1px solid var(--ui-color-border); border-radius: 0;
-}
-.player-diagnostics-dialog {
-    width: min(700px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px;
-    border: 1px solid var(--ui-color-border); border-radius: var(--radius-xl, 16px);
-    background: var(--ui-color-surface); color: var(--ui-color-content);
-}
-.player-diagnostics-dialog::backdrop { background: rgba(0, 0, 0, .6); }
-.player-diagnostics-report { max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--ui-color-surface-muted); border-radius: var(--radius-md, 8px); }
-.player-diagnostics-status { min-height: 1.5em; color: var(--ui-color-content-muted); }
-.player-diagnostics-summary { display: grid; gap: 10px; margin: 16px 0; }
-.player-diagnostics-summary p { margin: 0; overflow-wrap: anywhere; }
-.player-diagnostics-dialog summary { cursor: var(--cursor-pointer, pointer); padding: 8px 0; }
-.player-shortcut-help { position: absolute; z-index: 40; inset: 20% 10% auto; padding: 16px; border-radius: var(--radius-lg, 12px); background: rgba(0, 0, 0, .9); color: #fff; line-height: 1.6; }
+.player-diagnostics-dialog { width: min(720px, calc(100vw - 32px)); max-width: none; overflow: auto; }
+.player-diagnostics-note { margin: 0; color: var(--ui-color-content-muted); }
+.player-diagnostics-summary { margin: 16px 0; }
+.player-diagnostics-summary p { margin: 12px 0 0; font-size: var(--font-size-sm); color: var(--ui-color-content-muted); }
+.player-diagnostics-table { overflow-x: auto; }
+.player-diagnostics-table table { width: 100%; border-collapse: collapse; font-size: var(--font-size-md); font-variant-numeric: tabular-nums; }
+.player-diagnostics-table :is(th, td) { padding: 10px 12px; border-bottom: 1px solid var(--ui-color-border); text-align: right; white-space: nowrap; }
+.player-diagnostics-table :is(th, td):first-child { padding-left: 0; text-align: left; }
+.player-diagnostics-table :is(th, td):last-child { padding-right: 0; }
+.player-diagnostics-table thead th { font-size: var(--font-size-sm); font-weight: 500; color: var(--ui-color-content-muted); }
+.player-diagnostics-table tbody th { font-weight: 600; }
+.player-diagnostics-dialog summary { width: fit-content; padding: 8px 0; color: var(--ui-color-content-muted); }
+.player-diagnostics-report { max-height: 50vh; margin: 8px 0 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--ui-color-surface-muted); border-radius: var(--radius-md, 8px); }
+.player-diagnostics-status { flex: 1; margin: 0; align-self: center; color: var(--ui-color-content-muted); }
 @media (max-width: 480px) {
     .watch-entry-group { flex-wrap: wrap; }
     .source-toolbar .watch-entry-button { height: 44px; min-height: 44px; }
@@ -2407,14 +2251,14 @@ body.player-modal-open {
     --ui-color-surface-card: #1f1f23;
     --ui-color-content: #f4f4f5;
     --ui-color-content-muted: #a1a1aa;
-    --ui-color-content-subtle: #71717a;
+    --ui-color-content-subtle: #8f8f98;
     --ui-color-border: rgba(255, 255, 255, 0.1);
     --ui-color-border-hover: rgba(255, 255, 255, 0.2);
     --ui-color-interactive: #f4f4f5;
     --ui-color-interactive-hover: #ffffff;
     --theme-text-primary: #f4f4f5;
     --theme-text-secondary: #a1a1aa;
-    --theme-text-muted: #71717a;
+    --theme-text-muted: #8f8f98;
     --theme-border: rgba(255, 255, 255, 0.1);
     --theme-border-hover: rgba(255, 255, 255, 0.2);
     --theme-surface-elevated: #18181b;
@@ -2439,6 +2283,48 @@ body.player-modal-open {
 .video-modal.cinema .video-container .player-surface__content,
 .video-modal.cinema .video-container .player-surface__poster {
     border-radius: var(--radius-lg, 12px);
+}
+
+/* The window opens with the focus on the picture, so that Space pauses the film. */
+#videoContainer:focus-visible {
+    outline: none;
+}
+
+/* Full screen is the page's own (PlayerHost.togglePlayerFullscreen): the picture takes the whole screen together with
+   everything that lives over it. The player inside keeps the film's proportions. */
+:root:fullscreen:has(#videoPlayerModal) {
+    overflow: hidden; /* the page's scrollbar stood beside the picture */
+}
+
+:root:fullscreen #videoPlayerModal {
+    padding: 0;
+    background: #000000;
+
+    .video-modal.cinema {
+        width: 100vw;
+        height: 100dvh;
+        border-radius: 0 !important;
+        box-shadow: none;
+        transition: none;
+    }
+
+    .video-body,
+    .player-stage,
+    .video-container {
+        flex: 1 1 auto;
+        height: 100%;
+        aspect-ratio: auto;
+    }
+
+    .player-source-guidance {
+        display: none !important;
+    }
+
+    .cinema-top,
+    .video-container,
+    .video-container :is(iframe, video:not(.ghost-video), .native-player-wrapper, .player-surface__content, .player-surface__poster) {
+        border-radius: 0;
+    }
 }
 
 /* The title bar: a shade from the top edge; only its controls take clicks. */
@@ -2469,6 +2355,31 @@ body.player-modal-open {
 
 .player-stage.is-quiet .cinema-top:not(:hover):not(:has(:focus-visible)):not(:has([aria-expanded="true"])) > * {
     pointer-events: none;
+}
+
+/* A press beside an open list of the title bar closes it and does nothing else: a source's frame would keep that
+   press to itself and pause the film. The player's row of buttons stays free. */
+.player-stage:has(.cinema-top [aria-expanded="true"]:not(#torrentEntryBtn))::after {
+    content: "";
+    position: absolute;
+    z-index: 29; /* Under .cinema-top. */
+    inset: 0 0 64px;
+}
+
+/* The settings or the list of keys open inside the picture: a small one grows for them (their own rules start at
+   the same width, player-cleaner.js), the title bar and the resume notice make room. */
+@container player-modal (width < 760px) {
+    #videoPlayerModal:not(.mini-overlay) .player-stage.has-player-menu {
+        .video-container {
+            height: max(320px, 56.25cqi);
+            aspect-ratio: auto;
+        }
+
+        .cinema-top,
+        .player-resume-hint {
+            visibility: hidden;
+        }
+    }
 }
 
 /* One face for the whole player: the stage swaps the page's Outfit for Inter, the title is Onest. */
@@ -2514,7 +2425,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema #playerNavControls .player-nav-btn {
-    height: 28px;
+    height: 32px;
     padding: 0 6px;
     color: rgba(255, 255, 255, 0.85);
     background: transparent;
@@ -2624,7 +2535,7 @@ body.player-modal-open {
 /* One source per row: a check marks the playing one, its picture on the right. Under them the
    torrent is a card of its own. */
 .video-modal.cinema .watch-entry-group--pill .watch-source-popover {
-    width: min(350px, calc(100vw - 40px));
+    width: min(350px, calc(100cqi - 20px));
     max-height: min(480px, calc(100dvh - 150px));
     gap: 2px;
     padding: 6px;
@@ -2632,7 +2543,7 @@ body.player-modal-open {
 
 .watch-source-popover__heading {
     margin: 6px 10px;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -2739,7 +2650,7 @@ body.player-modal-open {
     content: attr(data-quality-text);
     order: 1;
     margin-left: auto;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
@@ -3040,7 +2951,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .cinema-room-panel .watch-room-invite-popover__input::placeholder {
-    color: #71717a;
+    color: var(--theme-text-muted);
     letter-spacing: normal;
 }
 
@@ -3081,7 +2992,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .cinema-room-panel .watch-room-invite-popover[data-mode="share"] .watch-room-members-popover__title {
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     font-weight: 500;
     letter-spacing: normal;
@@ -3132,7 +3043,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .cinema-room-panel .watch-room-member__role {
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
 }
 
@@ -3146,6 +3057,16 @@ body.player-modal-open {
     max-width: none;
     /* Right above the controls, and below the bar at the top: «Вместе» stays in reach. */
     max-height: calc(100% - 128px);
+}
+
+/* A small picture has no room for a list: there it hangs from the title down over the picture's lower edge,
+   at most to the end of the window (the picture stands in the middle of it). */
+@container player-modal (width < 760px) {
+    .video-modal.cinema .player-episode-picker {
+        top: 72px;
+        bottom: auto;
+        max-height: min(480px, calc(50dvh + 28.125cqi - 88px));
+    }
 }
 
 @media (max-width: 600px) {
@@ -3187,6 +3108,7 @@ body.player-modal-open {
     right: 16px;
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     width: min(280px, calc(100vw - 32px));
+    overflow: visible;
     background: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -3206,6 +3128,7 @@ body.player-modal-open {
 #videoPlayerModal.mini-overlay .video-modal.cinema {
     width: 100%;
     max-height: none;
+    margin: 0;
     overflow: hidden !important;
     background: #161619;
     border: 1px solid rgba(255, 255, 255, 0.1);
@@ -3218,15 +3141,61 @@ body.player-modal-open {
     gap: 0;
 }
 
-#videoPlayerModal.mini-overlay .torrent-source-panel,
+/* The light behind the player stops with the big window; its last colours would tint the corner. */
+#videoPlayerModal.mini-overlay .player-ambient,
+#videoPlayerModal.mini-overlay .torrent-source-panel:not([data-preparing="true"]),
 #videoPlayerModal.mini-overlay .player-source-guidance,
 #videoPlayerModal.mini-overlay .player-episode-picker,
 #videoPlayerModal.mini-overlay .cinema-top,
-#videoPlayerModal.mini-overlay .player-autonext-prompt,
-#videoPlayerModal.mini-overlay .player-rating-prompt,
+#videoPlayerModal.mini-overlay .player-cards,
 #videoPlayerModal.mini-overlay .player-resume-hint,
 #videoPlayerModal.mini-overlay .player-diagnostics-trigger {
     display: none !important;
+}
+
+/* Of the torrent screen the small window keeps one line: what a release that gets ready is at,
+   or that one has to be chosen. The film may show its first picture already. */
+#videoPlayerModal.mini-overlay .torrent-source-panel[data-preparing="true"] {
+    position: absolute;
+    inset: 0;
+    padding: 12px;
+    background: rgba(6, 6, 8, 0.72);
+}
+
+#videoPlayerModal.mini-overlay .torrent-prep-card {
+    width: auto;
+    padding: 0;
+    background: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: 0;
+    box-shadow: none;
+}
+
+#videoPlayerModal.mini-overlay :is(.torrent-prep-card > :not(.torrent-prep-card__steps), .torrent-prep-card li:not(.is-now)) {
+    display: none;
+}
+
+/* How much of the way to the viewer's place is ready. */
+#videoPlayerModal.mini-overlay .torrent-prep-card:has([data-torrent-prep-start]:not([hidden])) > .torrent-prep-card__note {
+    display: block;
+    margin: 4px 0 0;
+    text-align: center;
+}
+
+.torrent-player-hint {
+    display: none;
+}
+
+#videoPlayerModal.mini-overlay .player-stage:not(:has(#videoContainer :is(video:not(.ghost-video), iframe), [data-preparing="true"])) > .torrent-player-hint:not([hidden]) {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    color: #f4f4f5;
+    font-size: 13px;
+    font-weight: 600;
+    pointer-events: none;
 }
 
 #videoPlayerModal.mini-overlay .player-stage {
@@ -3407,7 +3376,6 @@ body.player-modal-open {
     --popover-surface-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
     --popover-surface-backdrop: blur(18px) saturate(130%);
     color: #f4f4f5;
-    animation: none;
 }
 
 /* The head: the series and where this episode is, the close button beside them, and the
@@ -3439,7 +3407,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .player-episode-picker__heading .player-episode-picker__label {
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     font-weight: 500;
     letter-spacing: normal;
@@ -3530,14 +3498,14 @@ body.player-modal-open {
     z-index: 1;
     display: grid;
     place-items: center;
-    width: 26px;
-    height: 30px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     color: #f4f4f5;
     background: rgba(39, 39, 42, 0.95);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 6px;
-    transform: translateY(-50%);
+    translate: 0 -50%;
     cursor: var(--cursor-pointer, pointer);
     transition: background-color 140ms ease;
 }
@@ -3661,7 +3629,7 @@ body.player-modal-open {
 }
 
 .video-modal.cinema .player-episode-picker__search-input::placeholder {
-    color: #71717a;
+    color: var(--theme-text-muted);
 }
 
 .video-modal.cinema .player-episode-picker__hint {
@@ -3726,7 +3694,7 @@ body.player-modal-open {
     place-items: center;
     aspect-ratio: 16 / 9;
     overflow: hidden;
-    color: #71717a;
+    color: var(--theme-text-muted);
     background: rgba(255, 255, 255, 0.06);
     border-radius: var(--radius-md, 8px);
     font-weight: 600;
@@ -3769,7 +3737,7 @@ body.player-modal-open {
 }
 
 .picker-episode-row__text small {
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
 }
 
@@ -3842,11 +3810,6 @@ body.player-modal-open {
     display: none;
 }
 
-/* The torrent screen covers the picture and says it all itself. */
-.video-modal.cinema .torrent-player-hint {
-    display: none;
-}
-
 /* A small window has no room for the releases inside the picture: they take the screen. */
 @media (max-width: 899px), (max-height: 640px) {
     .video-modal.cinema .torrent-source-panel {
@@ -3898,11 +3861,11 @@ body.player-modal-open {
     line-height: 1.55;
 }
 
-.video-modal.cinema .torrent-source-panel[data-view="picks"] :is(.torrent-panel-tabs, #torrentSourceSearchBtn, #torrentSourceControls) {
+.video-modal.cinema .torrent-source-panel[data-view="picks"] :is(.torrent-panel-tabs, #torrentSourceSearchBtn, #torrentSourceControls, #torrentSourceSkeleton) {
     display: none;
 }
 
-.video-modal.cinema .torrent-source-panel[data-view="all"][data-has-picks="true"] .torrent-back {
+.video-modal.cinema .torrent-source-panel[data-view="all"]:is([data-has-picks="true"], :has(#torrentDownloadLibrary:not([hidden]))) .torrent-back {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -3917,6 +3880,12 @@ body.player-modal-open {
     font-size: 13px;
     font-weight: 600;
     cursor: var(--cursor-pointer, pointer);
+}
+
+/* The search belongs to the releases, not to what is saved already. */
+.video-modal.cinema .torrent-source-panel:has(#torrentDownloadLibrary:not([hidden])) > :is(.torrent-source-panel__status:not([data-state="error"]), .torrent-panel-progress),
+.video-modal.cinema .torrent-source-panel:has(#torrentDownloadLibrary:not([hidden])) #torrentSourceSearchBtn {
+    display: none;
 }
 
 .video-modal.cinema .torrent-back:hover {
@@ -3946,6 +3915,45 @@ body.player-modal-open {
     padding: 0;
 }
 
+/* The copies on this computer are cards like the three releases: one stands over them, the others
+   have a screen of their own. */
+.video-modal.cinema .torrent-source-panel > .torrent-download-current,
+.video-modal.cinema .torrent-download-list .torrent-download-card {
+    margin: 0;
+    padding: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-lg, 12px);
+}
+
+.video-modal.cinema .torrent-download-list {
+    display: grid;
+    align-content: start;
+    gap: 10px;
+    padding: 0;
+}
+
+.video-modal.cinema .torrent-download-library__note {
+    margin: 0 0 10px;
+}
+
+.video-modal.cinema .torrent-download-card__action--primary {
+    width: auto;
+    margin-right: 4px;
+    padding: 0 12px;
+    color: #0b0b0d;
+    background: #f4f4f5;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.video-modal.cinema .torrent-download-card__action--primary:hover:not(:disabled) {
+    color: #0b0b0d;
+    background: #ffffff;
+}
+
 /* The three cards: what each is for, the picture, size and dub, its swarm, why, «Смотреть». */
 .video-modal.cinema .torrent-source-panel[data-view="picks"] :is(#torrentSourcesPane, .torrent-source-list) {
     flex: none;
@@ -3958,6 +3966,13 @@ body.player-modal-open {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
+}
+
+/* «Экономно» is not always there. */
+@container (width > 560px) {
+    .torrent-picks:has(> :nth-child(2):last-child) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .torrent-pick {
@@ -4003,7 +4018,7 @@ body.player-modal-open {
 
 .torrent-pick__reason {
     min-height: 2.8em;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     line-height: 1.4;
 }
@@ -4027,7 +4042,8 @@ body.player-modal-open {
 
 .torrent-pick__later {
     justify-self: center;
-    padding: 2px;
+    margin-block: -8px;
+    padding: 8px;
     color: #a1a1aa;
     background: none;
     border: 0;
@@ -4059,6 +4075,23 @@ body.player-modal-open {
     background: #ffffff;
 }
 
+/* Its release is still looked for: grey lines stand where its facts will be. */
+.torrent-pick.is-awaited > :is(.torrent-pick__quality, .torrent-pick__facts, .torrent-pick__watch) {
+    color: transparent;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-sm, 4px);
+    cursor: var(--cursor-default, default);
+    animation: torrentPanelSkeleton 1400ms ease-in-out infinite;
+}
+
+.torrent-pick.is-awaited > :is(.torrent-pick__quality, .torrent-pick__facts) {
+    justify-self: start;
+}
+
+.torrent-pick.is-awaited > .torrent-pick__later {
+    visibility: hidden;
+}
+
 .torrent-pick__watch:focus-visible,
 .torrent-picks__all:focus-visible,
 .torrent-back:focus-visible,
@@ -4076,7 +4109,8 @@ body.player-modal-open {
     margin-top: 16px;
 }
 
-.torrent-picks__all {
+.torrent-picks__all,
+.torrent-picks__search {
     padding: 4px 0;
     color: #a1a1aa;
     background: none;
@@ -4084,7 +4118,16 @@ body.player-modal-open {
     font-family: var(--font-family);
     font-size: 13px;
     font-weight: 600;
+    line-height: 1.3;
+}
+
+.torrent-picks__all {
     cursor: var(--cursor-pointer, pointer);
+}
+
+.torrent-picks__search {
+    color: var(--theme-text-muted);
+    font-weight: 500;
 }
 
 .torrent-picks__all:hover {
@@ -4299,7 +4342,7 @@ body.player-modal-open {
 .torrent-source-card__start {
     display: grid;
     justify-items: end;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
     line-height: 1.3;
     white-space: nowrap;
@@ -4324,7 +4367,7 @@ body.player-modal-open {
 
 .torrent-source-note {
     margin: 12px 0 0;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 12px;
 }
 
@@ -4409,7 +4452,7 @@ body.player-modal-open {
     display: flex;
     align-items: center;
     gap: 10px;
-    color: #71717a;
+    color: var(--theme-text-muted);
     font-size: 13px;
 }
 
@@ -4446,7 +4489,7 @@ body.player-modal-open {
 
 .torrent-prep-card__note {
     margin: 0;
-    color: #71717a;
+    color: #a1a1aa;
     font-size: 12px;
 }
 
@@ -4470,6 +4513,25 @@ body.player-modal-open {
 
 .torrent-prep-card__actions button:hover {
     background: rgba(255, 255, 255, 0.16);
+}
+
+/* A small picture has room for the current step alone. On a narrow one the title bar reaches down to
+   its middle, so the card stands under the picture, at the bottom of the window. */
+@container player-modal (width < 880px) {
+    .torrent-prep-card li:not(.is-now) {
+        display: none;
+    }
+}
+
+@container player-modal (width < 640px) {
+    #videoPlayerModal:not(.mini-overlay) .torrent-source-panel[data-preparing="true"] {
+        justify-content: flex-end;
+        padding: 0;
+    }
+
+    #videoPlayerModal:not(.mini-overlay) .torrent-prep-card {
+        width: 100%;
+    }
 }
 
 /* «Скачано 38% · 4,2 МБ/с» at the picture's top right, before «Вместе». */

@@ -42,6 +42,11 @@
     color: var(--ui-color-content-muted);
 }
 
+/* The year is still being counted: the line keeps its place. */
+.year-banner .year-banner__text:empty {
+    min-height: 1lh;
+}
+
 .year-banner__actions {
     display: flex;
     flex-wrap: wrap;
@@ -91,15 +96,11 @@
 
 @media (width <= 640px) {
     .year-banner { padding: 20px 16px; }
+    .year-banner .year-banner__text:empty { min-height: 2lh; }
 }
 
 /* ---------- The row in «Статистика» ---------- */
 .year-link .icon-well svg {
     width: 20px;
     height: 20px;
-}
-
-.year-banner .btn--pending svg,
-.year-link .btn--pending svg {
-    visibility: hidden;
 }

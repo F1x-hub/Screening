@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -13,8 +14,7 @@ const captureDir = process.env.RATINGS_DIALOG_CAPTURE_DIR;
 
 async function fixture(page, baseUrl, theme) {
     await page.goto(`${baseUrl}/src/pages/ratings/ratings.html`, { waitUntil: 'load' });
-    await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.testLocales') });
-    await page.addScriptTag({ content: read('src/shared/i18n/I18n.js').replace(/^import .*;\r?\n/gm, '').replace('export const i18n', 'const i18n').replace('export { I18n };', '').replace('this.locales = locales;', 'this.locales = window.testLocales;') + '\nwindow.i18n = i18n;' });
+    await page.addScriptTag({ content: pageScript });
     for (const file of ['src/shared/utils/Utils.js', 'src/shared/config/rating.config.js', 'src/shared/components/NumberStepper.js', 'src/shared/components/SortControl.js', 'src/shared/components/FilterControls.js', 'src/shared/components/RatingDialog.js']) {
         await page.addScriptTag({ content: read(file).replace(/^import .*;\r?\n/gm, '').replace(/^export (default )?/gm, '') });
     }
@@ -38,9 +38,15 @@ async function fixture(page, baseUrl, theme) {
         window.readReply = null;
         window.firebaseManager = {
             getRatingService: () => ({
-                getRating: async () => window.readReply,
-                addOrUpdateRating: async (...args) => { calls.push(['addOrUpdateRating', ...args.slice(3, 6)]); return { id: 'u1_1' }; },
-                updateRatingText: async (...args) => { calls.push(['updateRatingText', ...args.slice(1)]); return { id: args[1] }; }
+                getRating: async () => {
+                    if (window.readReply === 'refused') throw new Error('refused');
+                    return window.readReply;
+                },
+                draftKey: (uid, movieId) => `draft_${uid}_${movieId}`,
+                saveRequest: async (_user, movieId, _movie, { rating, comment, ratingChanged, commentChanged, reviewChanged }) => {
+                    calls.push({ movieId, rating, comment, ratingChanged, commentChanged, reviewChanged });
+                    return { id: `u1_${movieId}` };
+                }
             }),
             getUserService: () => ({ getUserProfile: async () => ({ displayName: 'Tester' }) })
         };
@@ -67,13 +73,20 @@ async function fixture(page, baseUrl, theme) {
     }, theme);
 }
 
-async function open(page, movieId = 1, reply = null) {
+// What the database holds for the three films of the fixture.
+const STORED = {
+    1: { id: 'u1_1', userId: 'u1', rating: 7, comment: 'Хорошо', review: 'Длинная рецензия' },
+    2: { id: 'u1_2', userId: 'u1', rating: 8 },
+    3: { id: 'u1_3', userId: 'u1', rating: 9 }
+};
+
+async function open(page, movieId = 1, reply = STORED[movieId]) {
     await page.evaluate(({ movieId, reply }) => {
         window.readReply = reply;
         document.getElementById('toggleFiltersBtn')?.focus();
         window.manager.editRating(String(movieId));
     }, { movieId, reply });
-    await page.waitForFunction(() => document.querySelector('#ratingModal .rating-modal-body')?.inert === false);
+    await page.waitForFunction(() => document.getElementById('ratingReview')?.getAttribute('aria-busy') === 'false');
 }
 
 const state = page => page.evaluate(() => {
@@ -113,7 +126,7 @@ async function main() {
             await fixture(page, baseUrl, theme);
             assert.equal(await page.locator('#ratingModal').count(), 0, `${theme}: the page has no dialog of its own`);
 
-            await open(page, 1, { id: 'u1_1', userId: 'u1', rating: 7, comment: 'Хорошо', review: 'Длинная рецензия' });
+            await open(page);
             let s = await state(page);
             assert.equal(s.display, 'flex', `${theme}: the shared dialog opens`);
             assert.equal(await page.locator('.star-rating-btn').count(), 10, `${theme}: ten stars, not a slider`);
@@ -163,11 +176,20 @@ async function main() {
             await page.click('#ratingModalClose');
             assert.equal((await state(page)).shown, false, `${theme}: the close button closes it`);
 
-            // A failed read keeps what the card knows.
-            await open(page, 1, null);
+            // While the read fails, the dialog holds what the card knows and asks again.
+            await page.evaluate(() => {
+                window.readReply = 'refused';
+                window.manager.editRating('1');
+            });
+            await page.waitForTimeout(100);
             s = await state(page);
             assert.deepEqual(s.pressed, [7]);
             assert.equal(s.comment, 'Хорошо');
+            assert.equal(s.review, '');
+            assert.equal(await page.locator('#ratingReview').evaluate(field => field.readOnly), true, `${theme}: a review that is not read yet cannot be typed over`);
+            await page.evaluate(reply => { window.readReply = reply; }, STORED[1]);
+            await page.waitForFunction(() => document.getElementById('ratingReview').getAttribute('aria-busy') === 'false');
+            assert.equal((await state(page)).review, 'Длинная рецензия');
 
             // Saving a new score updates the card at once and writes once.
             await page.evaluate(() => { window.writes.length = 0; });
@@ -175,7 +197,9 @@ async function main() {
             await page.click('#saveRatingBtn');
             await page.waitForFunction(() => document.getElementById('ratingModal').style.display === 'none');
             await page.waitForFunction(() => window.writes.length === 1);
-            assert.deepEqual(await page.evaluate(() => window.writes[0]), ['addOrUpdateRating', 1, 9, 'Хорошо'], `${theme}: one write with the new score`);
+            assert.deepEqual(await page.evaluate(() => window.writes[0]), {
+                movieId: 1, rating: 9, comment: 'Хорошо', ratingChanged: true, commentChanged: false, reviewChanged: false
+            }, `${theme}: one write with the new score`);
             assert.equal(await page.evaluate(() => window.manager.movies[0].myRating), 9, `${theme}: the card updates at once`);
             if (captureDir) await page.screenshot({ path: path.join(captureDir, `ratings-dialog-saved-${theme}.png`) });
 
@@ -185,17 +209,32 @@ async function main() {
             await page.fill('#ratingComment', 'Лучше, чем ждал');
             await page.click('#saveRatingBtn');
             await page.waitForFunction(() => window.writes.length === 1);
-            assert.deepEqual(await page.evaluate(() => window.writes[0]), ['updateRatingText', 'u1_1', { comment: 'Лучше, чем ждал' }]);
+            assert.deepEqual(await page.evaluate(() => window.writes[0]), {
+                movieId: 1, rating: 9, comment: 'Лучше, чем ждал', ratingChanged: false, commentChanged: true, reviewChanged: false
+            });
+
+            // A text closed without saving is kept: the next opening shows it with its note.
+            await open(page, 1, { id: 'u1_1', userId: 'u1', rating: 9, comment: 'Лучше, чем ждал', review: '' });
+            await page.fill('#ratingReview', 'Мысль, которую я писал десять минут');
+            await page.keyboard.press('Escape');
+            await open(page, 1, { id: 'u1_1', userId: 'u1', rating: 9, comment: 'Лучше, чем ждал', review: '' });
+            assert.equal((await state(page)).review, 'Мысль, которую я писал десять минут');
+            assert.equal(await page.locator('#ratingDraft').isVisible(), true, `${theme}: the draft is named`);
+            if (captureDir) await page.screenshot({ path: path.join(captureDir, `ratings-dialog-draft-${theme}.png`) });
+            await page.click('#deleteRatingDraft');
+            assert.equal((await state(page)).review, '');
+            assert.equal(await page.locator('#ratingDraft').isVisible(), false);
+            await page.keyboard.press('Escape');
 
             // Series link to their episode scores on Movie Details.
-            await open(page, 2, null);
+            await open(page, 2);
             assert.equal(await page.locator('#episodeRatingLink').isVisible(), true, `${theme}: series get the episode link`);
             assert.match(await page.locator('#episodeRatingLink').getAttribute('href'), /movie-details\.html\?movieId=2$/);
             if (captureDir) await page.screenshot({ path: path.join(captureDir, `ratings-dialog-series-${theme}.png`) });
             await page.keyboard.press('Escape');
 
             // Franchise films get their own icons here too.
-            await open(page, 3, null);
+            await open(page, 3);
             assert.equal(await page.locator('.star-rating-btn.dune-rating-btn .dune-rating-icon').count(), 10, `${theme}: Dune is rated with its icons`);
             const iconImage = await page.locator('.star-rating-btn[data-rating="9"] .dune-rating-icon').evaluate(icon => getComputedStyle(icon).backgroundImage);
             assert.match(iconImage, /dune-rating-active\.svg/, `${theme}: the chosen icons use the active picture`);

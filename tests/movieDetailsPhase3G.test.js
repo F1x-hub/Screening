@@ -19,6 +19,7 @@ global.window = {
 };
 
 // Import modules
+require('../src/shared/services/player/PlayerLocale.js');
 const { normalizePlaybackSelection, resolveAdjacentEpisode, resolveWatchTarget, VALID_SOURCES } = require('../src/shared/services/player/PlaybackSelection');
 const { createDefaultPlaybackRuntimeState, isPlaybackCompleted, canAutoNext, normalizeProgressRecord } = require('../src/shared/services/player/PlaybackRuntime');
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
@@ -234,11 +235,12 @@ test('10. AutoNextCoordinator starts prompt at 10 seconds and renders UI', () =>
     const state = coordinator.getState();
     assert.strictEqual(state.active, true);
     assert.strictEqual(state.remainingSeconds, 10);
-    assert.strictEqual(promptEl.style.display, 'flex');
+    assert.strictEqual(promptEl.hidden, false);
     assert.ok(countdownTextEl.textContent.includes('10 сек'));
     assert.ok(targetTitleEl.textContent.includes('S1E2 · Episode 2'));
 
     coordinator.cancel();
+    assert.strictEqual(promptEl.hidden, true);
 });
 
 test('11. Play Now immediately plays target and cancels timer', () => {

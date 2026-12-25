@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { locales } from '../src/shared/i18n/locales.js';
+import { dates } from './helpers/i18n.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -33,6 +34,7 @@ function harness() {
     let failWrites = false;
     let writeDelay = null;
     const i18n = {
+        ...dates(),
         currentLocale: 'ru',
         get(key) { return key.split('.').reduce((value, part) => value?.[part], locales[this.currentLocale]) ?? key; },
         async init() { this.currentLocale = 'en'; },
@@ -72,11 +74,9 @@ function harness() {
     dom.window.matchMedia = () => ({ matches: false });
     const context = {
         document, window: dom.window, HTMLElement: dom.window.HTMLElement,
-        localStorage: dom.window.localStorage, Event: dom.window.Event, URL,
+        localStorage: dom.window.localStorage, Event: dom.window.Event, URL, URLSearchParams,
         console: { log() {}, warn() {}, error() {} }, i18n, chrome, Image,
-        RandomWheelAudio: Audio, KinopoiskService: class {
-            sortMoviesByRelevance(docs) { return docs; }
-        },
+        RandomWheelAudio: Audio, KinopoiskService: class {},
         setTimeout: (fn, delay) => { const id = ++timerId; timeouts.set(id, { fn, delay }); return id; },
         clearTimeout: id => timeouts.delete(id),
         setInterval: fn => { const id = ++timerId; intervals.set(id, fn); return id; },
@@ -193,7 +193,7 @@ function harness() {
     h.dispose();
 }
 
-// The reload delay and final result transition belong to the current request.
+// A press on «Ещё раз» draws at once; the final result transition belongs to the current request.
 {
     const h = harness();
     await h.manager.displayMovie({ kinopoiskId: 1, name: 'Current' });
@@ -203,20 +203,20 @@ function harness() {
         requests++;
         return { kinopoiskId: 2, name: 'Next', posterUrl: 'https://attacker.test/x.jpg' };
     };
+    let roll = null;
+    const find = h.manager.findRandomMovie.bind(h.manager);
+    h.manager.findRandomMovie = () => (roll = find());
     reload.click();
+    assert.equal(h.element('loadingState').style.display !== 'none', true, 'The press is answered at once');
+    const first = roll;
     reload.click();
-    assert.equal([...h.timeouts.values()].filter(timer => timer.delay === 300).length, 1);
-    h.manager.resetFilters();
-    await h.tick(300);
-    assert.equal(requests, 0, 'Reset must cancel queued reload');
-    const roll = h.manager.findRandomMovie();
     await flush();
-    assert.equal(requests, 1);
+    assert.equal(requests, 1, 'A second press during the draw asks for nothing');
     assert.ok(!h.element('skeletonPosterImg').src.includes('attacker.test'));
     await h.manager.findRandomMovie();
     assert.equal(requests, 1, 'Busy covers the 350ms poster transition');
     h.manager.resetFilters();
-    await roll;
+    await first;
     await h.tick(350);
     assert.equal(h.element('initialState').style.display, 'block', 'Cancelled result timer cannot show a stale card');
     const success = h.manager.findRandomMovie();
@@ -319,6 +319,12 @@ for (const fails of [false, true]) {
     h.element('tryAgainBtn').click();
     await flush();
     assert.equal(filters.yearFrom, '2005', 'Retry after a network error must preserve filters');
+    const networkText = h.element('errorState').textContent;
+    h.manager.kinopoiskService.getRandomMovie = async () => {
+        throw Object.assign(new Error('Kinopoisk daily quota exhausted'), { code: 'DAILY_LIMIT_REACHED' });
+    };
+    await h.manager.findRandomMovie();
+    assert.ok(![emptyText, networkText].includes(h.element('errorState').textContent), 'A used-up daily limit says so, not "check your connection"');
     h.manager.kinopoiskService.getRandomMovie = async () => ({ kinopoiskId: 3, name: 'Crash' });
     h.context.MovieCard.createCompactDetail = () => { throw new Error('Render failure'); };
     await h.manager.findRandomMovie();
@@ -338,13 +344,12 @@ for (const mode of ['Pool', 'Marathon']) {
         requests.push({ query, ...request });
         return request.promise;
     };
-    h.manager.kinopoiskService.sortMoviesByRelevance = docs => docs;
     h.input(`${id}SearchInput`, 'old');
-    await h.tick(mode === 'Pool' ? 1000 : 500);
+    await h.tick(300);
     assert.equal(requests.length, 1);
     h.input(`${id}SearchInput`, 'new');
     assert.equal(h.element(`${id}SearchResults`).innerHTML, '', 'Changing query must clear results before the debounce expires');
-    await h.tick(mode === 'Pool' ? 1000 : 500);
+    await h.tick(300);
     requests[1].resolve({ docs: [{ kinopoiskId: 9, name: 'Latest' }] });
     await flush();
     requests[0].resolve({ docs: [{ kinopoiskId: 8, name: 'Obsolete' }] });
@@ -353,7 +358,7 @@ for (const mode of ['Pool', 'Marathon']) {
     assert.ok(!h.element(`${id}SearchResults`).textContent.includes('Obsolete'));
     assert.ok(h.element(`${id}SearchResults`).querySelector('a[href*="movieId=9"]'), 'Both search modes need keyboard-accessible details links');
     h.input(`${id}SearchInput`, 'pending');
-    await h.tick(mode === 'Pool' ? 1000 : 500);
+    await h.tick(300);
     h.input(`${id}SearchInput`, '');
     requests[2].reject(new Error('Late error'));
     await flush();
@@ -392,13 +397,14 @@ for (const mode of ['Pool', 'Marathon']) {
     assert.equal(container.querySelector('[onerror], [onload], svg[onload]'), null);
     assert.ok(![...container.querySelectorAll('img')].some(img => img.src.startsWith('javascript:')));
     assert.ok(container.querySelector('.pool-result-sub').textContent.includes('—'));
-    assert.ok(container.textContent.includes('8.2'));
+    assert.ok(container.textContent.includes('8,2'));
     assert.ok(container.querySelector('a[href*="movieId=1"]'), 'Search rows must have keyboard-native details links');
     const poster = container.querySelector('img[src*="safe.jpg"]');
     assert.equal(poster.tabIndex, 0);
     assert.equal(poster.getAttribute('role'), 'button');
     h.key(poster, 'Enter');
-    assert.equal(h.element('shared-image-lightbox-image').src, poster.src, 'Keyboard can open a search poster');
+    assert.equal(poster.getAttribute('src'), 'https://image.tmdb.org/t/p/w92/safe.jpg', 'A row takes a small picture');
+    assert.equal(h.element('shared-image-lightbox-image').src, 'https://image.tmdb.org/t/p/w500/safe.jpg', 'Keyboard opens the whole poster');
     h.manager.pool = [{ kpId: 1, title: 'Unsafe poster', poster: 'https://attacker.test/x.jpg' }];
     h.manager._renderPoolList();
     assert.ok(!h.element('poolList').innerHTML.includes('attacker.test'));
@@ -454,6 +460,27 @@ for (const mode of ['Pool', 'Marathon']) {
     if (added?.then) await added.catch(() => {});
     assert.deepEqual(Array.from(h.manager.pool, movie => movie.kpId), [20], 'Failed persistence must not leave a phantom movie');
     h.failWrites(false);
+    h.dispose();
+}
+
+// The bin of the pool: the focus stays in the list and the film can be taken back to its place.
+{
+    const h = harness();
+    h.storage.randomPool = [{ kpId: 1, title: 'First' }, { kpId: 2, title: 'Second', addedAt: '2026-11-01T00:00:00.000Z' }, { kpId: 3, title: 'Third' }];
+    await h.manager.loadPool();
+    h.manager.setupPoolListeners();
+    h.manager._selectMode('pool');
+    const bins = () => [...h.element('poolList').querySelectorAll('.pool-list-item-remove')];
+    bins()[1].focus();
+    bins()[1].click();
+    assert.equal(bins()[1].disabled, false, 'a browser takes the focus from a button that is disabled');
+    await flush();
+    assert.deepEqual(h.storage.randomPool.map(movie => movie.kpId), [1, 3]);
+    assert.equal(h.document.activeElement, bins()[1], 'the next film takes the place of the removed one');
+    h.document.querySelector('.utils-toast__action').click();
+    await flush();
+    assert.deepEqual(h.storage.randomPool.map(movie => movie.kpId), [1, 2, 3]);
+    assert.equal(h.storage.randomPool[1].addedAt, '2026-11-01T00:00:00.000Z');
     h.dispose();
 }
 

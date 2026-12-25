@@ -111,6 +111,8 @@
         }
         setOpen(open) {
             this.open = open;
+            this.wasOpened ||= open;
+            if (open) this.root.hidden = false;
             this.root.classList.toggle('is-open', open);
             this.els.Panel.hidden = !open;
             this.els.Toggle.setAttribute('aria-expanded', String(open));
@@ -134,7 +136,8 @@
             e.Filters.setAttribute('aria-label', t('programme_filters'));
             const model = programmeModel(items, channel, position, nowMs, cinema, { range: this.range });
             const next = ready ? model.next : null;
-            this.root.hidden = false;
+            // With nothing ahead the standby screen says so; the strip, once opened, stays for the days before.
+            this.root.hidden = !next && !error && !(ready && model.active) && !this.wasOpened;
             this.text(e.Eyebrow, t('standby_next'));
             this.text(e.Time, next ? this.relativeTime(next.startedAtMs, model.dayStart, model.dayEnd) : '—');
             this.text(e.Name, next ? next.title || t('movie_on_air') : !ready ? t(error ? 'programme_unavailable' : 'programme_loading')
@@ -157,13 +160,12 @@
                 this.header.hidden = false;
             }
             this.text(e.Title, t(this.range === 'past' ? 'programme_past_title' : this.range === 'week' ? 'programme_week_title' : 'programme_today'));
-            const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
             if (this.range === 'past') {
-                this.text(e.Date, `${this.date(model.pastStart)} – ${this.date(model.dayStart - 1)} · ${zone}`);
+                this.text(e.Date, `${this.date(model.pastStart)} – ${this.date(model.dayStart - 1)}`);
             } else if (this.range === 'week') {
-                this.text(e.Date, `${this.date(model.dayStart)} – ${this.date(model.weekEnd - 1)} · ${zone}`);
+                this.text(e.Date, `${this.date(model.dayStart)} – ${this.date(model.weekEnd - 1)}`);
             } else {
-                this.text(e.Date, `${new Date(nowMs).toLocaleDateString(this.locale, { day: 'numeric', month: 'long', weekday: 'long' })} · ${zone}`);
+                this.text(e.Date, new Date(nowMs).toLocaleDateString(this.locale, { day: 'numeric', month: 'long', weekday: 'long' }));
             }
             this.text(e.Notice, t('programme_stale'));
             e.Notice.hidden = !error || !ready;

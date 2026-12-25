@@ -1,5 +1,6 @@
 const assert = require('assert');
 const { BasePlaybackAdapter } = require('../src/shared/services/player/adapters/BasePlaybackAdapter');
+const { RutubeAdapter } = require('../src/shared/services/player/adapters/RutubeAdapter');
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
 
 class FakeVideo {
@@ -92,6 +93,7 @@ assert.deepStrictEqual(controller.getProviderCapabilities('native-proof').roomSy
     duration: true,
     lockGuestTimeline: true
 });
+controller.registerAdapter(new RutubeAdapter());
 assert.deepStrictEqual(controller.getProviderCapabilities('rutube').roomSync, {
     observeTime: false,
     play: false,

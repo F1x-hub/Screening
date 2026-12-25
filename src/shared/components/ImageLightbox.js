@@ -46,149 +46,73 @@ class ImageLightbox {
 
         if (this.images.length === 0) return;
 
-        let overlay = document.getElementById('shared-image-lightbox-overlay');
-        
-        // Create the overlay and its contents if it doesn't exist
-        if (!overlay) {
-            overlay = document.createElement('div');
-            overlay.id = 'shared-image-lightbox-overlay';
-            overlay.className = 'image-lightbox-overlay';
-            
-            const stage = document.createElement('div');
-            stage.id = 'shared-image-lightbox-stage';
-            stage.className = 'image-lightbox-stage';
+        const viewer = document.getElementById('shared-image-lightbox-overlay') || this.build();
+        viewer.setAttribute('aria-label', this.text('title'));
+        for (const button of viewer.querySelectorAll('button')) button.title = this.text(button.dataset.text);
+        this.updateDisplay(false);
+        if (!viewer.open) viewer.showModal();
+    }
 
-            const img = document.createElement('img');
-            img.id = 'shared-image-lightbox-image';
-            img.className = 'image-lightbox-image';
-            img.alt = '';
-            stage.appendChild(img);
+    static text(key) {
+        return window.i18n?.get(`image_viewer.${key}`) || '';
+    }
 
-            const counter = document.createElement('div');
-            counter.id = 'shared-image-lightbox-counter';
-            counter.className = 'image-lightbox-counter';
-            
-            const closeBtn = document.createElement('button');
-            closeBtn.className = 'image-lightbox-close';
-            closeBtn.innerHTML = '<svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>';
-            closeBtn.setAttribute('title', 'Закрыть (Esc)');
+    /** A native dialog: the browser keeps Tab in it, closes it on Esc and gives the focus back. */
+    static build() {
+        const viewer = document.createElement('dialog');
+        viewer.id = 'shared-image-lightbox-overlay';
+        viewer.className = 'image-lightbox-overlay';
+        viewer.innerHTML = `
+            <div id="shared-image-lightbox-stage" class="image-lightbox-stage"><img id="shared-image-lightbox-image" class="image-lightbox-image" alt=""></div>
+            <div id="shared-image-lightbox-counter" class="image-lightbox-counter"></div>
+            <button type="button" class="image-lightbox-close" data-text="close"><svg data-icon="CLOSE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
+            <button type="button" id="shared-image-lightbox-prev" class="image-lightbox-nav prev" data-text="previous"><svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg></button>
+            <button type="button" id="shared-image-lightbox-next" class="image-lightbox-nav next" data-text="next"><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg></button>`;
+        document.body.append(viewer);
+        const stage = viewer.querySelector('.image-lightbox-stage');
 
-            const prevBtn = document.createElement('button');
-            prevBtn.id = 'shared-image-lightbox-prev';
-            prevBtn.className = 'image-lightbox-nav prev';
-            prevBtn.innerHTML = '<svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>';
-            prevBtn.setAttribute('title', 'Предыдущее фото (←)');
+        viewer.addEventListener('mousedown', event => { if (event.target === viewer) viewer.close(); });
+        viewer.querySelector('.image-lightbox-close').addEventListener('click', () => viewer.close());
+        viewer.querySelector('.prev').addEventListener('click', () => this.prev());
+        viewer.querySelector('.next').addEventListener('click', () => this.next());
+        viewer.addEventListener('close', () => {
+            this.imageGeneration++;
+            this.clearImageMotion();
+        });
+        viewer.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+            // The page behind has arrows of its own: a minimised player seeks with them.
+            event.stopPropagation();
+            if (event.key === 'ArrowRight') this.next();
+            else this.prev();
+        });
 
-            const nextBtn = document.createElement('button');
-            nextBtn.id = 'shared-image-lightbox-next';
-            nextBtn.className = 'image-lightbox-nav next';
-            nextBtn.innerHTML = '<svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>';
-            nextBtn.setAttribute('title', 'Следующее фото (→)');
-            
-            overlay.appendChild(stage);
-            overlay.appendChild(counter);
-            overlay.appendChild(closeBtn);
-            overlay.appendChild(prevBtn);
-            overlay.appendChild(nextBtn);
-            document.body.appendChild(overlay);
-            
-            const closeLightbox = () => {
-                ImageLightbox.imageGeneration++;
-                ImageLightbox.clearImageMotion();
-                overlay.classList.remove('visible');
-                overlay.inert = true;
-                overlay.setAttribute('aria-hidden', 'true');
-            };
-            
-            closeBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                closeLightbox();
-            });
+        // Directional cursor and tooltip over the stage's halves
+        stage.addEventListener('mousemove', event => {
+            const isGallery = this.images.length > 1;
+            const isRight = this.isRightHalf(stage, event.clientX);
+            stage.style.cursor = !isGallery ? 'var(--cursor-default, default)' : isRight ? 'e-resize' : 'w-resize';
+            stage.title = isGallery ? this.text(isRight ? 'next' : 'previous') : '';
+        });
+        // A click on the stage's left/right half pages; the stage never closes the
+        // viewer, so the area under the pointer is the same from photo to photo.
+        stage.addEventListener('click', event => {
+            if (this.isRightHalf(stage, event.clientX)) this.next();
+            else this.prev();
+        });
 
-            prevBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                ImageLightbox.prev();
-            });
-
-            nextBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                ImageLightbox.next();
-            });
-
-            // Directional cursor and tooltip over the stage's halves
-            stage.addEventListener('mousemove', (e) => {
-                if (ImageLightbox.images.length <= 1) {
-                    stage.style.cursor = 'var(--cursor-default, default)';
-                    stage.removeAttribute('title');
-                    return;
-                }
-                const isRight = ImageLightbox.isRightHalf(stage, e.clientX);
-                stage.style.cursor = isRight ? 'e-resize' : 'w-resize';
-                stage.setAttribute('title', isRight ? 'Следующее фото (→)' : 'Предыдущее фото (←)');
-            });
-
-            // A click on the stage's left/right half pages; the stage never closes the
-            // lightbox, so the area under the pointer is the same from photo to photo.
-            stage.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (ImageLightbox.images.length <= 1) return;
-                if (ImageLightbox.isRightHalf(stage, e.clientX)) {
-                    ImageLightbox.next();
-                } else {
-                    ImageLightbox.prev();
-                }
-            });
-
-            // Touch swipe gesture support for mobile / touch devices
-            let touchStartX = 0;
-            let touchStartY = 0;
-            overlay.addEventListener('touchstart', (e) => {
-                if (e.changedTouches && e.changedTouches[0]) {
-                    touchStartX = e.changedTouches[0].clientX;
-                    touchStartY = e.changedTouches[0].clientY;
-                }
-            }, { passive: true });
-
-            overlay.addEventListener('touchend', (e) => {
-                if (e.changedTouches && e.changedTouches[0]) {
-                    const diffX = e.changedTouches[0].clientX - touchStartX;
-                    const diffY = e.changedTouches[0].clientY - touchStartY;
-                    if (Math.abs(diffX) > 40 && Math.abs(diffX) > Math.abs(diffY)) {
-                        if (diffX < 0) {
-                            ImageLightbox.next();
-                        } else {
-                            ImageLightbox.prev();
-                        }
-                    }
-                }
-            }, { passive: true });
-            
-            // Close when clicking the dimmed area outside the stage
-            overlay.addEventListener('click', (e) => {
-                if (e.target === overlay) {
-                    closeLightbox();
-                }
-            });
-            
-            // Keyboard navigation
-            document.addEventListener('keydown', (e) => {
-                if (!overlay.classList.contains('visible')) return;
-                
-                if (e.key === 'Escape') {
-                    closeLightbox();
-                } else if (e.key === 'ArrowRight') {
-                    ImageLightbox.next();
-                } else if (e.key === 'ArrowLeft') {
-                    ImageLightbox.prev();
-                }
-            });
-        }
-        
-        ImageLightbox.updateDisplay(false);
-        
-        overlay.inert = false;
-        overlay.setAttribute('aria-hidden', 'false');
-        overlay.classList.add('visible');
+        // Swipes on a touch screen
+        let touch = null;
+        viewer.addEventListener('touchstart', event => { touch = event.changedTouches?.[0] || null; }, { passive: true });
+        viewer.addEventListener('touchend', event => {
+            const end = event.changedTouches?.[0];
+            if (!end || !touch) return;
+            const across = end.clientX - touch.clientX;
+            if (Math.abs(across) <= 40 || Math.abs(across) <= Math.abs(end.clientY - touch.clientY)) return;
+            if (across < 0) this.next();
+            else this.prev();
+        }, { passive: true });
+        return viewer;
     }
 
     static isRightHalf(stage, clientX) {
@@ -229,8 +153,7 @@ class ImageLightbox {
                     if (settled) return;
                     settled = true;
                     if (generation !== this.imageGeneration || !img.isConnected) return;
-                    const overlay = img.closest('.image-lightbox-overlay');
-                    if (!overlay?.classList.contains('visible')) return;
+                    if (!img.closest('dialog').open) return;
                     // Keep the old pixels while the new image decodes. The copy is
                     // purely visual and cannot retain navigation or focus; it fills
                     // the same stage, so it lines up with the new picture.
@@ -278,11 +201,11 @@ class ImageLightbox {
 
         const isMultiple = this.images.length > 1;
         if (counter) {
-            counter.style.display = isMultiple ? 'block' : 'none';
+            counter.hidden = !isMultiple;
             counter.textContent = `${this.currentIndex + 1} / ${this.images.length}`;
         }
-        if (prevBtn) prevBtn.style.display = isMultiple ? 'flex' : 'none';
-        if (nextBtn) nextBtn.style.display = isMultiple ? 'flex' : 'none';
+        if (prevBtn) prevBtn.hidden = !isMultiple;
+        if (nextBtn) nextBtn.hidden = !isMultiple;
     }
 
     static next() {

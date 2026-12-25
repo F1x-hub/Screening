@@ -2,12 +2,12 @@ import { i18n } from '../i18n/I18n.js';
 import { whatsNew } from '../config/whatsNew.js';
 import '../services/WhatsNewService.js';
 
-const excluded = /\/(?:admin|options|update|offscreen|popup)\/|update_instructions\.html/;
+const excluded = /\/(?:admin|options|offscreen|popup)\//;
 export function canShowWhatsNew(document, pathname) {
     if (excluded.test(pathname) || document.visibilityState === 'hidden' || document.fullscreenElement) return false;
     if (new URLSearchParams(document.location.search).get('whatsNewPreview') === 'draft') return false;
     if ([...document.querySelectorAll('video, audio')].some(media => !media.paused && !media.ended)) return false;
-    return ![...document.querySelectorAll('.modal-overlay, [role="dialog"], [role="alertdialog"]')].some(node => {
+    return ![...document.querySelectorAll('.modal-overlay, dialog[open], [role="dialog"], [role="alertdialog"]')].some(node => {
         if (node.getAttribute('aria-hidden') === 'true') return false;
         for (let current = node; current; current = current.parentElement) {
             const style = document.defaultView.getComputedStyle(current);
@@ -75,7 +75,9 @@ export class WhatsNewDialog {
             this.root.setAttribute('role', 'dialog');
             this.root.setAttribute('aria-modal', 'true');
             this.root.setAttribute('aria-labelledby', 'whatsNewTitle');
-            this.root.addEventListener('click', event => {
+            this.root.tabIndex = -1; // a press on the text keeps the focus here, and Esc and Tab with it
+            this.root.append(this.node('section', 'whats-new-surface'));
+            this.root.addEventListener('mousedown', event => {
                 if (event.target === this.root) void this.close(true);
             });
             this.root.addEventListener('keydown', event => this.keydown(event));
@@ -85,17 +87,6 @@ export class WhatsNewDialog {
             this.onPageHide = () => { void this.close(false, false); };
             this.document.defaultView.addEventListener('pagehide', this.onPageHide);
             this.render();
-            const view = this.document.defaultView;
-            if (this.root.animate && !view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-                const style = view.getComputedStyle(this.root);
-                const timing = { duration: parseFloat(style.getPropertyValue('--motion-duration-base')) || 180,
-                    easing: style.getPropertyValue('--motion-ease-out').trim() || 'ease-out' };
-                this.root.animate([{ opacity: 0 }, { opacity: 1 }], timing);
-                this.root.querySelector('.whats-new-surface')?.animate([
-                    { transform: `translateY(${style.getPropertyValue('--motion-distance-enter').trim() || '6px'}) scale(${style.getPropertyValue('--motion-scale-enter').trim() || '.985'})` },
-                    { transform: 'translateY(0) scale(1)' }
-                ], timing);
-            }
             this.root.querySelector('[data-whats-new="done"]').focus();
             // Another surface may acknowledge while this one awaits its state read.
             if (!manual) {
@@ -118,11 +109,11 @@ export class WhatsNewDialog {
         this.language = this.locale.locales[lang] ? lang : 'en';
         const focusedAction = this.document.activeElement?.dataset.whatsNew;
         const scroll = this.root.querySelector('.whats-new-body')?.scrollTop || 0;
-        const surface = this.node('section', 'whats-new-surface');
         const header = this.node('header', 'whats-new-header');
         const title = this.node('h2', '', this.text('title'));
         title.id = 'whatsNewTitle';
-        const close = this.node('button', 'btn btn-secondary', '×');
+        const close = this.node('button', 'modal-close');
+        close.innerHTML = globalThis.Icons?.CLOSE || '×';
         close.type = 'button'; close.dataset.whatsNew = 'close';
         close.setAttribute('aria-label', this.text('close'));
         close.addEventListener('click', () => { void this.close(true); });
@@ -154,7 +145,8 @@ export class WhatsNewDialog {
                 && globalThis.WhatsNewService.compare(entry.version, this.seenVersion) > 0) {
                 toggle.append(this.node('span', 'whats-new-version-new', this.text('new')));
             }
-            const chevron = this.node('span', 'whats-new-version-chevron', '›');
+            const chevron = this.node('span', 'whats-new-version-chevron');
+            chevron.innerHTML = globalThis.Icons?.CHEVRON_RIGHT || '›';
             chevron.setAttribute('aria-hidden', 'true'); toggle.append(chevron);
             const setExpanded = () => {
                 const expanded = this.expanded.has(entry.id);
@@ -192,8 +184,9 @@ export class WhatsNewDialog {
         const done = this.node('button', 'btn btn-primary', this.text('done'));
         done.type = 'button'; done.dataset.whatsNew = 'done';
         done.addEventListener('click', () => { void this.close(true); });
-        footer.append(done); surface.append(header, body, footer);
-        this.root.replaceChildren(surface);
+        footer.append(done);
+        // The surface stays the same node, so another language does not bring the window up again.
+        this.root.firstElementChild.replaceChildren(header, body, footer);
         body.scrollTop = scroll;
         if (focusedAction) (this.root.querySelector(`[data-whats-new="${focusedAction}"]`) || done).focus();
     }
@@ -224,32 +217,10 @@ export class WhatsNewDialog {
         this.chrome.storage.onChanged.removeListener(this.onStorage);
         this.unsubscribe?.();
         this.document.defaultView.removeEventListener('pagehide', this.onPageHide);
-        this.animateExit(closingRoot);
-        closingRoot.remove(); this.root = null;
+        Utils.removeAfterExit(closingRoot);
+        this.root = null;
         if (restoreFocus && this.trigger?.isConnected) this.trigger.focus();
         if (saving) await saving;
-    }
-    animateExit(root) {
-        const view = this.document.defaultView;
-        if (!root.animate || view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-        const style = view.getComputedStyle(root);
-        const ghost = root.cloneNode(true);
-        ghost.inert = true;
-        ghost.setAttribute('aria-hidden', 'true');
-        ghost.removeAttribute('role');
-        ghost.removeAttribute('aria-modal');
-        ghost.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
-        ghost.style.pointerEvents = 'none';
-        this.document.body.append(ghost);
-        const duration = parseFloat(style.getPropertyValue('--motion-duration-fast')) || 120;
-        const animation = ghost.animate([{ opacity: style.opacity }, { opacity: 0 }], {
-            duration, easing: style.getPropertyValue('--motion-ease-in').trim() || 'ease-in', fill: 'forwards'
-        });
-        animation.finished.then(() => ghost.remove(), () => ghost.remove());
-        ghost.querySelector('.whats-new-surface')?.animate([
-            { transform: view.getComputedStyle(root.querySelector('.whats-new-surface')).transform },
-            { transform: `translateY(${style.getPropertyValue('--motion-distance-enter').trim() || '6px'}) scale(${style.getPropertyValue('--motion-scale-enter').trim() || '.985'})` }
-        ], { duration, easing: 'ease-in', fill: 'forwards' });
     }
 }
 

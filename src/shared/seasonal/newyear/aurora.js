@@ -1,17 +1,24 @@
 /**
  * New Year season: the aurora's painter.
  *
- * The curtains are computed pixel by pixel, 24 times a second. That work runs in a
- * worker, on a canvas handed over with transferControlToOffscreen, so the page's own
- * thread only sends the time of the next frame. This file is both halves: a page loads
- * it as a script and gets `NyAurora`, and the same file is started as the worker.
- *
- * If the worker cannot start or fails, the same painter runs on the page instead.
+ * The curtains are computed pixel by pixel on a small canvas, which the browser scales
+ * up. The season's worker (sky.js) loads this file and calls the painter for the page's
+ * sky and for the Home sign.
  */
 (function (g) {
     'use strict';
 
-    /* The noise table comes from the page (art.js owns the seeded generator). */
+    const DARK = [
+        { y: 0.62, wave: 0.26, f: 2.1, s: 0.035, o: 0.3, rf: 22, rs: 0.07, ss: 0.02, tail: 0.34, sharp: 0.05, gain: 0.72, low: [0.22, 0.95, 0.66], high: [0.22, 0.4, 0.95] },
+        { y: 0.4, wave: 0.24, f: 1.5, s: -0.025, o: 2.1, rf: 16, rs: -0.055, ss: 0.016, tail: 0.34, sharp: 0.055, gain: 0.54, low: [0.26, 0.78, 0.92], high: [0.62, 0.26, 0.92] },
+        { y: 0.78, wave: 0.14, f: 3.1, s: 0.05, o: 4.7, rf: 30, rs: 0.1, ss: 0.03, tail: 0.2, sharp: 0.035, gain: 0.34, low: [0.4, 0.95, 0.74], high: [0.16, 0.6, 0.8] }
+    ];
+    const LIGHT = [
+        { y: 0.74, wave: 0.1, f: 1.5, s: 0.03, o: 0.3, rf: 15, rs: 0.05, ss: 0.018, tail: 0.6, sharp: 0.12, gain: 0.5, low: [0.45, 0.72, 1], high: [0.72, 0.62, 1] },
+        { y: 0.5, wave: 0.14, f: 1.1, s: -0.02, o: 2.1, rf: 11, rs: -0.04, ss: 0.014, tail: 0.5, sharp: 0.14, gain: 0.34, low: [0.98, 0.72, 0.8], high: [0.7, 0.8, 1] }
+    ];
+
+    /* Returns frame(t), which paints the aurora at time `t`. `table` is 2048 random numbers. */
     function painter(canvas, o, table) {
         const w = o.w, h = o.h;
         canvas.width = w;
@@ -75,123 +82,5 @@
         };
     }
 
-    /* ---------- Worker half: one painter per canvas it was handed ---------- */
-
-    if (typeof g.document === 'undefined') {
-        const painters = new Map();
-        g.onmessage = event => {
-            const m = event.data;
-            if (m.canvas) painters.set(m.id, painter(m.canvas, m.o, m.table));
-            else if (m.drop) painters.delete(m.id);
-            else {
-                painters.get(m.id)?.(m.t);
-                g.postMessage({ done: m.id });
-            }
-        };
-        return;
-    }
-
-    /* ---------- Page half ---------- */
-
-    const PATH = 'src/shared/seasonal/newyear/aurora.js';
-    let worker = null, failed = false, nextId = 0;
-    /* id → switch that aurora to painting on the page. */
-    const remote = new Map();
-    /* id → notified when the worker finishes painting a frame (backpressure). */
-    const onDone = new Map();
-    /* A canvas given to the worker cannot be drawn on again: its place is taken by a copy. */
-    const spent = new WeakSet(), replaced = new WeakMap();
-
-    function getWorker() {
-        if (worker || failed) return worker;
-        try {
-            worker = new Worker(g.chrome?.runtime?.getURL ? g.chrome.runtime.getURL(PATH) : '/' + PATH);
-            worker.onmessage = event => {
-                const id = event.data?.done;
-                if (id) onDone.get(id)?.();
-            };
-            worker.onerror = () => {
-                failed = true;
-                worker.terminate();
-                worker = null;
-                onDone.clear();
-                remote.forEach(toPage => toPage());
-                remote.clear();
-            };
-        } catch {
-            failed = true;
-            worker = null;
-        }
-        return worker;
-    }
-
-    function usable(asked) {
-        const canvas = replaced.get(asked) || asked;
-        if (!spent.has(canvas)) return canvas;
-        const copy = canvas.cloneNode(false);
-        canvas.replaceWith(copy);
-        replaced.set(asked, copy);
-        return copy;
-    }
-
-    /**
-     * Returns `frame(t)`, which paints the aurora at time `t`, and `frame.release()`.
-     */
-    function create(asked, o, table) {
-        let canvas = usable(asked);
-        const w = canvas.transferControlToOffscreen ? getWorker() : null;
-        if (!w) return Object.assign(painter(canvas, o, table), { release() {} });
-
-        const id = ++nextId;
-        let local = null, lastT = null, released = false, busy = false, queuedT = null;
-        canvas.width = o.w;
-        canvas.height = o.h;
-        const offscreen = canvas.transferControlToOffscreen();
-        spent.add(canvas);
-        w.postMessage({ id, canvas: offscreen, o, table }, [offscreen]);
-        onDone.set(id, () => {
-            busy = false;
-            if (released || local || queuedT == null || !worker) return;
-            const next = queuedT;
-            queuedT = null;
-            busy = true;
-            worker.postMessage({ id, t: next });
-        });
-        remote.set(id, () => {
-            if (released) return;
-            busy = false;
-            queuedT = null;
-            canvas = usable(asked);
-            local = painter(canvas, o, table);
-            if (lastT != null) local(lastT);
-        });
-
-        return Object.assign(t => {
-            lastT = t;
-            if (local) { local(t); return; }
-            if (busy) { queuedT = t; return; }
-            busy = true;
-            w.postMessage({ id, t });
-        }, {
-            release() {
-                released = true;
-                onDone.delete(id);
-                if (remote.delete(id)) w.postMessage({ id, drop: true });
-                retireSoon();
-            }
-        });
-    }
-
-    /* A worker left with no aurora ends; a theme switch, which releases and creates at once, keeps it. */
-    let retireTimer = 0;
-    function retireSoon() {
-        clearTimeout(retireTimer);
-        retireTimer = setTimeout(() => {
-            if (!worker || remote.size) return;
-            worker.terminate();
-            worker = null;
-        }, 5000);
-    }
-
-    g.NyAurora = { create };
+    g.NyAurora = { painter, DARK, LIGHT };
 })(self);

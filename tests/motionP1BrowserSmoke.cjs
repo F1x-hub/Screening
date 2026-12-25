@@ -16,10 +16,15 @@ async function main() {
                 const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: width === 375 });
                 await page.emulateMedia({ reducedMotion });
                 await page.setContent(`<html class="${theme}"><style>${pageStyles('src/pages/settings/settings.html')}</style><body><button id="trigger" class="btn btn-primary">Open</button></body></html>`);
+                await page.addScriptTag({ content: read('src/shared/services/PressService.js') });
+                const look = () => page.locator('#trigger').evaluate(node => [getComputedStyle(node).scale, getComputedStyle(node).opacity]);
                 await page.locator('#trigger').hover();
                 await page.mouse.down();
-                assert.equal(await page.locator('#trigger').evaluate(node => getComputedStyle(node).transitionDuration.split(',')[0]), reducedMotion === 'reduce' ? '0s' : '0.08s', 'press timing overrides hover');
+                await page.waitForTimeout(100);
+                assert.deepEqual(await look(), [reducedMotion === 'reduce' ? '1' : '0.96', '0.85'], 'a pressed button gives way');
                 await page.mouse.up();
+                await page.waitForFunction(() => getComputedStyle(document.querySelector('#trigger')).opacity === '1');
+                assert.deepEqual(await look(), ['none', '1'], 'and comes back');
                 await page.addScriptTag({ content: read('src/shared/utils/Utils.js') });
                 await page.addScriptTag({ content: read('src/shared/components/ConfirmDialog.js') });
                 await page.evaluate(() => {
@@ -40,18 +45,6 @@ async function main() {
                 await page.waitForTimeout(260);
                 assert(await page.evaluate(() => ConfirmDialog.isOpen()), 'previous close cannot hide reopened dialog');
                 await page.evaluate(() => ConfirmDialog.cancel());
-
-                await page.addScriptTag({ content: read('src/shared/errors/ErrorDialog.js') });
-                await page.evaluate(() => {
-                    window.ErrorPresentation = { getPresentation: () => ({ title: 'Error', message: 'Offline', detailsLabel: 'Details', technicalDetails: '', primaryLabel: 'Close', primary: 'close', closeLabel: 'Close' }) };
-                    document.querySelector('#trigger').focus();
-                    errorDialog.show(new Error('Offline'));
-                });
-                await page.waitForTimeout(40);
-                const errorEntry = await page.evaluate(() => errorDialog.overlay.getAnimations({ subtree: true }).length);
-                assert(reducedMotion === 'reduce' ? errorEntry === 0 : errorEntry > 0, 'error entry');
-                await page.evaluate(() => errorDialog.hide());
-                assert(await page.evaluate(() => errorDialog.overlay.hidden && errorDialog.overlay.inert && document.activeElement.id === 'trigger'), 'error hidden/inert/focus are immediate');
 
                 // Load the actual module class, replacing imports with fixture services.
                 const whatsNewSource = read('src/shared/components/WhatsNewDialog.js')
@@ -74,8 +67,9 @@ async function main() {
                 assert.equal(await page.evaluate(() => window.notes.root.getAnimations().length + window.notes.root.querySelector('.whats-new-surface').getAnimations().length), 0, 'locale/history rerender does not replay entry');
                 await page.evaluate(() => { window.notes.close(true); });
                 assert(await page.evaluate(() => !window.notes.root && window.acknowledged === 1 && document.activeElement.id === 'trigger'), 'close/ack/focus precede visual exit');
-                const ghosts = await page.locator('.whats-new-overlay[aria-hidden="true"]').count();
-                assert.equal(ghosts, reducedMotion === 'reduce' ? 0 : 1);
+                const leaving = await page.evaluate(() => [...document.querySelectorAll('.whats-new-overlay')]
+                    .map(node => [node.hidden, node.firstElementChild.inert, node.getAnimations().length > 0]));
+                assert.deepEqual(leaving, reducedMotion === 'reduce' ? [] : [[true, true, true]], 'the closed window is on its way out and takes no presses');
                 await page.evaluate(async () => { await window.notes.open({ manual: true }); window.finishAck(); });
                 await page.waitForTimeout(200);
                 assert(await page.evaluate(() => window.notes.root?.isConnected), 'old exit/ack cannot remove new notes');

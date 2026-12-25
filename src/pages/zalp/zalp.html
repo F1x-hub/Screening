@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="games.zalp.page_title">Залп</title>
+    <title data-i18n="games.zalp.page_title">Залп — Сеанс</title>
     <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
@@ -13,6 +13,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
 </head>
@@ -90,7 +91,7 @@
             </div>
 
             <div class="zl-panel" id="zlSoloPanel">
-                <p class="zl-note" data-i18n="games.zalp.solo_note">Вы управляете одним бойцом своей команды, остальных бойцов и противников ведёт компьютер.</p>
+                <p class="zl-note" data-i18n="games.zalp.solo_note">Вы управляете одним бойцом своей команды, остальными бойцами и всеми противниками управляет компьютер.</p>
                 <div class="zl-field"><span data-i18n="games.zalp.difficulty">Сложность</span>
                     <div class="segmented segmented--fill">
                         <label for="zlDiff0"><input type="radio" name="zlDiff" id="zlDiff0" value="0"><span data-i18n="games.zalp.diff_0">Новобранец</span></label>
@@ -135,7 +136,7 @@
                     <button class="btn zl-btn" id="zlSignIn" type="button" data-i18n="games.zalp.sign_in">Войти</button>
                 </div>
                 <div class="zl-online" id="zlOnlineReady" hidden>
-                    <p class="zl-note" data-i18n="games.zalp.online_note">Каждый игрок управляет одним бойцом. Четыре, шесть или восемь игроков делятся на две равные команды, нечётное число играет каждый за себя.</p>
+                    <p class="zl-note" data-i18n="games.zalp.online_note">Каждый игрок управляет одним бойцом. Двое бьются один на один; четыре, шесть или восемь игроков делятся на две равные команды, при нечётном числе каждый сам за себя.</p>
                     <div class="zl-field"><span data-i18n="games.zalp.visibility">Кто может войти</span>
                         <div class="segmented segmented--fill">
                             <label for="zlVisPublic"><input type="radio" name="zlVis" id="zlVisPublic" value="public" checked><span data-i18n="games.zalp.vis_public">Все, бой в списке</span></label>
@@ -189,7 +190,7 @@
                 <summary><svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg><span data-i18n="games.zalp.controls">Управление</span></summary>
                 <dl class="zl-keys" data-controls></dl>
             </details>
-            <p class="zl-note" id="zlPauseNote" data-i18n="games.zalp.online_pause_note" hidden>В онлайне бой не останавливается.</p>
+            <p class="zl-note" id="zlPauseNote" data-i18n="games.zalp.online_pause_note" hidden>Онлайн-бой не останавливается.</p>
             <div class="zl-row">
                 <button class="btn btn-primary zl-btn" id="zlResume" type="button" data-i18n="games.zalp.resume">Продолжить</button>
                 <button class="btn zl-btn" id="zlQuit" type="button" data-i18n="games.zalp.quit">Выйти в меню</button>
@@ -215,6 +216,7 @@
     <script src="../../shared/services/TelemetryService.js"></script>
     <script src="../../shared/services/UserService.js"></script>
     <script src="../../shared/utils/Utils.js"></script>
+    <script src="../../shared/components/ConfirmDialog.js"></script>
     <script src="../../shared/games/zalp/ZalpRules.js"></script>
     <script src="zalp.js" type="module"></script>
 </body>

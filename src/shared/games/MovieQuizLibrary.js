@@ -159,7 +159,7 @@ export async function loadLibraryMovies({ firebaseManager, ensureMovieCacheServi
         try {
             const cacheService = await ensureMovieCacheService?.();
             const lookups = sample(ratedIds, MAX_RATED_LOOKUPS);
-            const cachedMovies = cacheService ? await cacheService.getBatchCachedMovies(lookups) : {};
+            const cachedMovies = await cacheService?.getFilmCards(lookups, ['description', 'shortDescription', 'countries']);
             Object.entries(cachedMovies || {}).forEach(([id, movie]) => mergeMovie(movies, movieFromCachedMovie(movie, id)));
         } catch {
             // Rated titles only widen the pool; the lists alone may be enough.

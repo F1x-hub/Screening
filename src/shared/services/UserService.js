@@ -32,6 +32,79 @@ class UserService {
         });
     }
 
+    /** The profile document of a new account. */
+    newProfile(userId, userData) {
+        const displayName = userData.displayName || userData.name || 'Anonymous User';
+        const nameParts = displayName.split(' ');
+        const firstName = userData.firstName || nameParts[0] || '';
+        const lastName = userData.lastName || nameParts.slice(1).join(' ') || '';
+        const username = userData.username || this.generateUsernameFromEmail(userData.email) || 'user';
+
+        return {
+            userId,
+            displayName,
+            firstName,
+            lastName,
+            username,
+            usernameLower: username.toLowerCase(),
+            photoURL: userData.photoURL || userData.photo || '',
+            photoPath: userData.photoPath || '',
+            email: userData.email || '',
+            createdAt: userData.createdAt || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date()),
+            updatedAt: (typeof firebase !== 'undefined' && firebase.firestore) ? firebase.firestore.FieldValue.serverTimestamp() : new Date(),
+            bio: userData.bio || '',
+            displayNameFormat: userData.displayNameFormat || 'fullname',
+            topGenres: userData.topGenres || [],
+            isAdmin: userData.isAdmin || false, // Admin status, defaults to false
+            approvalStatus: 'pending', // Explicit approvalStatus for newly created accounts
+            socialLinks: userData.socialLinks || {
+                twitter: '',
+                instagram: '',
+                facebook: ''
+            },
+            preferences: {
+                theme: userData.preferences?.theme || 'dark',
+                language: userData.preferences?.language || 'en',
+                notifications: userData.preferences?.notifications || true
+            },
+            stats: {
+                totalRatings: 0,
+                averageRating: 0,
+                favoritesCount: 0,
+                watchlistCount: 0,
+                joinDate: userData.createdAt || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date())
+            }
+        };
+    }
+
+    /**
+     * The profile of an account that signs in, created when there is none. An existing one is left as its
+     * owner keeps it: the name and the photo of the Google account are only what a profile starts with.
+     * @param {Object} user - Firebase user
+     * @returns {Promise<{profile: Object, created: boolean}>} rejects when the profile could not be read
+     */
+    async ensureUserProfile(user) {
+        // Read anew: the administrator may have just approved the request this page remembers as waiting.
+        const known = await this.getUserProfile(user.uid, { throwOnError: true, force: true });
+        if (known) return { profile: known, created: false };
+        const ref = this.db.collection(this.collection).doc(user.uid);
+        const fresh = this.newProfile(user.uid, {
+            displayName: user.displayName || user.email?.split('@')[0],
+            photoURL: user.photoURL,
+            email: user.email,
+            createdAt: user.metadata?.creationTime
+        });
+        // Another page may be creating the same profile, with the name typed in the registration form.
+        const result = await this.db.runTransaction(async transaction => {
+            const doc = await transaction.get(ref);
+            if (doc.exists) return { profile: { id: doc.id, ...doc.data() }, created: false };
+            transaction.set(ref, fresh);
+            return { profile: { id: user.uid, ...fresh }, created: true };
+        });
+        this._cacheProfile(user.uid, result.profile);
+        return result;
+    }
+
     /**
      * Create or update user profile
      * @param {string} userId - Firebase Auth user ID
@@ -40,48 +113,7 @@ class UserService {
      */
     async createOrUpdateUserProfile(userId, userData) {
         try {
-            const displayName = userData.displayName || userData.name || 'Anonymous User';
-            const nameParts = displayName.split(' ');
-            const firstName = userData.firstName || nameParts[0] || '';
-            const lastName = userData.lastName || nameParts.slice(1).join(' ') || '';
-            const username = userData.username || this.generateUsernameFromEmail(userData.email) || 'user';
-
-            const userProfile = {
-                userId,
-                displayName,
-                firstName,
-                lastName,
-                username,
-                usernameLower: username.toLowerCase(),
-                photoURL: userData.photoURL || userData.photo || '',
-                photoPath: userData.photoPath || '',
-                email: userData.email || '',
-                createdAt: userData.createdAt || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date()),
-                updatedAt: (typeof firebase !== 'undefined' && firebase.firestore) ? firebase.firestore.FieldValue.serverTimestamp() : new Date(),
-                bio: userData.bio || '',
-                displayNameFormat: userData.displayNameFormat || 'fullname',
-                topGenres: userData.topGenres || [],
-                isAdmin: userData.isAdmin || false, // Admin status, defaults to false
-                approvalStatus: 'pending', // Explicit approvalStatus for newly created accounts
-                socialLinks: userData.socialLinks || {
-                    twitter: '',
-                    instagram: '',
-                    facebook: ''
-                },
-                preferences: {
-                    theme: userData.preferences?.theme || 'dark',
-                    language: userData.preferences?.language || 'en',
-                    notifications: userData.preferences?.notifications || true
-                },
-                stats: {
-                    totalRatings: 0,
-                    averageRating: 0,
-                    favoritesCount: 0,
-                    watchlistCount: 0,
-                    joinDate: userData.createdAt || (typeof firebase !== 'undefined' && firebase.firestore ? firebase.firestore.FieldValue.serverTimestamp() : new Date())
-                }
-            };
-
+            const userProfile = this.newProfile(userId, userData);
             const userRef = this.db.collection(this.collection).doc(userId);
             const userDoc = await userRef.get();
 

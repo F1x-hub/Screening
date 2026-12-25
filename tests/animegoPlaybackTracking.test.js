@@ -86,8 +86,9 @@ function createVideo() {
     assert.equal(completed.at(-1).episode, 4, 'completion is edge-triggered per attached episode');
 
     // 4. Detaching (source switch, iframe fallback) stops all reports.
-    const writes = saved.length;
     controller.detachExternalVideo();
+    const writes = saved.length;
+    assert.equal(saved.at(-1).completed, true, 'the last place goes with the source');
     video.fire('timeupdate', { currentTime: 90, paused: false, ended: false });
     video.fire('pause', { paused: true });
     video.fire('ended', { ended: true });
@@ -105,11 +106,9 @@ function createVideo() {
         'a source switch stops tracking the previous video');
     assert.match(movieDetails, /this\.bindProviderVideoTracking\?\.\(sourceChanged \? parserId : null\);/,
         'a mounted parser source is tracked');
-    assert.match(movieDetails, /if \(nativeSelectionApplied\) this\.bindProviderVideoTracking\?\.\(activeProvider\);/,
-        'an in-place episode switch re-attaches tracking');
     assert.match(movieDetails, /adapter\?\.supportsInPlaceSelection\?\.\(\) === true\s*&& adapter\.getProgressConfidence\?\.\(\) === 'RELIABLE'/);
     const parser = fs.readFileSync('src/shared/services/parsers/AnimeGoParser.js', 'utf8');
-    assert.match(parser, /video\.dataset\.progressOwner = 'canonical';/,
+    assert.match(parser, /pageVideo: state\.isSeries \? 'series' : 'film',/,
         'the player does not restore its own local position on top of ProgressService');
 
     console.log('✅ AnimeGo playback tracking tests passed');

@@ -7,8 +7,8 @@ const source = readMovieDetailsSource();
 const perfSource = fs.readFileSync(new URL('../src/pages/movie-details/movie-details-perf.js', import.meta.url), 'utf8');
 const aggregator = fs.readFileSync(new URL('../src/shared/services/MediaAggregatorService.js', import.meta.url), 'utf8');
 
-assert(source.includes('const authPromise = firebaseManager.waitForAuthReady(15000);'), 'auth restoration needs a bounded window beyond one second');
-assert(source.includes('const cachePromise = movieId && canSpeculate'), 'cache lookup must start alongside auth');
+assert(source.includes('const visitor = firebaseManager.getVisitor();'), 'auth restoration is asked for once, before the cache lookup');
+assert(source.includes('const cachePromise = movieId && this.savedUid'), 'cache lookup must start alongside auth, and only for a saved sign-in');
 for (const mark of [
     'md:start',
     'md:speculative-cache-start',
@@ -22,10 +22,8 @@ for (const mark of [
 assert(source.includes('this.speculativeCacheResolved = true'), 'cache result must be reusable after auth');
 assert(source.includes('prefetchedCacheResolved: this.speculativeCacheResolved'), 'authenticated continuation must receive cache result');
 assert(aggregator.includes('options.prefetchedCacheResolved'), 'aggregation must reuse prefetched cache state');
-assert(source.includes("this.authDecision === 'guest'"), 'guest transition must invalidate speculative continuation');
+assert(source.includes("this.authDecision = 'guest'") && source.includes("this.authDecision !== 'guest'"), 'guest transition must invalidate speculative continuation');
 assert(source.includes('this.authVerified = true'), 'auth verification must be explicit');
-assert(source.includes('this.setProtectedControlsEnabled(true)'), 'protected controls must unlock only after auth');
-assert(source.includes('this.setProtectedControlsEnabled(this.authVerified)'), 'speculative controls must start disabled');
 assert(source.includes('if (this.authVerified) this.startPostRenderEnrichment'), 'provider enrichment must be auth-gated');
 assert(source.includes('if (skipRender) this.startPostRenderEnrichment'), 'cached authenticated continuation must resume enrichment');
 assert(source.includes('postRenderEnrichmentMovieId'), 'auth-race continuation must not duplicate post-render enrichment');

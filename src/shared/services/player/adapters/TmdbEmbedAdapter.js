@@ -5,8 +5,8 @@
  * subtitles, and Night audio (`PARTIAL` confidence).
  */
 const TMDB_EMBED_ADAPTERS = Object.freeze({
-    vidlink: Object.freeze({ label: 'VidLink (Оригинал)' }),
-    vidfast: Object.freeze({ label: 'VidFast (Оригинал)' })
+    vidlink: Object.freeze({ label: 'VidLink' }),
+    vidfast: Object.freeze({ label: 'VidFast' })
 });
 
 class TmdbEmbedAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePlaybackAdapter : (typeof require !== 'undefined' ? require('./BasePlaybackAdapter').BasePlaybackAdapter : Object)) {
@@ -80,8 +80,7 @@ class TmdbEmbedAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
             episode: selection.episodeNumber ?? null,
             resolvedSeasonNumber: selection.seasonNumber ?? null,
             resolvedEpisodeNumber: selection.episodeNumber ?? null,
-            isRequestCurrent: context.isRequestCurrent,
-            frameHello: false
+            isRequestCurrent: context.isRequestCurrent
         });
         if (!rendered) {
             const error = new Error(`${this.name} player could not be mounted`);

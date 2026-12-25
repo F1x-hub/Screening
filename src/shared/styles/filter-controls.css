@@ -185,7 +185,7 @@
 }
 .filter-range__field-label:focus-within { border-color: var(--ui-color-interactive); }
 .filter-range__field-label .filter-field:focus-visible { outline-offset: 0; border-radius: var(--radius-sm); }
-.filter-range__field-label > .number-stepper { flex: 1 1 auto; }
+.filter-range__field-label > .number-stepper { flex: 1 1 auto; margin-inline-end: -10px; }
 .range-slider-container:has(> .filter-range__fields) { padding: 0; }
 .range-slider-container:has(> .filter-range__fields) > :is(.slider-values, .slider-labels) { display: none; }
 .range-slider-container.filter-range-layout-inline { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(120px, 1fr); align-items: center; gap: 16px; }
@@ -211,6 +211,7 @@
     border: 2px solid var(--ui-color-content);
     background: var(--ui-color-surface);
 }
+.filter-range > .filter-range__slider:hover:not(:disabled)::-webkit-slider-thumb { background: color-mix(in srgb, var(--ui-color-content) 30%, var(--ui-color-surface)); }
 .filter-range > .filter-range__slider::-moz-range-track { height: 4px; background: transparent; }
 .filter-range > .filter-range__slider::-moz-range-thumb {
     width: var(--filter-slider-thumb-size);

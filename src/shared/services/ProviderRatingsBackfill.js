@@ -119,9 +119,11 @@ class ProviderRatingsBackfill {
         }, delay);
     }
 
+    /** Not those still loading, nor those that show one score (Kinopoisk's first) and have it. */
     cards() {
         return Array.from(this.root?.querySelectorAll?.(ProviderRatingsBackfill.CARD_SELECTOR) || [])
-            .filter(card => !card.classList?.contains('mc-is-loading'));
+            .filter(card => !card.classList?.contains('mc-is-loading')
+                && !(card.dataset.ratingBadges === 'single' && ProviderRatingsBackfill.rating(card.dataset.kpRating) > 0));
     }
 
     cardEntry(card) {

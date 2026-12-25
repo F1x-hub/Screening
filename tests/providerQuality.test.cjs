@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { test } = require('node:test');
+const { mock, test } = require('node:test');
 
 const root = path.join(__dirname, '..');
 const guard = fs.readFileSync(path.join(root, 'content-scripts/provider-ad-guard.js'), 'utf8');
@@ -138,6 +138,20 @@ test('Allplay starts at its best quality and keeps its other settings; a menu ch
     assert.equal(slow.window.player.quality, 720);
 });
 
+test('Allplay goes back up by its own quality setting, and never from a chosen one', () => {
+    const url = 'https://kinogomy.stravers.live/?token_movie=a';
+    const slow = storage => {
+        const env = frame(url, { storage });
+        const levels = [{ height: 360, bitrate: 700_000 }, { height: 536, bitrate: 1_500_000 }, { height: 804, bitrate: 4_000_000 }];
+        env.window.player = { options: { quality: [1080, 720, 480] }, quality: 480, hls: { levels, bandwidthEstimate: 8_000_000 } };
+        env.emit('playing', film({ readyState: 4, duration: 6000, currentTime: 100 }));
+        env.timers.filter(timer => timer.delay === 180_000).at(-1).handler();
+        return env.window.player.quality;
+    };
+    assert.equal(slow({}), 1080, 'the rungs pair up with the stream\'s own heights');
+    assert.equal(slow({ movieExtension_qualityChosen: '1' }), 480);
+});
+
 test('nothing changes in the same player on an ordinary site', () => {
     const env = frame('https://api.corevia.ws/embed/movie/1', { flag: false });
     assert.equal(typeof env.window.RTCPeerConnection, 'function');
@@ -149,7 +163,7 @@ test('nothing changes in the same player on an ordinary site', () => {
 /** The guard in a real DOM (jsdom), embedded by the extension, at `url`. */
 function domFrame(url, { previewBridge = false } = {}) {
     const { JSDOM, VirtualConsole } = require('jsdom');
-    const dom = new JSDOM('<!doctype html><body></body>', { url: `${url}${url.includes('?') ? '&' : '?'}santabarbaranoads=1`, virtualConsole: new VirtualConsole() });
+    const dom = new JSDOM('<!doctype html><body></body>', { url: `${url}${url.includes('?') ? '&' : '?'}santabarbaranoads=1`, virtualConsole: new VirtualConsole(), pretendToBeVisual: true });
     const w = dom.window;
     const context = vm.createContext({
         window: w, document: w.document, URL, Date, Math, Number, Object, JSON, Array, Set, Map, WeakMap, String, Promise,
@@ -243,8 +257,48 @@ test('Cinemar\'s PlayerJS starts at its best quality, lists its qualities and ke
     other.dom.window.close();
 });
 
+test('PlayerJS steps down at once and goes back up with the next fragments', () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    const { w, dom } = domFrame('https://cinemar.cc/embed/28717/+token');
+    try {
+        const flushed = [];
+        class Hls {
+            constructor() { this.handlers = {}; this.autoLevelEnabled = false; this.loadLevel = 0; this.bandwidthEstimate = 2_000_000; }
+            on(type, handler) { (this.handlers[type] ||= []).push(handler); }
+            attachMedia(media) { this.media = media; }
+            set currentLevel(value) { this.loadLevel = value; flushed.push(value); }
+        }
+        w.Hls = Hls;
+        const hls = new w.Hls();
+        hls.levels = [480, 720, 1080].map(height => ({ height, bitrate: height * 5000 }));
+        const video = w.document.body.appendChild(w.document.createElement('video'));
+        Object.defineProperties(video, {
+            paused: { value: false }, readyState: { value: 4, writable: true }, duration: { value: 6000 }, currentTime: { value: 10 }
+        });
+        const emit = type => video.dispatchEvent(new w.Event(type));
+        hls.attachMedia(video);
+        hls.handlers.hlsManifestParsed.forEach(handler => handler());
+        mock.timers.tick(0);
+        emit('playing');
+        video.readyState = 2; emit('waiting'); mock.timers.tick(9000);
+        assert.deepEqual(flushed, [2, 1], 'the best one, then one step down without waiting for the buffer');
+        video.readyState = 4; emit('playing');
+        mock.timers.tick(180_000);
+        assert.equal(hls.loadLevel, 1, 'the connection carries no more');
+        hls.bandwidthEstimate = 9_000_000;
+        mock.timers.tick(60_000);
+        assert.equal(hls.loadLevel, 2);
+        assert.deepEqual(flushed, [2, 1], 'nothing loaded is thrown away on the way up');
+        const active = w.document.querySelector('[data-quality-option].active');
+        assert.equal(active.textContent, '1080p');
+    } finally {
+        dom.window.close();
+        mock.timers.reset();
+    }
+});
+
 /** A Venom frame on a fake clock: the ladder from a step down to giving the source up. */
-function clockedVenom({ qualities = ['480', '720', '1080'], current = 1080, storage = {} } = {}) {
+function clockedVenom({ qualities = ['480', '720', '1080'], current = 1080, storage = {}, engine = null } = {}) {
     let now = 0; let seq = 0;
     const timers = new Map();
     const advance = ms => {
@@ -271,14 +325,15 @@ function clockedVenom({ qualities = ['480', '720', '1080'], current = 1080, stor
     const window = { location, localStorage, document, history: { replaceState() {} }, RTCPeerConnection: class {}, webkitRTCPeerConnection: class {} };
     const context = vm.createContext({
         window, document, URL, Math, Number, Object, JSON, Array, Event, self: {}, top: {},
-        Date: { now: () => now }, console: { info() {}, warn() {}, debug() {} },
+        Date: { now: () => now }, performance: { now: () => now }, console: { info() {}, warn() {}, debug() {} },
         setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { at: now + (ms || 0), fn }); return id; },
         clearTimeout: id => timers.delete(id)
     });
     vm.runInContext(guard, context);
     const changes = [];
     const settings = { qualities, currentQuality: current, changeQuality: value => changes.push([now, value]) };
-    window.VenomPlayer = { make: () => ({ cp: { settings }, updateQuality() {} }) };
+    const once = (type, handler) => { if (engine) handler.call({ source: engine }); };
+    window.VenomPlayer = { make: () => ({ cp: { settings }, updateQuality() {}, once }) };
     // Venom's container no longer holds the film: player-cleaner wrapped it.
     window.VenomPlayer.make({ container: { contains: () => false } });
     const video = film({ readyState: 4, ended: false, closest: selector => (selector === '.native-player-wrapper' ? {} : null) });
@@ -293,6 +348,47 @@ test('in a frame an endless stall steps down, then gives the source up at the lo
     env.advance(300_000);
     assert.deepEqual(env.changes, [[38_000, 720], [46_000, 480]], 'the film in the cleaner\'s wrapper steps down every 8 s');
     assert.deepEqual(env.dispatched, [[66_000, 'movie-extension-playback-stalled']], 'then 20 s at the lowest one, once');
+});
+
+test('in a frame the quality comes back up once the film has played three minutes without a stop', () => {
+    let speed = 2_000; // kbit/s, as dash.js counts it
+    const bitrates = { 480: 1_500_000, 720: 3_000_000, 1080: 6_000_000 };
+    const dash = {
+        getBitrateInfoListFor: () => Object.entries(bitrates).map(([height, bitrate]) => ({ height: Number(height), bitrate })),
+        getAverageThroughput: () => speed
+    };
+    const env = clockedVenom({ engine: { dash } });
+    Object.assign(env.video, { duration: 7200, currentTime: 60 });
+    const stop = ms => { env.video.readyState = 2; env.emit('waiting'); env.advance(ms); env.video.readyState = 4; env.emit('playing'); };
+    const changed = () => env.changes.splice(0).map(([, height]) => height);
+    env.emit('play'); env.emit('playing');
+    stop(25_000);
+    assert.deepEqual(changed(), [720, 480], 'down to the lowest one');
+
+    env.advance(180_000);
+    assert.deepEqual(changed(), [], '2 Mbit/s do not carry 3');
+    speed = 5_000;
+    env.advance(30_000); env.video.paused = true; env.emit('pause');
+    env.advance(600_000); env.video.paused = false; env.emit('playing');
+    env.advance(29_000);
+    assert.deepEqual(changed(), [], 'the viewer\'s pause does not count as smooth playing');
+    env.advance(1_000);
+    assert.deepEqual(changed(), [720], 'asked again a minute later, 1080p needs more');
+    speed = 9_000;
+    env.advance(180_000);
+    assert.deepEqual(changed(), [1080]);
+    stop(9_000);
+    assert.deepEqual(changed(), [720], 'above the lowest one a long stop steps down again instead of giving the source up');
+    assert.deepEqual(env.dispatched, []);
+    env.advance(400_000);
+    assert.deepEqual(changed(), [], '1080p has failed twice');
+    env.emit('loadstart'); env.emit('playing');
+    env.advance(180_000);
+    assert.deepEqual(changed(), [1080], 'another episode has its own count');
+
+    env.settings.currentQuality = 720; env.video.currentTime = 7100;
+    env.advance(600_000);
+    assert.deepEqual(changed(), [], 'the last minutes are left alone');
 });
 
 test('in a frame a quality the viewer chose is not changed, and the same stall gives up after 20 s', () => {

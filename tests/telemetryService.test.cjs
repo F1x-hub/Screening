@@ -52,7 +52,7 @@ async function run() {
     assert.equal(collector.pendingCount(), 1);
 
     // Source error + API error + runtime error
-    collector.recordSourceError({ providerId: 'parser:hdrezka', type: 'resolveFail', reason: 'timeout', movieId: 4242 });
+    collector.recordSourceError({ providerId: 'parser:collaps', type: 'resolveFail', reason: 'timeout', movieId: 4242 });
     collector.recordApiError({
         provider: 'tmdb-proxy',
         endpoint: 'https://api.themoviedb.org/3/movie/4242?api_key=TOPSECRET',
@@ -72,16 +72,14 @@ async function run() {
     const result = await collector.flush();
     assert.equal(result, 'sent');
     assert.equal(collector.pendingCount(), 0);
-    assert.equal(written.length, 1);
+    assert.deepEqual(written.map(report => report.events.length), [3, 1], 'the rules refuse a report of more than three events');
 
-    const doc = written[0];
+    const doc = { ...written[0], events: written.flatMap(report => report.events) };
     assert.equal(doc.schema, 1);
     assert.equal(doc.userId, 'user_abc123');
     assert.equal(doc.createdAt, 'SERVER_TS');
     assert.equal(doc.ver, '1.6.0');
     assert.equal(doc.page, 'movie-details');
-    assert.equal(doc.events.length, 4);
-
     const imgEvent = doc.events.find(e => e.category === 'image');
     assert.equal(imgEvent.target, 'image.tmdb.org');
     assert.equal(imgEvent.count, 2);
@@ -90,7 +88,7 @@ async function run() {
     assert.ok(!imgEvent.detail.includes('SECRET123'), 'query secrets must not leak into detail');
 
     const srcEvent = doc.events.find(e => e.category === 'source');
-    assert.equal(srcEvent.target, 'hdrezka');
+    assert.equal(srcEvent.target, 'collaps');
     assert.equal(srcEvent.reason, 'timeout');
     assert.equal(srcEvent.movieId, 4242);
 
@@ -117,6 +115,25 @@ async function run() {
     assert.equal(await unauthCollector.flush(), 'unavailable');
     assert.equal(unauthCollector.pendingCount(), 1);
     unauthCollector.clear();
+
+    // A report refused by the rules is dropped, one that met a broken connection waits; both let the next ones through.
+    let clock = 0, refusal = 'permission-denied';
+    const sent = [];
+    const strict = TelemetryService.createCollector({
+        db: { collection: () => ({ async add(report) { if (refusal) throw Object.assign(new Error(refusal), { code: refusal }); sent.push(report); } }) },
+        getUserId: () => 'user', serverTimestamp: () => 'SERVER_TS', now: () => clock += 61000, flushIntervalMs: 60000
+    });
+    strict.recordApiError({ provider: 'refused', reason: 'network' });
+    assert.equal(await strict.flush(), 'failed');
+    assert.equal(strict.pendingCount(), 0);
+    refusal = 'unavailable';
+    strict.recordApiError({ provider: 'waiting', reason: 'network' });
+    assert.equal(await strict.flush(), 'failed');
+    assert.equal(strict.pendingCount(), 1);
+    refusal = null;
+    assert.equal(await strict.flush(), 'sent');
+    assert.deepEqual(sent.map(report => report.events.map(event => event.target)), [['waiting']]);
+    strict.clear();
 
     // 3. AdminDiagnostics helpers: flatten, summarize, filter
     const rows = AdminDiagnostics.flattenDiagnosticDocs([

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="games.chess.page_title">Шахматы</title>
+    <title data-i18n="games.chess.page_title">Шахматы — Сеанс</title>
     <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
@@ -14,6 +14,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -35,8 +36,6 @@
                 </div>
             </header>
 
-            <div class="chess-toast" id="chessToast" role="status" aria-live="polite" hidden></div>
-
             <section class="chess-view chess-view--center" id="chessLoading" aria-busy="true">
                 <div class="app-loader app-loader--section" role="status">
                     <div class="app-loader__indicator" aria-hidden="true"></div>
@@ -53,7 +52,7 @@
                             <span data-i18n="games.chess.lobby.bot_title">С ботом</span>
                         </h2>
                         <p class="chess-panel__lead" data-i18n="games.chess.lobby.bot_lead">Бот играет у вас в браузере, без интернета. Ход можно отменить, а подсказка покажет сильный ответ.</p>
-                        <div class="chess-levels" role="radiogroup" id="chessLevels" data-i18n="[aria-label]games.chess.lobby.level_label"></div>
+                        <div class="chess-levels" role="radiogroup" id="chessLevels" data-i18n="[aria-label]games.chess.lobby.level_label" aria-label="Уровень бота"></div>
                         <div class="chess-field">
                             <span class="chess-field__label" id="chessSideLabel" data-i18n="games.chess.lobby.side_label">Играть за</span>
                             <div class="segmented segmented--fill" role="radiogroup" aria-labelledby="chessSideLabel" id="chessSides"></div>
@@ -106,7 +105,7 @@
                             <form class="chess-field-row" id="chessJoinForm" novalidate>
                                 <label class="chess-field chess-field--inline">
                                     <span class="chess-field__label" data-i18n="games.chess.lobby.join_label">Код игры</span>
-                                    <input class="form-input chess-input--code" id="chessJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="chessJoinError" data-i18n="[placeholder]games.chess.lobby.join_placeholder">
+                                    <input class="form-input chess-input--code" id="chessJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="chessJoinError" data-i18n="[placeholder]games.chess.lobby.join_placeholder" placeholder="Например, K7Q2MX">
                                 </label>
                                 <button class="btn" type="submit" data-i18n="games.chess.lobby.join_button">Войти в игру</button>
                                 <p class="chess-field-error" id="chessJoinError" role="alert" hidden></p>
@@ -114,8 +113,8 @@
 
                             <div class="chess-field">
                                 <label class="chess-field__label" for="chessPlayerSearch" data-i18n="games.chess.lobby.challenge_label">Вызвать игрока</label>
-                                <input class="form-input" id="chessPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="chessPlayerSearchHint" aria-controls="chessPlayerResults" data-i18n="[placeholder]games.chess.lobby.challenge_placeholder">
-                                <p class="chess-hint" id="chessPlayerSearchHint" data-i18n="games.chess.lobby.challenge_hint">Имя или @username, хотя бы две буквы</p>
+                                <input class="form-input" id="chessPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="chessPlayerSearchHint" aria-controls="chessPlayerResults" data-i18n="[placeholder]games.chess.lobby.challenge_placeholder" placeholder="Имя или @username">
+                                <p class="chess-hint" id="chessPlayerSearchHint" data-i18n="games.chess.lobby.challenge_hint">Хотя бы две буквы. Вызов увидят на любой странице расширения, если у игрока включены мини-игры.</p>
                                 <ul class="chess-list" id="chessPlayerResults" aria-live="polite"></ul>
                             </div>
                         </div>
@@ -156,7 +155,6 @@
     <script src="../../shared/services/TelemetryService.js"></script>
     <script src="../../shared/services/UserService.js"></script>
     <script src="../../shared/utils/Utils.js"></script>
-    <script src="../../shared/utils/IconUtils.js"></script>
     <script src="../../shared/utils/Icons.js"></script>
     <script src="../../shared/components/BackToTop.js"></script>
     <script src="../../shared/components/ConfirmDialog.js"></script>

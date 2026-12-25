@@ -11,7 +11,6 @@
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="live.css">
 
     <link rel="preload" as="script" href="../../../libs/firebase-app-compat.js">
@@ -19,6 +18,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -49,7 +49,7 @@
             <!-- Viewer controls for the relay video (movies and YouTube use the movie player). -->
             <div class="live-controls" id="liveControls" hidden>
                 <button type="button" class="icon-btn icon-btn--sm on-media live-control" id="liveMuteBtn" aria-label="Выключить звук"><svg data-icon="VOLUME_HIGH" class="live-icon-on" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg><svg data-icon="VOLUME_MUTE" class="live-icon-off" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg></button>
-                <input type="range" class="live-volume" id="liveVolume" min="0" max="1" step="0.05" value="1" aria-label="Громкость" data-i18n="[aria-label]live_page.volume">
+                <input type="range" class="range live-volume" id="liveVolume" min="0" max="1" step="0.05" value="1" aria-label="Громкость" data-i18n="[aria-label]live_page.volume">
                 <span class="live-controls__spacer"></span>
                 <button type="button" class="icon-btn icon-btn--sm on-media live-control" id="liveFullscreenBtn" aria-label="На весь экран" data-i18n="[aria-label]live_page.fullscreen"><svg data-icon="FULLSCREEN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg></button>
             </div>
@@ -64,8 +64,8 @@
         <div class="live-empty" id="liveEmpty" hidden>
             <section class="live-standby" id="liveStandbyScreen" aria-labelledby="liveEmptyTitle">
                 <img class="live-standby__pattern" src="../../shared/assets/live/standby-pattern.webp" alt="" aria-hidden="true">
-                <div class="live-standby__top"><div class="live-standby__brand"><img src="../../shared/assets/icons/app/icon48-white.png" alt=""><div><strong data-i18n="app.name">Сеанс</strong><small data-standby-i18n="standby_station">Кино на одной волне</small></div></div><div class="live-standby__clock"><time id="liveStandbyClock"></time><small id="liveStandbyZone"></small></div></div>
-                <div class="live-standby__content"><span class="live-standby__label" id="liveStandbyLabel">Канал ожидает программу</span><h2 id="liveEmptyTitle" aria-live="polite">Эфир пока не начался</h2><p id="liveEmptyText">Новые показы появятся здесь.</p><div id="liveStandbyCountdownWrap" hidden><small data-standby-i18n="standby_countdown">До следующего показа</small><div class="live-standby__countdown" id="liveStandbyCountdown" role="timer"></div></div><span class="live-standby__no-time" id="liveStandbyNoTime">Новых показов пока нет</span></div>
+                <div class="live-standby__top"><div class="live-standby__brand"><img src="../../shared/assets/icons/app/icon48-white.png" alt=""><div><strong data-i18n="app.name">Сеанс</strong><small data-standby-i18n="standby_station">Кино на одной волне</small></div></div><div class="live-standby__clock"><time id="liveStandbyClock"></time><small id="liveStandbyDay"></small></div></div>
+                <div class="live-standby__content"><span class="live-standby__label" id="liveStandbyLabel" hidden></span><h2 id="liveEmptyTitle" aria-live="polite">Эфир пока не начался</h2><p id="liveEmptyText">Новые показы появятся здесь.</p><div id="liveStandbyCountdownWrap" hidden><small data-standby-i18n="standby_countdown">До следующего показа</small><div class="live-standby__countdown" id="liveStandbyCountdown" role="timer"></div></div></div>
                 <div class="live-standby__bottom"><div class="live-standby__next" id="liveStandbyNext" hidden><img id="liveStandbyPoster" alt="" hidden><div><small id="liveStandbyNextTime"></small><strong id="liveStandbyNextName"></strong></div></div><button type="button" class="icon-btn on-media live-control" id="liveStandbyFullscreen" aria-label="Полный экран"></button></div>
             </section>
         </div>
@@ -96,12 +96,9 @@
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/config/player.config.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
     <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
@@ -111,6 +108,5 @@
     <script defer src="LiveStandby.js"></script>
     <script defer src="LiveProgramme.js"></script>
     <script defer src="live.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

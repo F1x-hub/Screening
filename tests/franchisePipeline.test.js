@@ -383,6 +383,7 @@ function createMovieDetailsHarness({ selectedMovie: baseMovie, franchiseParts, r
         window: windowStub,
         document,
         FranchiseService,
+        Utils: require('../src/shared/utils/Utils.js'),
         i18n: {
             currentLocale: 'ru',
             get(key) {

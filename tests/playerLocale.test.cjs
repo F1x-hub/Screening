@@ -28,6 +28,26 @@ test('canonical player catalog has matching RU/EN keys and service consumes it',
     assert.equal(h.locale.t('missing', {}, 'fallback'), 'fallback');
     h.locale.destroy(); h.dom.window.close();
 });
+test('a text written in the player code is the Russian table word for word, and the key exists', () => {
+    const files = ['src/pages/movie-details', 'src/shared/services/player', 'src/shared/services', 'src/shared/services/parsers', 'content-scripts']
+        .flatMap(folder => fs.readdirSync(path.join(root, folder)).filter(name => name.endsWith('.js')).map(name => `${folder}/${name}`))
+        .filter(file => fs.readFileSync(path.join(root, file), 'utf8').includes('PlayerLocale'));
+    // say('key', 'text'), text('key', params, 'text'), PlayerLocale?.t?.('key', {}, 'text') and the like;
+    // a template's own values and the table's {names} count as the same gap.
+    const call = /\b(?:say|text|parserText|pt|sayInPlayer|showParserNote|t)(?:\?\.)?\(\s*(?:container,\s*)?'(\w+)',\s*(?:(?:null|\{[^{}]*\}|\w+),\s*)?(['`])((?:[^\\]|\\.)*?)\2/g;
+    const { ru, en } = catalogScope.locales;
+    let found = 0;
+    for (const file of files) {
+        for (const [, key, , written] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(call)) {
+            if (!/[А-Яа-яЁё]/.test(written)) continue;
+            found++;
+            assert.ok(en.player[key], `${file}: no English text for ${key}`);
+            assert.equal(written.replace(/\$\{[^}]*\}/g, '{}').replace(/\{\w+\}/g, '{}'),
+                String(ru.player[key]).replace(/\{\w+\}/g, '{}'), `${file}: ${key}`);
+        }
+    }
+    assert.ok(found > 150, `only ${found} texts found`);
+});
 test('storage/page locale changes notify once, and dispose removes listeners', async () => {
     const h = harness('ru'); await h.locale.init(); await h.locale.init();
     assert.equal(h.events.size, 1);

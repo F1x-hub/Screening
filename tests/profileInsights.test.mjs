@@ -21,6 +21,9 @@ import {
     swapPinned,
     togglePinned
 } from '../src/pages/profile/ProfileInsights.js';
+import Utils from '../src/shared/utils/Utils.js';
+
+globalThis.Utils = { filmTitles: Utils.filmTitles };
 
 const movies = {
     1: { year: 1999, movieLength: 136, persons: [
@@ -225,7 +228,8 @@ assert.deepEqual(swapPinned(pinned, 2, 2).map(item => item.movieId), ['1', '2', 
         formatScore: value => value.toFixed(1),
         locale: 'ru-RU',
         marathonPosterUrls: ProfileInsightsView.prototype.marathonPosterUrls,
-        poster: ProfileInsightsView.prototype.poster
+        poster: ProfileInsightsView.prototype.poster,
+        pictureAt: ProfileInsightsView.prototype.pictureAt
     };
     const titles = new Map([
         ['4540126', { title: 'Дюна: Часть вторая', posterUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/dune/600x900' }]
@@ -255,6 +259,124 @@ assert.deepEqual(swapPinned(pinned, 2, 2).map(item => item.movieId), ['1', '2', 
     const html = ProfileInsightsView.prototype.marathonPoster.call(stub, { kpId: 4540126, title: 'Дюна: Часть вторая', poster: '', average: 9, watchedAt: 0 }, titles);
     assert.match(html, /src="https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\/dune\/600x900"/);
     assert.match(html, /data-fallback-posters=/);
+}
+
+// Favorites change at once; the last choice stays, a refused one gives its place back.
+{
+    const answers = [];
+    const saved = [];
+    const toasts = [];
+    globalThis.document = { getElementById: () => null, querySelectorAll: () => [] };
+    globalThis.Utils = { showToast: text => toasts.push(text) };
+    const view = new ProfileInsightsView({
+        i18n: { currentLocale: 'ru', get: key => key }, safeImageUrl: String, escapeHtml: String, movieUrl: String,
+        onPinnedChange: list => { saved.push(list.map(item => item.movieId)); return new Promise((resolve, reject) => answers.push({ resolve, reject })); }
+    });
+    const ids = () => view.pinned.map(item => item.movieId);
+    const settled = () => new Promise(resolve => setImmediate(resolve));
+    view.renderFavorites([{ movieId: 1 }], { isOwn: true });
+
+    view.togglePin({ movieId: 2 });
+    assert.deepEqual(ids(), ['1', '2'], 'the film is there before the answer');
+    view.togglePin({ movieId: 1 });
+    assert.deepEqual(ids(), ['2'], 'a second press does not wait for the first');
+    assert.deepEqual(saved, [['1', '2'], ['2']]);
+    answers[0].resolve();
+    await settled();
+    assert.deepEqual(ids(), ['2'], 'the answer to an earlier press changes nothing');
+    const { error } = console;
+    console.error = () => {};
+    answers[1].reject(new Error('offline'));
+    await settled();
+    assert.deepEqual(ids(), ['1', '2'], 'refused: the last stored list is back');
+    assert.deepEqual(toasts, ['profile.insights.pin_failed']);
+
+    view.togglePin({ movieId: 3 });
+    answers[2].reject(new Error('offline'));
+    await settled();
+    console.error = error;
+    assert.deepEqual(ids(), ['1', '2']);
+    for (const movieId of [4, 5, 6]) view.togglePin({ movieId });
+    view.togglePin({ movieId: 7 });
+    assert.deepEqual(ids(), ['1', '2', '4', '5', '6']);
+    assert.equal(toasts.at(-1), 'profile.insights.pinned_full_toast', 'a full list says so');
+    delete globalThis.document;
+    delete globalThis.Utils;
+}
+
+// Empty places for favorites: one invitation while there are none, then one place after the last film.
+{
+    const cell = () => ({ hidden: true, innerHTML: '', dataset: {}, childNodes: [1], addEventListener() {} });
+    const cells = { profileFavorites: cell(), profileFavoritesList: cell(), profileFavoritesHint: cell() };
+    globalThis.document = { getElementById: id => cells[id] ?? null, querySelectorAll: () => [] };
+    globalThis.Utils = { posterHtml: () => '', filmTitles: Utils.filmTitles };
+    const view = new ProfileInsightsView({
+        i18n: { currentLocale: 'ru', get: key => key }, safeImageUrl: String, escapeHtml: String, movieUrl: String, onPinnedChange: async () => {}
+    });
+    const shown = (count, isOwn = true) => {
+        view.renderFavorites(Array.from({ length: count }, (_, index) => ({ movieId: index + 1 })), { isOwn });
+        const { innerHTML } = cells.profileFavoritesList;
+        return [innerHTML.split('data-index=').length - 1, innerHTML.split('data-add-slot').length - 1, innerHTML.includes('banner--promo')];
+    };
+    assert.deepEqual(shown(0), [0, 1, true]);
+    assert.equal(cells.profileFavoritesHint.hidden, true);
+    assert.deepEqual(shown(2), [2, 1, false]);
+    assert.equal(cells.profileFavoritesHint.hidden, false);
+    assert.deepEqual(shown(5), [5, 0, false]);
+    assert.deepEqual(shown(2, false), [2, 0, false], 'nobody adds films to another profile');
+    shown(0, false);
+    assert.equal(cells.profileFavorites.hidden, true);
+    delete globalThis.document;
+    globalThis.Utils = { filmTitles: Utils.filmTitles };
+}
+
+// The taste match is found beside the header: from the kept ratings of both people, or from the database.
+{
+    const cell = () => ({ hidden: true, innerHTML: '', childNodes: [1], classList: { toggle() {} }, querySelectorAll: () => [] });
+    globalThis.document = { getElementById: id => (id === 'profileMatch' ? match : null) };
+    const match = cell();
+    const rated = (scores, unique = true) => Object.entries(scores).map(([movieId, rating]) => ({ movieId: Number(movieId), rating, unique }));
+    const mine = { 1: 9, 2: 9, 3: 2, 4: 7, 5: 7, 6: 7 };
+    const theirs = { 1: 10, 2: 8, 3: 9, 4: 7, 5: 7, 6: 7 };
+    const known = { 1: { name: 'Известный', posterUrl: '' } };
+    const asked = [];
+    const view = new ProfileInsightsView({
+        db: null, userService: null, safeImageUrl: url => url || '', escapeHtml: String, movieUrl: String,
+        i18n: { currentLocale: 'ru', get: key => key },
+        profileService: {
+            getSortedUniqueRatings: async uid => { asked.push(uid); if (uid === 'broken') throw new Error('offline'); return rated(uid === 'me' ? mine : theirs); },
+            ratingService: {
+                readKeptRatings: async uid => (uid === 'stranger' ? null : { ratings: rated(uid === 'me' ? mine : theirs) }),
+                newestFirst: ratings => ratings
+            },
+            movieCacheService: { getLibraryFilms: async (ids, options) => { assert.equal(options.onlyKept, true, 'the header does not wait for films'); return known; } }
+        }
+    });
+
+    const kept = await view.findMatch({ targetUid: 'friend', viewerUid: 'me', onlyKept: true });
+    assert.deepEqual(asked, [], 'the first frame asks the database for nothing');
+    assert.equal(kept.common, 6);
+    assert.deepEqual([...kept.titles.keys()], ['1'], 'a film nobody knows here is not called unknown');
+    assert.equal(await view.findMatch({ targetUid: 'stranger', viewerUid: 'me', onlyKept: true }), null);
+
+    view.showMatch(kept, 'Друг');
+    assert.equal(match.hidden, false);
+    assert.match(match.innerHTML, /Известный/);
+    assert.match(match.innerHTML, /insight-list__title">\u00a0</, 'the place of a title that is still unknown');
+    const first = match.innerHTML;
+    view.renderMatch(kept.titles);
+    assert.equal(match.innerHTML, first);
+    view.renderMatch(new Map([['1', { title: 'Известный' }], ['3', { title: 'Спорный' }]]));
+    assert.match(match.innerHTML, /insight-list__title">Спорный</);
+
+    const { warn } = console;
+    console.warn = () => {};
+    assert.equal(await view.findMatch({ targetUid: 'friend', viewerUid: 'broken' }), null, 'a failure is no match, not an error');
+    console.warn = warn;
+    assert.equal((await view.findMatch({ targetUid: 'friend', viewerUid: 'me' })).score, kept.score);
+    view.showMatch(null);
+    assert.equal(match.hidden, true);
+    delete globalThis.document;
 }
 
 console.log('Profile insights tests passed');

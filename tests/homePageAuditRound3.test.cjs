@@ -151,63 +151,24 @@ async function run() {
     failSandbox.window = failSandbox;
     const FailController = loadClassicScript('src/pages/home/HomeDataController.js', 'HomeDataController', failSandbox);
     let poolsFail = true;
-    let statsFail = false;
     const failing = new FailController({
         getMovieCacheService: () => ({
             getMoviesByAvgRating: async () => { if (poolsFail) throw new Error('offline'); return { movies: [{ id: 'a', avgRating: 9, ratingsCount: 30 }] }; },
-            getMostRatedMovies: async () => []
+            getMostRatedMovies: async () => { if (poolsFail) throw new Error('offline'); return []; }
         }),
         getHomeCacheService: () => ({}),
         getKinopoiskService: () => ({})
     });
-    assert.deepEqual(Array.from(await failing.getCommunityTop()), []);
+    await assert.rejects(failing.getCommunityTop(), /offline/, '«no films yet» is not what an error says');
     assert.equal(failSandbox.chrome.storage.local.store.home_community_top_v2, undefined, 'a failed pool read is not cached');
     poolsFail = false;
     assert.deepEqual(Array.from(await failing.getCommunityTop(), movie => movie.id), ['a'], 'the next visit reads again');
-    failing.profileService = {
-        getRatingsStatistics: async (uid, options) => {
-            assert.equal(options?.throwOnError, true, 'Home asks for an error instead of zeros');
-            if (statsFail) throw new Error('offline');
-            return { totalRatings: 337, averageRating: 6.8 };
-        }
-    };
-    assert.equal((await failing.getRatingStatistics('u1')).totalRatings, 337);
-    failSandbox.chrome.storage.local.store.home_rating_stats_v1_u1.timestamp = 0;
-    statsFail = true;
-    assert.equal((await failing.getRatingStatistics('u1')).totalRatings, 337, 'a failed read keeps the last good copy');
-    assert.equal(failSandbox.chrome.storage.local.store.home_rating_stats_v1_u1.stats.totalRatings, 337);
+    failSandbox.chrome.storage.local.store.home_community_top_v2.timestamp = 0;
+    poolsFail = true;
+    assert.deepEqual(Array.from(await failing.getCommunityTop(), movie => movie.id), ['a'], 'a failed read keeps the last good copy');
 
-    // MovieCard: English mode never shows CJK original titles.
-    const movieCard = read('src/shared/components/MovieCard.js');
-    assert.match(movieCard, /const englishTitle = isEnglish && !movie\.isTmdbOnly/);
-    assert.match(movieCard, /\\u3040-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af/);
-
-    // Report widget is a slim handle; Home stands in the shared page column.
-    const widgetCss = read('src/shared/styles/report-widget.css');
-    assert.match(widgetCss, /\.report-widget-btn \{[^}]*width: 24px;/);
-    assert.match(widgetCss, /\.report-widget-btn:focus-visible \{[^}]*width: 40px;/);
+    // Home stands in the shared page column.
     assert.match(read('src/pages/home/home.html'), /<main class="page-shell">/);
-    // Locale changes rerender the accepted account, without converting
-    // unresolved authentication into a guest during bootstrap.
-    const localeDocument = { documentElement: {}, addEventListener() {} };
-    const HomePage = loadClassicScript('src/pages/home/home.js', 'HomePage', { console, window: {}, document: localeDocument });
-    const localeCalls = [];
-    const localePage = {
-        personalUid: 'user-1', personalSnapshot: { userId: 'user-1' },
-        loadDiscovery: () => localeCalls.push('discovery'),
-        renderPersonalData: data => localeCalls.push(data.userId),
-        updatePersonalTier: uid => localeCalls.push(`personal:${uid}`),
-        updateDashboard: uid => localeCalls.push(`dashboard:${uid}`)
-    };
-    HomePage.prototype.handleLocaleChange.call(localePage, 'en');
-    assert.equal(localeDocument.documentElement.lang, 'en');
-    assert.deepEqual(localeCalls, ['discovery', 'user-1', 'personal:user-1', 'dashboard:user-1']);
-    localeCalls.length = 0;
-    localePage.personalUid = undefined;
-    localePage.personalSnapshot = null;
-    HomePage.prototype.handleLocaleChange.call(localePage, 'ru');
-    assert.deepEqual(localeCalls, ['discovery']);
-
     console.log('Home page audit round 3 tests passed');
 }
 

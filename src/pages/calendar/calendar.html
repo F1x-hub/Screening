@@ -11,7 +11,6 @@
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="calendar.css">
 
     <link rel="preload" as="script" href="../../../libs/firebase-app-compat.js">
@@ -22,6 +21,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -33,17 +33,18 @@
         <header class="page-header cal-head">
             <div class="page-header__body">
                 <h1 data-i18n="calendar.title">Календарь</h1>
-                <p class="page-header__sub" id="calendarSubtitle" data-i18n="calendar.subtitle">Ближайшие серии и премьеры из списков «Смотрю» и «Буду смотреть»</p>
+                <p class="page-header__sub" id="calendarSubtitle"></p>
             </div>
-            <div class="segmented" role="group" id="calendarViewSwitch" data-i18n="[aria-label]calendar.view_label" aria-label="Вид календаря" hidden>
+            <div class="segmented holds-place" role="group" id="calendarViewSwitch" data-i18n="[aria-label]calendar.view_label" aria-label="Вид календаря">
                 <button type="button" data-view="agenda" aria-pressed="true"><span class="cal-icon" data-cal-icon="LIST" aria-hidden="true"></span><span data-i18n="calendar.view_agenda">Лента</span></button>
                 <button type="button" data-view="month" aria-pressed="false"><span class="cal-icon" data-cal-icon="GRID" aria-hidden="true"></span><span data-i18n="calendar.view_month">Месяц</span></button>
             </div>
         </header>
 
-        <div class="cal-status-slot" id="calendarStatus"></div>
+        <!-- «Не удалось обновить…» with its retry -->
+        <div id="calendarStatus"></div>
 
-        <div class="chips cal-filters" role="group" id="calendarFilters" data-i18n="[aria-label]calendar.filter_label" aria-label="Что показывать" hidden>
+        <div class="chips cal-filters holds-place" role="group" id="calendarFilters" data-i18n="[aria-label]calendar.filter_label" aria-label="Что показывать">
             <button type="button" class="chip" data-kind="all" aria-pressed="true" data-i18n="calendar.filter_all">Всё</button>
             <button type="button" class="chip" data-kind="series" aria-pressed="false" data-i18n="calendar.filter_series">Серии</button>
             <button type="button" class="chip" data-kind="movie" aria-pressed="false" data-i18n="calendar.filter_movies">Фильмы</button>
@@ -68,14 +69,11 @@
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/services/TMDBService.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
     <script defer src="../../shared/services/ProgressService.js"></script>
     <script defer src="../../shared/services/SeriesEpisodeRatingService.js"></script>
     <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>

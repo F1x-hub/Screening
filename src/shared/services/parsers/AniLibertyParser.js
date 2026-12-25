@@ -5,9 +5,9 @@
  * releases, resolve multi-season franchises and load per-episode HLS streams
  * (1080p / 720p / 480p) directly into the extension's own video player.
  *
- * @extends BaseParserService
+ * @extends NativeStreamParser
  */
-class AniLibertyParser extends BaseParserService {
+class AniLibertyParser extends NativeStreamParser {
     constructor() {
         super({
             id: 'aniliberty',
@@ -23,10 +23,6 @@ class AniLibertyParser extends BaseParserService {
         this._releaseInFlight = new Map();
         /** @private @type {number} */
         this._renderSequence = 0;
-        /** @private @type {number|null} */
-        this._preferredHeight = null;
-        /** @private @type {number} */
-        this._preferenceRevision = 0;
     }
 
     getSupportedTypes() {
@@ -196,7 +192,8 @@ class AniLibertyParser extends BaseParserService {
         const isCurrent = () => renderId === this._renderSequence
             && (!options.isRequestCurrent || options.isRequestCurrent());
 
-        this.loadTitlePreferences(options.movieId);
+        await this.restoreTitleChoice(options.movieId, isCurrent);
+        if (!isCurrent()) return false;
 
         const isSeries = options.mediaType !== 'movie' && options.mediaType !== 'film' && !episodes[0].isMovie;
         const requestedEp = Number(options.episode ?? options.resolvedEpisodeNumber);
@@ -204,14 +201,11 @@ class AniLibertyParser extends BaseParserService {
             ? episodes.find(ep => ep.episodeNumber === requestedEp)
             : episodes[0];
 
-        if (!episode) {
-            container.innerHTML = `<div class="video-placeholder"><span>Серия ${AniLibertyParser.escapeHtml(requestedEp)} недоступна на AniLiberty</span></div>`;
-            delete container.__anilibertyNativeState;
-            return false;
+        const stream = episode && this.pickStream(episode.streams);
+        if (!stream) {
+            this.unmountNativeBridge(container);
+            return this.showMissingEpisode(container, options);
         }
-
-        const stream = this.pickStream(episode.streams);
-        if (!stream) return false;
 
         const state = {
             sources,
@@ -220,6 +214,7 @@ class AniLibertyParser extends BaseParserService {
             isSeries,
             streams: episode.streams,
             stream,
+            failures: new Map(),
             options: { ...options }
         };
         state.mountSources = this.buildMountSources(state);
@@ -228,11 +223,7 @@ class AniLibertyParser extends BaseParserService {
         const rendered = await super.renderPlayer(container, state.mountSources, state.mountOptions);
         if (!rendered || !isCurrent()) return false;
 
-        this.mountNativeBridge(container, state);
-        const video = container.querySelector?.('video');
-        if (video) {
-            this._watchNativeStalls(container, state, video, () => container.__anilibertyNativeState === state && isCurrent());
-        }
+        this.adoptMount(container, state);
         return true;
     }
 
@@ -243,20 +234,19 @@ class AniLibertyParser extends BaseParserService {
      * @returns {Promise<boolean>}
      */
     async applyEpisodeSelection(container, selection) {
-        const state = container?.__anilibertyNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || !state.isSeries || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
 
         const episode = state.episodes.find(ep => ep.episodeNumber === episodeNumber);
         if (!episode) return false;
         if (episode.episodeId === state.episode?.episodeId && container.querySelector?.('video')) return true;
 
-        const stream = this.pickStream(episode.streams);
-        if (!stream) return false;
+        if (!episode.streams?.length) return false;
 
         state.episode = episode;
-        state.streams = episode.streams;
-        state.stream = stream;
+        state.failures = new Map();
+        this.takeStreams(container, state, episode.streams);
         state.options = {
             ...state.options,
             episode: episodeNumber,
@@ -274,33 +264,6 @@ class AniLibertyParser extends BaseParserService {
         return true;
     }
 
-    /**
-     * Switch quality in place while preserving playback position.
-     * @param {HTMLElement} container
-     * @param {number} height
-     * @returns {boolean}
-     */
-    switchNativeQuality(container, height) {
-        const state = container?.__anilibertyNativeState;
-        const stream = state?.streams.find(s => s.height === Number(height));
-        if (!state || !stream || stream === state.stream) return false;
-
-        this._preferredHeight = stream.height;
-        this._preferenceRevision += 1;
-        this.persistTitlePreferences(state.options.movieId, { qualityHeight: stream.height });
-
-        state.stream = stream;
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
-        return true;
-    }
-
-    pickStream(streams) {
-        if (!Array.isArray(streams) || streams.length === 0) return null;
-        return streams.find(s => s.height === this._preferredHeight) || streams[0];
-    }
-
     /** @private */
     buildMountSources(state) {
         return [{
@@ -315,180 +278,13 @@ class AniLibertyParser extends BaseParserService {
     buildMountOptions(container, state) {
         return {
             ...state.options,
+            pageVideo: state.isSeries ? 'series' : 'film',
             [ANILIBERTY_RESOLVED_OPTION]: true,
             onSourceFallback: info => {
                 this.unmountNativeBridge(container);
                 state.options.onSourceFallback?.(info);
             }
         };
-    }
-
-    /** @private */
-    mountNativeBridge(container, state) {
-        this.unmountNativeBridge(container);
-        const doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
-        if (!doc) return;
-        container.__anilibertyNativeState = state;
-
-        const video = container.querySelector?.('video');
-        if (video) {
-            if (state.isSeries) video.dataset.canonicalEpisodeNav = 'true';
-            else delete video.dataset.canonicalEpisodeNav;
-            video.dataset.progressOwner = 'canonical';
-        }
-
-        if (state.streams.length > 1) {
-            const bridge = doc.createElement('div');
-            bridge.className = 'player-surface__bridge';
-            bridge.hidden = true;
-            bridge.setAttribute('aria-hidden', 'true');
-            bridge.dataset.anilibertyBridge = 'true';
-
-            const list = doc.createElement('div');
-            list.dataset.playerQualitySource = this.id;
-            state.streams.forEach(stream => {
-                const item = doc.createElement('div');
-                item.dataset.qualityOption = String(stream.height);
-                item.textContent = `${stream.height}p`;
-                if (stream === state.stream) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    this.switchNativeQuality(container, stream.height);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-            container.appendChild(bridge);
-        }
-    }
-
-    /** @private */
-    unmountNativeBridge(container) {
-        if (!container) return;
-        container.querySelectorAll?.('[data-aniliberty-bridge]').forEach(node => node.remove());
-        delete container.__anilibertyNativeState;
-    }
-
-    /** @private */
-    _watchNativeStalls(container, state, video, isCurrent, { started = false } = {}) {
-        video._movieExtensionStopStallWatch?.();
-        video._movieExtensionStopStallWatch = null;
-        video._anilibertyStopStallWatch?.();
-        video._anilibertyStopStallWatch = window.HlsPlaybackFactory?.watchStalls?.(video, () => {
-            const lower = state.streams[state.streams.indexOf(state.stream) + 1];
-            if (this._preferredHeight || !lower || !isCurrent()) return false;
-            state.stream = lower;
-            state.mountSources = this.buildMountSources(state);
-            this.swapNativeStream(container, state);
-            this.mountNativeBridge(container, state);
-            return true;
-        }, {
-            started,
-            onStuck: () => {
-                if (!isCurrent()) return;
-                this._handleStreamFailure({
-                    container,
-                    video,
-                    failedSource: state.mountSources?.[0],
-                    sources: state.mountSources,
-                    options: state.mountOptions,
-                    reason: 'playback-stalled'
-                });
-            }
-        }) || null;
-    }
-
-    /** @private */
-    swapNativeStream(container, state, { startAt = null, play = null } = {}) {
-        const video = container.querySelector?.('video');
-        if (!video || !state.stream || container.__anilibertyNativeState !== state
-            || (state.options.isRequestCurrent && !state.options.isRequestCurrent())) return false;
-
-        const resumeAt = startAt != null ? Math.max(0, Number(startAt) || 0) : (Number(video.currentTime) || 0);
-        const wasPlaying = play != null ? Boolean(play) : (!video.paused && !video.ended);
-        const url = state.stream.url;
-        const swapToken = {};
-        video._anilibertySwapToken = swapToken;
-
-        if (video._anilibertyRestoreMetadata) {
-            video.removeEventListener('loadedmetadata', video._anilibertyRestoreMetadata);
-            video._anilibertyRestoreMetadata = null;
-        }
-        try { video._movieExtensionHls?.destroy?.(); } catch { /* ignore */ }
-        video._movieExtensionHls = null;
-        video._movieExtensionStreamFailed = false;
-
-        const isCurrent = () => container.__anilibertyNativeState === state
-            && container.querySelector?.('video') === video
-            && video._anilibertySwapToken === swapToken
-            && state.stream?.url === url
-            && !video._movieExtensionStreamFailed
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
-        if (!isCurrent()) return false;
-
-        const factory = typeof window !== 'undefined' ? window.HlsPlaybackFactory : null;
-        const fail = reason => this._handleStreamFailure({
-            container,
-            video,
-            failedSource: state.mountSources[0],
-            sources: state.mountSources,
-            options: state.mountOptions,
-            reason
-        });
-
-        const hls = factory?.create(video, url, {
-            networkProfile: 'remote',
-            onSourceExpired: state.mountOptions?.onSourceExpired,
-            isCurrent,
-            beforeLoad: instance => {
-                video._movieExtensionHls = instance;
-                container._hlsInstance = instance;
-            },
-            onFatal: ({ reason }) => isCurrent() && fail(reason)
-        });
-        if (!hls || !isCurrent()) {
-            if (!hls && isCurrent()) fail('unsupported');
-            return false;
-        }
-        video._movieExtensionHls = hls;
-        container._hlsInstance = hls;
-
-        this._watchNativeStalls(container, state, video, isCurrent, { started: startAt == null && resumeAt > 0 && wasPlaying });
-
-        const restore = () => {
-            video.removeEventListener('loadedmetadata', restore);
-            if (video._anilibertyRestoreMetadata === restore) video._anilibertyRestoreMetadata = null;
-            if (!isCurrent()) return;
-            if (resumeAt > 0) {
-                try { video.currentTime = resumeAt; } catch { /* ignore */ }
-            }
-            if (wasPlaying) {
-                try { Promise.resolve(video.play?.()).catch(() => {}); } catch { /* ignore */ }
-            }
-        };
-        video._anilibertyRestoreMetadata = restore;
-        video.addEventListener('loadedmetadata', restore, { once: true });
-        return true;
-    }
-
-    // ─── Preferences ──────────────────────────────────────────────────
-
-    loadTitlePreferences(movieId) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs) return;
-        const revision = this._preferenceRevision;
-        Promise.resolve(prefs.load?.(movieId)).then(stored => {
-            if (revision !== this._preferenceRevision || !stored || !prefs.remembers?.(stored)) return;
-            if (Number.isFinite(Number(stored.qualityHeight)) && Number(stored.qualityHeight) > 0) {
-                this._preferredHeight = Number(stored.qualityHeight);
-            }
-        }).catch(() => {});
-    }
-
-    persistTitlePreferences(movieId, patch) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs?.patch) return;
-        Promise.resolve(prefs.patch(movieId, patch)).catch(() => {});
     }
 
     // ─── API Helpers ──────────────────────────────────────────────────
@@ -665,12 +461,6 @@ class AniLibertyParser extends BaseParserService {
         return candidates
             .filter(entry => entry.url && AniLibertyParser.isApprovedHlsUrl(entry.url))
             .map(entry => ({ height: entry.height, url: String(entry.url).trim() }));
-    }
-
-    static escapeHtml(value) {
-        return String(value ?? '').replace(/[&<>"']/g, ch => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[ch]));
     }
 }
 

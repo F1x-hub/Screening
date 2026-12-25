@@ -71,6 +71,12 @@ body.live-page { overflow-x: clip; overflow-y: visible; }
     min-height: 300px;
 }
 
+/* The loader is as high as the standby screen, which most often takes its place. */
+.live-screen:has(> .app-loader) {
+    min-height: 430px;
+    max-height: calc(100svh - 280px);
+}
+
 /* The embedded movie page carries its own player chrome, so it needs room to scroll */
 .live-screen--movie {
     aspect-ratio: auto;
@@ -131,14 +137,12 @@ body.live-page { overflow-x: clip; overflow-y: visible; }
 .live-controls .live-control { border-color: transparent; background: transparent; }
 .live-controls .live-control:hover { background: rgba(255, 255, 255, 0.12); }
 
+/* The shared slider in the colours of a film frame: the picture under it is dark in both themes. */
 .live-volume {
-    width: 110px;
-    accent-color: #f4f4f5;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.live-volume[hidden] {
-    display: none;
+    --ui-color-inverse: var(--ui-media-content);
+    --ui-color-border-hover: rgba(255, 255, 255, 0.3);
+    --ui-color-page: var(--ui-media-on-inverse);
+    flex: 0 0 110px;
 }
 
 .live-relay-video {
@@ -186,6 +190,11 @@ body.live-page { overflow-x: clip; overflow-y: visible; }
         border-radius: var(--radius-lg);
         max-height: none;
         min-height: 205px;
+    }
+
+    .live-screen:has(> .app-loader) {
+        min-height: 480px;
+        max-height: none;
     }
 
     .live-screen--movie {
@@ -300,15 +309,6 @@ html:has(:fullscreen) *:not(:fullscreen, :fullscreen *)::after {
     font-weight: 700;
     line-height: 1;
     font-variant-numeric: tabular-nums;
-}
-
-.live-standby__no-time {
-    padding: 6px 12px;
-    border: 1px solid var(--ui-broadcast-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-broadcast-bg);
-    color: var(--ui-broadcast-muted);
-    font-size: var(--font-size-sm);
 }
 
 .live-standby__next { display: flex; align-items: center; gap: 12px; min-width: 0; }

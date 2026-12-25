@@ -11,21 +11,8 @@ assert(source.includes('waitForFirebaseManager(timeoutMs = 3000)'),
     'Search initialization must bound Firebase manager readiness');
 assert(source.includes("reject(new Error('Firebase Manager initialization timed out'))"),
     'A missing Firebase manager must fail visibly instead of leaving the loader pending');
-assert(source.includes('async loadCollectionsWithTimeout(timeoutMs = 3000)'),
-    'Collection loading must have its own bounded startup path');
-assert(source.includes('Promise.race([collectionsPromise, timeoutPromise])'),
-    'Offline collection reads must not block the search page indefinitely');
-assert(source.includes('void this.loadCollectionsWithTimeout().catch((error) => {'),
-    'Collection loading must run in the background, before URL search routing');
-assert(source.includes('.then((lateCollections) => {'),
-    'Late collection reads must still update the page');
-assert(source.includes('this.refreshCollectionMenus();'),
-    'Late collection reads must patch existing card collection menus');
+assert(!/CollectionService|getBookmark/.test(source),
+    'Search waits for no bookmarks and no collections: a card menu reads its own as it opens');
 assert(!source.includes('loadMovieFromSource'),
     'Search must not render a film page of its own for a ?sourceUrl= link');
-assert(source.includes('if (!routeOwnsResults && this.searchGeneration === 0)'),
-    'Initial cleanup must not replace a route or user-initiated search result');
-assert(source.includes('this.hideInitialLoading();'),
-    'A failed startup must always restore an interactive search screen');
-
 console.log('searchStartupRecovery.test.js: all tests passed');

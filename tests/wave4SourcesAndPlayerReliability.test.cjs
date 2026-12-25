@@ -28,6 +28,7 @@ function createParserEnv() {
     w.console.warn = () => {};
     w.eval(read('src/shared/services/parsers/BaseParserService.js'));
     w.eval(read('src/shared/services/parsers/ParserRegistry.js'));
+    w.eval(read('src/shared/services/parsers/NativeStreamParser.js'));
     w.eval(read('src/shared/services/parsers/AnimeVostParser.js'));
     w.eval(read('src/shared/services/parsers/DreamCastParser.js'));
     w.eval(read('src/shared/services/parsers/AniLibertyParser.js'));

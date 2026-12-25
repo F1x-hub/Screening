@@ -1,14 +1,14 @@
+import { repaint } from '../../shared/utils/repaint.js';
+
 /**
  * Settings → «Новости», in four plain blocks and one folded: what is in the feed (sections,
  * whose film and TV, language), «Не показывать» (kinds of news, blogs, promo, words), the
  * sources, reading (text size, pictures, translation, spoilers) and «Дополнительно» (the
  * rest). Values are NewsFeedService's settings object (DEFAULT_NEWS_SETTINGS), stored locally
- * and mirrored to the profile by the service. Two hosts:
- * - Settings: a draft under the page's Save/Reset (settings.js asks isDirty(), calls save()
- *   and reset()).
- * - The «Новости» page's side panel (`autosave: true`): every change reaches the feed at once
- *   through onChange(settings) and is saved shortly after.
- * Either host passes changes made elsewhere (chrome.storage.onChanged) to applyExternal().
+ * and mirrored to the profile by the service. Two hosts show it: Settings and the side panel
+ * of the «Новости» page. In both a change is told at once through onChange(settings) and saved
+ * shortly after; what storage refuses goes back. Either host passes changes made elsewhere
+ * (chrome.storage.onChanged) to applyExternal().
  */
 
 const CATEGORIES = ['movie', 'tv', 'anime', 'other'];
@@ -27,11 +27,11 @@ const LANG_CHOICES = ['all', 'ru', 'en'];
 const PREFER = ['ru', 'original', 'earliest'];
 
 export class NewsSettingsPane {
-    constructor({ root, i18n, onChange = () => {}, getUser = () => null, getDb = () => null, autosave = false, showHeader = true }) {
+    /** @param {object} [options.lastSettings] - what the host showed last: drawn at once, until load() has read the stored ones */
+    constructor({ root, i18n, lastSettings = null, onChange = () => {}, getUser = () => null, getDb = () => null, showHeader = true }) {
         this.root = root;
         this.i18n = i18n;
         this.onChange = onChange;
-        this.autosave = autosave;
         this.showHeader = showHeader;
         this.saveTimer = 0;
         this.saving = null;
@@ -39,14 +39,18 @@ export class NewsSettingsPane {
         this.getUser = getUser;
         this.getDb = getDb;
         this.Service = globalThis.NewsFeedService;
-        this.initial = this.normalize(null);
+        /** What storage holds, as far as this pane knows, and what the pane shows. */
+        this.initial = this.normalize(lastSettings);
         this.current = structuredClone(this.initial);
         this.sources = null;
         this.model = 'unknown';
+        /** Whose settings and outlets these are: null for a guest, undefined until the host knows. */
+        this.uid = undefined;
         this.loaded = false;
         this.bound = false;
         /** Folded blocks the user has opened. */
         this.folds = new Set();
+        if (lastSettings) this.render();
     }
 
     t(key, vars = {}) {
@@ -79,42 +83,22 @@ export class NewsSettingsPane {
         return { from: to === 'ru' ? 'en' : 'ru', to };
     }
 
+    /** The settings this browser keeps; syncAccount() brings those of the profile. */
     async load() {
-        const uid = this.getUser()?.uid || null;
-        const db = this.getDb();
-        try {
-            // Load local settings immediately so the pane is interactive before Firebase Auth settles.
-            this.initial = this.normalize(await this.Service.loadSettings({ uid, db }));
-        } catch {
-            this.initial = this.normalize(null);
-        }
-        this.current = structuredClone(this.initial);
+        this.applyExternal(await this.Service.loadSettings());
         this.loaded = true;
         this.render();
-        this.root.removeAttribute('aria-busy');
-        if (uid && db) void this.loadSources(db, uid);
         void this.loadModelState();
     }
 
-    /** Re-sync cloud news settings & source list once Firebase Auth becomes ready. */
+    /** The host knows who is signed in, or that nobody is. */
     async syncAccount() {
         const uid = this.getUser()?.uid || null;
+        if (uid === this.uid) return;
+        this.uid = uid;
         const db = this.getDb();
-        if (!uid || !db) return;
-        try {
-            const remote = this.normalize(await this.Service.loadSettings({ uid, db }));
-            if (!this.isDirty()) {
-                const same = JSON.stringify(remote) === JSON.stringify(this.current);
-                this.initial = remote;
-                if (!same) {
-                    this.current = structuredClone(remote);
-                    this.render();
-                }
-            } else {
-                this.initial = remote;
-            }
-        } catch { /* keep local settings */ }
-        if (!this.sources) void this.loadSources(db, uid);
+        void this.loadSources(db, uid);
+        if (uid && db) this.applyExternal(await this.Service.loadSettings({ uid, db }));
     }
 
     async loadSources(db, uid) {
@@ -140,85 +124,73 @@ export class NewsSettingsPane {
     }
 
     isDirty() {
-        if (!this.loaded) return false;
         const normalize = value => JSON.stringify(this.normalize(value));
         return normalize(this.current) !== normalize(this.initial);
     }
 
+    /** Resolves with false when storage refused the change: the pane shows the former settings again then. */
     async save() {
         clearTimeout(this.saveTimer);
-        if (!this.isDirty()) return;
+        this.saveTimer = 0;
+        if (!this.isDirty()) return true;
         const seen = this.externalCount;
-        const saved = await this.Service.saveSettings(structuredClone(this.current), { uid: this.getUser()?.uid || null, db: this.getDb() });
-        // Settings that arrived while the profile write was pending are newer than `saved`
-        // (this save's own local write arrives that way too): keep them.
-        const newer = this.externalCount !== seen;
-        if (!newer) this.initial = this.normalize(saved);
-        if (this.autosave) {
-            // Changed again while saving: save the newer state too.
-            if (this.isDirty()) this.scheduleSave();
-            return;
+        try {
+            const saved = await this.Service.saveSettings(structuredClone(this.current), { uid: this.getUser()?.uid || null, db: this.getDb() });
+            // Settings that arrived while the profile write was pending are newer than `saved`
+            // (this save's own local write arrives that way too): keep them.
+            if (this.externalCount === seen) this.initial = this.normalize(saved);
+        } catch (error) {
+            console.warn('[News] settings not saved', error);
+            // Only the copy in the profile may have failed: what this browser keeps decides.
+            this.applyExternal(await this.Service.loadSettings());
+            if (this.saveTimer || !this.isDirty()) return true;
+            this.current = structuredClone(this.initial);
+            this.render();
+            this.onChange(this.current);
+            Utils.showToast(this.i18n.get('settings.save_failed'), 'error');
+            return false;
         }
-        if (!newer) this.current = structuredClone(this.initial);
-        this.render();
+        // Changed again while saving: save the newer state too.
+        if (this.isDirty()) this.scheduleSave();
+        return true;
     }
 
-    /** Autosave: one write for a quick run of changes. */
+    /** One write for a quick run of changes. */
     scheduleSave() {
         clearTimeout(this.saveTimer);
-        this.saveTimer = setTimeout(() => {
-            this.saving = this.save().catch(error => console.warn('[News] settings not saved', error)).finally(() => { this.saving = null; });
-        }, 400);
+        this.saveTimer = setTimeout(() => { this.saving = this.save(); }, 400);
     }
 
-    /** Saves a pending autosave now (the panel closes or the page hides). */
+    /** Saves what waits now (the panel closes or the page hides). */
     async flush() {
-        if (this.saveTimer) await this.save().catch(() => {});
+        if (this.saveTimer) this.saving = this.save();
         await this.saving;
     }
 
-    /**
-     * Settings changed elsewhere (another tab, the other host, the feed's item menu). A draft
-     * with unsaved changes in Settings stays as it is; otherwise the pane shows the new values.
-     */
+    /** Settings as storage holds them, also after a change elsewhere: another tab, the other host, the feed's item menu. */
     applyExternal(raw) {
-        if (!this.loaded) return;
         this.externalCount += 1;
-        const next = this.normalize(raw);
-        const same = JSON.stringify(next) === JSON.stringify(this.current);
-        if (!this.autosave && this.isDirty()) {
-            this.initial = next;
-            this.onChange(this.current);
-            return;
-        }
-        this.initial = next;
-        if (same) return;
-        this.current = structuredClone(next);
-        this.render();
-        if (!this.autosave) this.onChange(this.current);
-    }
-
-    /** Discard unsaved draft edits without writing defaults to storage. */
-    discardDraft() {
-        if (!this.loaded) return;
+        const hasOwnChange = this.isDirty();
+        this.initial = this.normalize(raw);
+        // A change made here and not saved yet is newer and stays.
+        if (hasOwnChange || !this.isDirty()) return;
         this.current = structuredClone(this.initial);
         this.render();
     }
 
-    async reset() {
-        const defaults = this.normalize(null);
-        const saved = await this.Service.saveSettings(defaults, { uid: this.getUser()?.uid || null, db: this.getDb() });
-        this.initial = this.normalize(saved);
-        this.current = structuredClone(this.initial);
-        this.render();
+    reset() {
+        this.change(settings => Object.assign(settings, this.normalize(null)));
+        return this.save();
     }
 
     change(mutate) {
+        // Pressed before the stored settings were read: load() draws them over it.
+        if (!this.loaded) return;
         mutate(this.current);
         this.current = this.normalize(this.current);
         this.render();
         this.onChange(this.current);
-        if (this.autosave) this.scheduleSave();
+        this.scheduleSave();
     }
 
     // ----- markup -----
@@ -239,29 +211,31 @@ export class NewsSettingsPane {
 
     toggleRow(name, checked, title, text) {
         const id = `newsSetting-${name}`;
-        return `<div class="setting-group-row">
+        return `<div class="setting-group-row" data-key="${name}">
             <div class="setting-info"><h4 class="setting-title" id="${id}">${this.esc(title)}</h4>${text ? `<p class="setting-desc">${this.esc(text)}</p>` : ''}</div>
             <label class="toggle-switch"><input type="checkbox" role="switch" data-news-check="${name}" aria-labelledby="${id}"${checked ? ' checked' : ''}><span class="toggle-slider"></span></label>
         </div>`;
     }
 
     segRow(name, value, title, text, options) {
-        return `<div class="setting-group-row ns-seg-row">
+        return `<div class="setting-group-row ns-seg-row" data-key="${name}">
             <div class="setting-info"><h4 class="setting-title">${this.esc(title)}</h4>${text ? `<p class="setting-desc">${this.esc(text)}</p>` : ''}</div>
             <div class="segmented segmented--scroll ns-seg" role="group" aria-label="${this.esc(title)}">${options.map(([key, label]) => `<button type="button" data-news-seg="${name}" data-value="${key}" aria-pressed="${value === key}">${this.esc(label)}</button>`).join('')}</div>
         </div>`;
     }
 
     keywords(kind, words) {
+        // What is being typed there survives a repaint.
+        const typed = this.root.querySelector(`[data-news-word-input="${kind}"]`)?.value;
         return `<div class="ns-tokens">
-            ${words.map(word => `<span class="chip ns-token">${this.esc(word)}<button type="button" class="chip__remove" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
-            <input type="text" data-news-word-input="${kind}" maxlength="60" placeholder="${this.esc(this.t('keywords_placeholder'))}" aria-label="${this.esc(kind === 'show' ? this.t('keywords_add_show') : this.t('keywords_add_hide'))}">
+            ${words.map(word => `<span class="chip ns-token" data-key="${this.esc(word)}">${this.esc(word)}<button type="button" class="chip__remove" data-news-word-remove="${kind}" data-word="${this.esc(word)}" aria-label="${this.esc(this.t('keywords_remove', { word }))}">${this.icon('CLOSE', 14)}</button></span>`).join('')}
+            <input type="text" data-news-word-input="${kind}" value="${this.esc(typed)}" maxlength="60" placeholder="${this.esc(this.t('keywords_placeholder'))}" aria-label="${this.esc(kind === 'show' ? this.t('keywords_add_show') : this.t('keywords_add_hide'))}">
         </div>`;
     }
 
     /** A folded block that stays as the user left it across repaints. */
     fold(name, title, note, body) {
-        return `<details class="ns-fold" data-news-fold="${name}"${this.folds.has(name) ? ' open' : ''}>
+        return `<details class="ns-fold" data-news-fold="${name}" data-key="${name}"${this.folds.has(name) ? ' open' : ''}>
             <summary><span class="ns-fold__title">${this.esc(title)}</span>${note ? `<span class="ns-fold__note">${this.esc(note)}</span>` : ''}${this.icon('CHEVRON_DOWN')}</summary>
             <div class="ns-fold__body">${body}</div>
         </details>`;
@@ -277,16 +251,16 @@ export class NewsSettingsPane {
             const text = since
                 ? this.t('source_down_since', { time: new Intl.DateTimeFormat(this.i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(since)) })
                 : this.t('source_down');
-            status = `<span class="ns-src__status ns-src__status--warn" title="${this.esc(source.lastError || '')}">${this.icon('WARNING', 14)}${this.esc(text)}</span>`;
+            status = `<span class="ns-src__status ns-src__status--warn">${this.icon('WARNING', 14)}${this.esc(text)}</span>`;
         }
         const groupKey = `news.settings_pane.group_${source.group || 'other'}`;
         const group = this.i18n.get(groupKey);
         const meta = [group && group !== groupKey ? group : this.t('group_other'), source.perDay ? this.t('per_day', { n: source.perDay }) : ''].filter(Boolean).join(' · ');
-        return `<div class="ns-src" data-off="${!on}">
+        return `<div class="ns-src" data-key="${this.esc(source.id)}" data-off="${!on}">
             <span class="ns-src__mark" aria-hidden="true">${this.esc(letter)}</span>
             <span><span class="ns-src__name" id="${this.esc(id)}">${this.esc(source.name || source.id)}</span><span class="ns-src__meta">${this.esc(meta)}</span></span>
             ${status || '<span></span>'}
-            <label class="toggle-switch"><input type="checkbox" role="switch" data-news-source="${this.esc(source.id)}" aria-labelledby="${this.esc(id)}"${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
+            <label class="toggle-switch"><input type="checkbox" role="switch" data-news-source="${this.esc(source.id)}" aria-labelledby="${this.esc(id)}"${status && source.lastError ? ` title="${this.esc(source.lastError)}"` : ''}${on ? ' checked' : ''}><span class="toggle-slider"></span></label>
         </div>`;
     }
 
@@ -301,9 +275,15 @@ export class NewsSettingsPane {
     }
 
     sourcesBlock() {
-        if (this.sources === null) return '<div class="app-loader app-loader--inline" role="status"><span class="app-loader__indicator" aria-hidden="true"></span></div>';
-        if (!this.sources.length) return `<p class="ns-hint">${this.esc(this.t('sources_empty'))}</p>`;
+        if (this.sources && !this.sources.length) {
+            if (this.uid) return `<p class="ns-hint">${this.esc(this.t('sources_empty'))}</p>`;
+            return `<div class="settings-sign-in"><p class="ns-hint">${this.esc(this.t('sources_guest'))}</p>
+                <button type="button" class="btn btn-sm" data-sign-in="login">${this.esc(this.i18n.get('navbar.sign_in'))}</button></div>`;
+        }
         return LANGS.map(lang => {
+            const title = this.t(`sources_${lang}`);
+            // The folds stand from the start, so nothing under them moves when the outlets come.
+            if (!this.sources) return this.fold(`sources-${lang}`, title, '', '<div class="app-loader app-loader--inline" role="status"><span class="app-loader__indicator" aria-hidden="true"></span></div>');
             const list = this.sourcesByLang(lang);
             if (!list.length) return '';
             const on = list.filter(source => this.current.sources[source.id] !== false).length;
@@ -313,7 +293,7 @@ export class NewsSettingsPane {
                     <span class="ns-lang-head__title" id="${id}">${this.esc(this.t('sources_all'))}</span>
                     <label class="toggle-switch"><input type="checkbox" role="switch" data-news-source-group="${lang}" aria-labelledby="${id}"${on === list.length ? ' checked' : ''}><span class="toggle-slider"></span></label>
                 </div>${list.map(source => this.sourceRow(source)).join('')}`;
-            return this.fold(`sources-${lang}`, this.t(`sources_${lang}`), languageOff ? this.t('sources_lang_off') : this.t('sources_on', { on, total: list.length }), body);
+            return this.fold(`sources-${lang}`, title, languageOff ? this.t('sources_lang_off') : this.t('sources_on', { on, total: list.length }), body);
         }).join('');
     }
 
@@ -330,13 +310,11 @@ export class NewsSettingsPane {
     render() {
         if (!this.root) return;
         const s = this.current;
-        const focus = document.activeElement && this.root.contains(document.activeElement) ? this.focusKey(document.activeElement) : null;
-        const scrollers = [...this.root.querySelectorAll('.ns-fold__body')].map(node => node.scrollTop);
         const pair = this.translationPair();
         if (this.modelPair && this.modelPair !== `${pair.from}_${pair.to}`) { this.modelPair = `${pair.from}_${pair.to}`; void this.loadModelState(); }
         const modelText = { available: 'model_available', downloadable: 'model_downloadable', downloading: 'model_downloading', unavailable: 'model_unavailable' }[this.model];
         const bothLanguages = LANGS.every(lang => s.languages[lang]);
-        this.root.innerHTML = `
+        repaint(this.root, `
             ${this.showHeader ? `<div class="pane-header">
                 <h2>${this.esc(this.t('title'))}</h2>
                 <p>${this.esc(this.t('description'))}</p>
@@ -404,22 +382,9 @@ export class NewsSettingsPane {
                     ${s.translation.mode !== 'original' ? this.toggleRow('summaries', s.translation.summaries, this.t('tr_summaries'), '') : ''}
                     ${this.toggleRow('showNavCount', s.view.showNavCount, this.t('nav_count'), '')}
                     ${this.toggleRow('topCollapsed', s.topCollapsed, this.t('top_collapsed'), '')}
-                </div>`)}</div></div>`;
-        this.root.querySelectorAll('.ns-fold__body').forEach((node, index) => { node.scrollTop = scrollers[index] || 0; });
-        if (focus) this.root.querySelector(focus)?.focus({ preventScroll: true });
+                </div>`)}</div></div>`);
+        for (const input of this.root.querySelectorAll('input[type="checkbox"]')) input.checked = input.hasAttribute('checked');
         this.bind();
-    }
-
-    /** A selector that finds the same control after a repaint. */
-    focusKey(element) {
-        for (const name of ['data-news-toggle', 'data-news-hide', 'data-news-check', 'data-news-seg', 'data-news-source', 'data-news-source-group', 'data-news-word-input']) {
-            if (!element.hasAttribute(name)) continue;
-            const value = CSS.escape(element.getAttribute(name));
-            if (name === 'data-news-toggle') return `[data-news-toggle="${value}"][data-key="${CSS.escape(element.dataset.key)}"]`;
-            if (name === 'data-news-seg') return `[data-news-seg="${value}"][data-value="${CSS.escape(element.dataset.value)}"]`;
-            return `[${name}="${value}"]`;
-        }
-        return null;
     }
 
     /** One value of a segmented row into the settings. */
@@ -510,9 +475,9 @@ export class NewsSettingsPane {
         const addWord = input => {
             const kind = input.dataset.newsWordInput;
             const word = input.value.trim();
-            if (!word) return false;
+            if (!word) return;
+            input.value = '';
             this.change(settings => { settings.keywords[kind] = [...settings.keywords[kind], word]; });
-            return true;
         };
         this.root.addEventListener('keydown', event => {
             const input = event.target.closest('[data-news-word-input]');
@@ -520,18 +485,17 @@ export class NewsSettingsPane {
             const kind = input.dataset.newsWordInput;
             if (event.key === 'Enter' || event.key === ',') {
                 event.preventDefault();
-                if (addWord(input)) this.root.querySelector(`[data-news-word-input="${kind}"]`)?.focus();
+                addWord(input);
             } else if (event.key === 'Backspace' && !input.value) {
                 const words = this.current.keywords[kind];
                 if (!words.length) return;
                 this.change(settings => { settings.keywords[kind] = words.slice(0, -1); });
-                this.root.querySelector(`[data-news-word-input="${kind}"]`)?.focus();
             }
         });
         // A word typed and left without Enter is still wanted.
         this.root.addEventListener('focusout', event => {
             const input = event.target.closest?.('[data-news-word-input]');
-            if (input?.isConnected) addWord(input);
+            if (input) addWord(input);
         });
     }
 }

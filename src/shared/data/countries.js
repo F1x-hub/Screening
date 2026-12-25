@@ -112,8 +112,8 @@ export function filmCountries(movie) {
 
 // The interface's own short names where the browser's are long or official.
 const SHORT_NAMES = {
-    ru: { US: 'США', GB: 'Великобритания', KR: 'Южная Корея', KP: 'Северная Корея', AE: 'ОАЭ', HK: 'Гонконг', MO: 'Макао', CD: 'ДР Конго', BA: 'Босния и Герцеговина', XK: 'Косово' },
-    en: { US: 'USA', GB: 'UK', HK: 'Hong Kong', MO: 'Macao', CD: 'DR Congo', XK: 'Kosovo' }
+    ru: { SU: 'СССР', US: 'США', GB: 'Великобритания', KR: 'Южная Корея', KP: 'Северная Корея', AE: 'ОАЭ', HK: 'Гонконг', MO: 'Макао', CD: 'ДР Конго', BA: 'Босния и Герцеговина', XK: 'Косово', ZA: 'ЮАР' },
+    en: { SU: 'USSR', US: 'USA', GB: 'UK', HK: 'Hong Kong', MO: 'Macao', CD: 'DR Congo', XK: 'Kosovo' }
 };
 const displays = new Map();
 

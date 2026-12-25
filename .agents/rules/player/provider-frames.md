@@ -6,7 +6,9 @@
 - `PLAYBACK_SELECTION_RESULT` counts only from the active frame's window and expected origin,
   with matching provider, season and episode and status `APPLIED` (`DISPATCHED` is not success).
   A newer request or `RESET_PERMANENT_VIDEO` invalidates older ones, and cleaner-side success is
-  a strict `true` after the provider DOM confirms it.
+  a strict `true` after the provider DOM confirms it. That message is for frames: the page takes
+  its own player down by `MovieExtension_PlayerCleaner.reset()` at once. A message to itself came
+  after the next player was built and took that one's keys away.
 - From the moment a source is chosen (`holdNativeProviderReports`) until
   `syncNativeProviderEpisode` has moved the frame to the selected episode, its reports of another
   episode are ignored. A frame that cannot reach the episode ends `unavailable` (reason
@@ -81,11 +83,31 @@
   (`data-section`, role `tab`) and the open section's choices. A choice dispatches
   `player-settings-change`, which redraws only the values (`renderMainView(false)`);
   `refreshCurrentSettingsView` compares the pane's first child, so a late provider refresh
-  never replaces a newer section.
+  never replaces a newer section. A redraw keeps the focus in its column.
+- One list over the picture at a time. The player owns two panels, the settings and the list of keys
+  (`PANEL_PARTS`, `openPanelOf`, `closePanel` in the cleaner); the page owns the title bar's lists, an
+  open one known by `aria-expanded="true"` in `.cinema-top` (`getOpenPlayerList`; the torrent panel is
+  a screen of its own). `PLAYER_CONTROLS_VISIBILITY { visible, paused, menu }` tells the page that a
+  panel opened, and it closes its lists; a press on the title bar sends `PLAYER_MENU_CLOSE`.
+  `.player-stage.has-player-menu` leaves only when the player reports `menu: false`: taken off earlier,
+  a late «open» closes the list that took the panel's place. A press beside closes and does nothing
+  else: `bindPictureToggle` in the player, the stage's `::after` over a source's frame (it leaves the
+  row of buttons free).
+- Escape closes the player's panel first. With none open a frame sends `PLAYER_ESCAPE` and the page
+  closes its topmost layer (`closeTopLayer`, never the player of a broadcast). The focus goes back only
+  to a button Tab had reached (`tabbedListButton`, `tabbedGear`): a ring on a button pressed by the
+  mouse holds the title bar over the film and takes Space for itself.
+- The list of keys names what works in this player now (`hasKey`, `isFilm`). Its styles are the
+  cleaner's: a provider's frame never loads `player.css`, and its CSP may refuse `style="…"`, so
+  variables go through `style.setProperty`.
+- A picture under 760px is small on both sides, `@container player-modal (width < 760px)` on the page and
+  `@media (width < 760px)` in the cleaner: the episode list hangs below it, and while a panel is open it
+  is at least 320px high and the title bar is hidden. Tests: `tests/playerPanels.test.cjs`,
+  `tests/playerFullscreen.test.cjs`.
 - The player's «Серии» and E open the host's list: the host adds `picker` to
   `PLAYER_EPISODE_NAVIGATION_STATE`, the player posts `PLAYER_EPISODE_PICKER_TOGGLE`. A new
   frame message type must also go into `isTrustedPlayerMessage`, or the host drops it.
-  Shortcuts N, S and E join the old ones; letters are read by `event.code`
+  Shortcuts N, S and E join the old ones; letters and `<`, `>`, `?` are read by `event.code`
   (`shortcutKeyOf` in the cleaner, `playerShortcutKey` on the host), so the Russian layout works.
 - Rutube needs no wrapper: the manifest injects `player-cleaner` into `rutube.ru/play/embed/*`,
   so its embed gets «Тишина» once Rutube creates its `<video>` (its direct HLS plays on the page
@@ -104,8 +126,7 @@
   into the pill's list. The room controls are the `#watchRoomControls` panel opened by
   `#watchRoomTogetherBtn` (`toggleWatchRoomPanel`); a blocked autoplay opens it. «Свернуть» (and a
   click beside the picture; the old paused restore dock is left for picture-in-picture) sends
-  the player `PLAYER_PRESENTATION { mini }` (again on every `PLAYER_CONTROLS_VISIBILITY` while
-  mini), and the cleaner's `.mre-mini` hides its dock, centre button, skip, settings and
+  the player `PLAYER_PRESENTATION { mini, fullscreen }`, and the cleaner's `.mre-mini` hides its dock, centre button, skip, settings and
   prompts even on pause; it is
   `toggleMiniPlayer`: `PlayerModalController.minimize({ mini: true })` adds `mini-overlay` to
   `minimized-overlay` (so the dialog stack treats it as closed), keeps playing and unlocks the
@@ -119,6 +140,20 @@
   the «№» search start together at 125 episodes (`PICKER_EPISODE_RANGE_MIN_TAIL`). The source pill's quality comes from `SourceQualityMemory` (what
   the source showed for this title) and updates when the frame reports another. The skip button
   of «Тишина» stands in the control row and moves over the bar only below 600px.
+- Full screen is the page's own: `togglePlayerFullscreen` puts the root element there and
+  `:root:fullscreen #videoPlayerModal` (player.css) lets the stage fill it, so the title bar, lists, cards
+  and windows stay over the picture and the next episode opens without leaving it. The player's button,
+  F and a double click post `PLAYER_FULLSCREEN_TOGGLE` (a press inside a frame activates the page too).
+  `publishPlayerPresentation` tells every player where it stands: after each
+  `PLAYER_CONTROLS_VISIBILITY`, on `fullscreenchange` and when it is folded. A frame no
+  page has spoken to takes its own full screen. The dialog's first focus is the picture, and keys pressed
+  on the page while the player is open go to it (`bindPlayerShortcutForwarding`). The small window's
+  button follows `paused`, and its row counts down to the next episode (`AutoNextCoordinator.onChange`).
+  Tests: `tests/playerFullscreen.test.cjs`, `tests/playerFrameEndAndRestart.test.cjs`.
+- VidLink and VidFast (`TmdbEmbedAdapter`: `DIRECT`, no frame greeting) have no episode menu: the frame's
+  address (`/tv/<tmdb>/<season>/<episode>`, `readAddressEpisode`) names the episode for the resume, the
+  reports and the end, and every episode is a new frame. They count as found at once, since nothing asks
+  their sites.
 - Player fonts: Inter (400/500/600, OFL) and Onest (600, OFL) live in `src/shared/assets/fonts/`
   (already web-accessible). `player.css` declares them and `#playerStage` overrides
   `--font-family`; `player-cleaner` loads the same files into provider frames as bytes through
@@ -132,13 +167,13 @@
 - Source quality before playing: the source's own answer first (`probeSourceQualities`, one
   light request per provider, cached per title for 6 hours in `movieExtension.sourceProbeV1`),
   then `SourceQualityMemory`, else empty. Collaps mirrors answer only their frame and Veoveo
-  hides playlists behind its API, so neither has a quality before playing. The HDRezka probe is
-  skipped while HDRezka plays (its player reports the quality; a second streams request broke
-  `tests/hdrezkaProviderBrowser.cjs`). Signal rules: the comment on `getSourceSignal`.
+  hides playlists behind its API, so neither has a quality before playing. Signal rules: the comment on `getSourceSignal`.
 - Openings, credits, scenes after them and the rating card at the credits: `player/skip-marks.md`.
+- The cleaner's `UPDATE_WATCHING_PROGRESS` carries the media's `duration`, and media under 90 s
+  (`MIN_CONTENT_DURATION_S`, an advert) is never reported: its time was saved as the film's place.
 - «Запомнить выбор»: `watchPrefs_<kinopoiskId>.rememberOff` (`WatchPreferences.remembers`,
-  `patch({ remember })`); while off, dub and quality are neither applied nor written, old ones
-  stay. The frame asks with `PLAYER_SOURCE_LIST_REQUEST`, the host answers
+  `patch({ remember })`); while off, source (`innerId`, `lastSource`), dub and quality are neither
+  applied nor written, old ones stay. The frame asks with `PLAYER_SOURCE_LIST_REQUEST`, the host answers
   `PLAYER_REMEMBER_STATE`, the switch sends `PLAYER_REMEMBER_SET`.
 - `answerSkipSegmentsRequest` answers «not episodic» for an `OPAQUE` source: it finds videos by
   title, and a database without a reference length would accept any video.
@@ -148,7 +183,7 @@
   on extension pages, never by the shared extension page path. Venom's `/?kp=` frames (Ex-FS)
   have no local key and resume only through the host's `RESTORE_PROGRESS`. The key includes season and
   episode and is fixed when the media's metadata loads. Videos marked
-  `data-progress-owner="canonical"` (Seasonvar) are restored only by `ProgressService`.
+  `data-progress-owner="canonical"` (the parsers' own players) are restored only by `ProgressService`.
 - Dubs in provider frames: Allplay's are the hidden `data-select` menus (`translationType1` for a
   series, `translationMovie` for a film; `translationMovieType` holds a film's cuts, shown as
   «Версия»), Venom's and PlayerJS's (Cinemar, `<button>`s) are found by dub vocabulary
@@ -157,9 +192,15 @@
   pressed again once per title and episode when the film plays and that dub exists; never in a
   broadcast, never while a host episode request is in flight. The heuristics never run on
   extension pages, whose players publish `[data-player-voiceover-source]`.
+- Sound and speed: one volume for every source, kept in the page's `movieExtension_videoVolume` (audible
+  levels only, `SavedVolume`). A mute lives in `manager.playerMuted` while the page is open; the speed
+  belongs to the title (`rate` of `WatchPreferences`, under «Запомнить выбор»). The page tells a frame
+  `PLAYER_LEVELS { volume, muted, rate, rateLocked }` on `PLAYER_FRAME_HELLO`, `PLAYER_READY` and when a
+  watch room begins or ends; the player answers the viewer's change with `PLAYER_LEVELS_SET`. A broadcast
+  and a room play at 1× without a speed section; the room protocol itself stays timeline-only. A load
+  resets `playbackRate` to `defaultPlaybackRate`, so `PlayerRateController` sets both.
 - Providers mute a film started without a click in their frame (Allplay, Venom), although the
-  embedding page lets it play sound. `PlayerVolumeController` gives the saved volume back once
-  the film plays; when Chrome refuses (it pauses the unmuted film) it plays on muted until the
-  next click or key. Only the viewer mutes (`userMuted`): a provider's mute or 0 is never
-  written to `movieExtension_videoVolume`, arrow keys start from `current()`, and a live
-  broadcast keeps its muted start (`canRestoreSound`).
+  embedding page lets it play sound. `PlayerVolumeController` gives the volume back once the film
+  plays; when Chrome refuses (it pauses the unmuted film) it plays on muted until the next click or
+  key. Only the viewer mutes (`userMuted`): a provider's mute or 0 is never kept, arrow keys start from
+  `current()`, and a live broadcast keeps its muted start (`canRestoreSound`).

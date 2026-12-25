@@ -4,7 +4,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/shared/services/MediaPlayerService.js'), 'utf8');
-const window = {};
+const { loadI18n } = require('./helpers/i18n.cjs');
+const window = { i18n: loadI18n('ru') };
 vm.runInNewContext(source, { window, AbortController, URL, setTimeout, clearTimeout });
 const Service = window.MediaPlayerService;
 const pathA = 'C:\\Media\\Downloads';
@@ -60,6 +61,7 @@ const settings = { torrentRetentionDays: 7, options: [0, 1, 3, 7, 14, 30], stora
     service.fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ torrentRetentionDays: 7 }) });
     await assert.rejects(service.setDownloadPath(pathB), error => error.code === 'download_path_unsupported');
     service.fetchImpl = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid_settings', reason: 'download_path_permission_denied', message: 'Service cannot write here.' }) });
-    await assert.rejects(service.setDownloadPath(pathB), error => error.reason === 'download_path_permission_denied' && error.message === 'Service cannot write here.');
+    await assert.rejects(service.setDownloadPath(pathB), error => error.reason === 'download_path_permission_denied'
+        && error.message === loadI18n('ru').get('settings.mediaplayer_storage.errors.download_path_permission_denied'), 'the reason in the words of the page');
     console.log('PASS download-folder service: native protocol, cancellation, late replies, partial/atomic PATCH, legacy server, precise error');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="games.battleship.page_title">Морской бой</title>
+    <title data-i18n="games.battleship.page_title">Морской бой — Сеанс</title>
     <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
@@ -14,6 +14,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -33,8 +34,6 @@
                 </button>
             </header>
 
-            <div class="bs-toast" id="bsToast" role="status" aria-live="polite" hidden></div>
-
             <section class="bs-view bs-view--center" id="bsLoading" aria-busy="true">
                 <div class="app-loader app-loader--section" role="status">
                     <div class="app-loader__indicator" aria-hidden="true"></div>
@@ -51,7 +50,7 @@
                                 <span data-i18n="games.battleship.bot.title">С компьютером</span>
                             </h2>
                             <p class="bs-panel__lead" data-i18n="games.battleship.bot.lead">Компьютер играет у вас в браузере: без интернета и без аккаунта.</p>
-                            <div class="bs-levels" role="radiogroup" id="bsBotLevels" data-i18n="[aria-label]games.battleship.bot.level_label"></div>
+                            <div class="bs-levels" role="radiogroup" id="bsBotLevels" data-i18n="[aria-label]games.battleship.bot.level_label" aria-label="Уровень"></div>
                             <div class="bs-bot-start">
                                 <button class="btn btn-primary" type="button" data-action="start-bot" data-i18n="games.battleship.bot.start">Начать партию</button>
                                 <p class="bs-hint bs-bot-record" id="bsBotRecord"></p>
@@ -72,7 +71,7 @@
                                     <svg data-icon="GLOBE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3A7 7 0 1 0 10 17A7 7 0 1 0 10 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 10H17"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M10 3C7.6 5.2 7 7.4 7 10C7 12.6 7.6 14.8 10 17C12.4 14.8 13 12.6 13 10C13 7.4 12.4 5.2 10 3Z"/></svg>
                                     <span class="bs-start-card__copy">
                                         <strong data-i18n="games.battleship.lobby.create_public">Открытая игра</strong>
-                                        <small data-i18n="games.battleship.lobby.create_public_hint">Её увидят все, присоединиться может любой</small>
+                                        <small data-i18n="games.battleship.lobby.create_public_hint">Её увидят все в списке открытых игр</small>
                                     </span>
                                 </button>
                                 <button class="bs-start-card" type="button" data-action="create-private">
@@ -87,7 +86,7 @@
                             <form class="bs-field-row" id="bsJoinForm" novalidate>
                                 <label class="bs-field">
                                     <span class="bs-field__label" data-i18n="games.battleship.lobby.join_label">Код игры</span>
-                                    <input class="form-input bs-input--code" id="bsJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="bsJoinError" data-i18n="[placeholder]games.battleship.lobby.join_placeholder">
+                                    <input class="form-input bs-input--code" id="bsJoinCode" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="80" aria-describedby="bsJoinError" data-i18n="[placeholder]games.battleship.lobby.join_placeholder" placeholder="Например, K7Q2MX">
                                 </label>
                                 <button class="btn" type="submit" data-i18n="games.battleship.lobby.join_button">Войти в игру</button>
                                 <p class="bs-field-error" id="bsJoinError" role="alert" hidden></p>
@@ -96,9 +95,9 @@
                             <div class="bs-challenge">
                                 <label class="bs-field">
                                     <span class="bs-field__label" data-i18n="games.battleship.lobby.challenge_label">Вызвать игрока</span>
-                                    <input class="form-input" id="bsPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="bsPlayerSearchHint" aria-controls="bsPlayerResults" data-i18n="[placeholder]games.battleship.lobby.challenge_placeholder">
+                                    <input class="form-input" id="bsPlayerSearch" type="search" autocomplete="off" spellcheck="false" maxlength="40" aria-describedby="bsPlayerSearchHint" aria-controls="bsPlayerResults" data-i18n="[placeholder]games.battleship.lobby.challenge_placeholder" placeholder="Имя или @username">
                                 </label>
-                                <p class="bs-hint" id="bsPlayerSearchHint" data-i18n="games.battleship.lobby.challenge_hint">Имя или @username, хотя бы две буквы</p>
+                                <p class="bs-hint" id="bsPlayerSearchHint" data-i18n="games.battleship.lobby.challenge_hint">Начните вводить имя или @username, хватит двух букв</p>
                                 <ul class="bs-player-list" id="bsPlayerResults" aria-live="polite"></ul>
                             </div>
                         </section>
@@ -106,7 +105,7 @@
 
                     <aside class="bs-lobby__side" data-online>
                         <section class="panel bs-panel" id="bsInvitesPanel" aria-labelledby="bsInvitesTitle" hidden>
-                            <h2 class="bs-panel__title" id="bsInvitesTitle" data-i18n="games.battleship.lobby.invites_title">Вам бросили вызов</h2>
+                            <h2 class="bs-panel__title" id="bsInvitesTitle" data-i18n="games.battleship.lobby.invites_title">Вас вызывают</h2>
                             <ul class="bs-list" id="bsInvites"></ul>
                         </section>
                         <section class="panel bs-panel" aria-labelledby="bsMyGamesTitle">
@@ -137,7 +136,6 @@
     <script src="../../shared/services/TelemetryService.js"></script>
     <script src="../../shared/services/UserService.js"></script>
     <script src="../../shared/utils/Utils.js"></script>
-    <script src="../../shared/utils/IconUtils.js"></script>
     <script src="../../shared/utils/Icons.js"></script>
     <script src="../../shared/components/BackToTop.js"></script>
     <script src="../../shared/components/ConfirmDialog.js"></script>

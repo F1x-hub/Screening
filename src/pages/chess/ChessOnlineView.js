@@ -5,6 +5,9 @@ import { ChessGameView, ICONS, avatarHtml, tc } from './ChessGameView.js';
 
 const TICK_MS = 200;
 const LOW_TIME_BEEP_MS = 10 * 1000;
+const TIMEOUT_RETRY_MS = 3000;
+// The clock had run out before the move landed: the move does not count.
+const TOO_LATE = new Set(['timeout', 'timeout_draw', 'aborted']);
 const short = color => (color === 'white' ? 'w' : color === 'black' ? 'b' : null);
 const sameMoves = (a, b) => a.length === b.length && a.every((move, index) => move === b[index]);
 
@@ -30,7 +33,7 @@ export class ChessOnlineView extends ChessGameView {
         this.missing = false;
         this.pendingMove = null;
         this.oriented = false;
-        this.reportedDeadline = null;
+        this.nextReportAt = 0;
         this.lowTimeBeeped = null;
         this.announcedEnd = false;
         this.applying = Promise.resolve();
@@ -208,20 +211,24 @@ export class ChessOnlineView extends ChessGameView {
             return;
         }
         this.pendingMove = { uci: move.uci, ply: expected + 1 };
-        await this.showMove(move);
+        // The piece moves while its move is on the way: the player's clock does not pay for the animation.
+        const shown = this.showMove(move).catch(error => console.error('[Chess] could not show the move', error));
+        this.applying = Promise.all([this.applying, shown]);
         try {
             const answer = await this.service.move(this.gameId, move.uci, expected);
-            if (answer?.status === 'finished' && answer.endReason === 'timeout' && !(this.doc?.moves || []).includes(move.uci)) {
-                // The flag fell before the move landed; the snapshot shows the result.
-                this.pendingMove = null;
-            }
+            if (TOO_LATE.has(answer?.endReason)) this.takeBack();
         } catch (error) {
             if (this.disposed) return;
-            this.pendingMove = null;
-            this.rebuild(this.doc?.moves || []);
-            this.refresh();
+            this.takeBack();
             this.options.onToast(this.options.describeError(error), 'error');
         }
+    }
+
+    /** The move did not count: the board shows what the server has. */
+    takeBack() {
+        this.pendingMove = null;
+        this.rebuild(this.doc?.moves || []);
+        this.refresh();
     }
 
     tick() {
@@ -231,12 +238,12 @@ export class ChessOnlineView extends ChessGameView {
             const deadline = turnDeadline(this.doc);
             const timed = Boolean(TIME_CONTROLS[this.doc.timeControl]);
             const firstMoves = Number(this.doc.moveCount) < 2;
-            // Report a fallen flag (or first moves that never came) once; the server checks.
-            if ((timed || firstMoves) && now >= deadline + 250 && this.reportedDeadline !== deadline) {
-                this.reportedDeadline = deadline;
+            // A fallen flag (or first moves that never came) is reported until the game ends: a report
+            // may get lost or come early, and the server decides.
+            if ((timed || firstMoves) && now >= Math.max(deadline + 250, this.nextReportAt)) {
+                this.nextReportAt = now + TIMEOUT_RETRY_MS;
                 this.service.timeout(this.gameId).catch(error => {
                     if (error?.code !== 'TOO_EARLY') console.warn('[Chess] timeout report failed', error);
-                    else this.reportedDeadline = null;
                 });
             }
             const clocks = timed && !firstMoves ? this.clocks() : null;

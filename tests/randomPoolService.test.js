@@ -147,6 +147,16 @@ await Promise.all([
 assert.deepEqual(sharedStorage.pool.map(item => item.kpId), [6],
     'An addition queued after clear must survive');
 
+await randomPage.savePool([{ kpId: 11 }, { kpId: 12, addedAt: '2026-11-01T00:00:00.000Z' }, { kpId: 13 }]);
+const [kept] = sharedStorage.pool.filter(item => item.kpId === 12);
+await randomPage.removeMovie(12);
+await detailsPage.addMovie({ id: 14 });
+await randomPage.restoreMovie(kept, 1);
+assert.deepEqual(sharedStorage.pool.map(item => item.kpId), [11, 12, 13, 14], 'a removed film comes back to its place');
+assert.equal(sharedStorage.pool[1].addedAt, '2026-11-01T00:00:00.000Z', 'with the date its chances grow from');
+await randomPage.restoreMovie(kept, 0);
+assert.deepEqual(sharedStorage.pool.map(item => item.kpId), [11, 12, 13, 14], 'one that is there again stays as it is');
+
 await randomPage.savePool([{ kpId: '7' }, { id: 7 }, { kpId: 0 }]);
 assert.deepEqual(sharedStorage.pool.map(item => item.kpId), [7],
     'Legacy savePool must retain its normalized snapshot contract');

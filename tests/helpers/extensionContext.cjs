@@ -5,6 +5,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
+// Chromium takes the last --disable-features only, so Playwright's own list (chromiumSwitches in
+// 1.62) comes first. Ours keeps a renderer without a visible page at normal priority: at the usual
+// idle one the extension's worker gets no processor time for minutes on a busy computer.
+const DISABLED_FEATURES = [
+    'AvoidUnnecessaryBeforeUnloadCheckSync', 'BoundaryEventDispatchTracksNodeRemoval', 'DestroyProfileOnBrowserClose',
+    'DialMediaRouteProvider', 'GlobalMediaControls', 'HttpsUpgrades', 'LensOverlay', 'MediaRouter', 'PaintHolding',
+    'ThirdPartyStoragePartitioning', 'BlockOriginHeaderModificationOnRedirect', 'Translate', 'AutoDeElevate',
+    'OptimizationHints', 'msForceBrowserSignIn', 'msEdgeUpdateLaunchServicesPreferredVersion',
+    'PMProcessPriorityPolicy'
+];
+
 function extensionIdFromKey(key) {
     return crypto.createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, 32)
         .replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + Number.parseInt(digit, 16)));
@@ -73,6 +84,7 @@ async function launchExtensionContext({ extensionPath = path.resolve(__dirname, 
             executablePath, channel: 'chromium', headless, env, locale: uiLanguage,
             args: [
                 `--lang=${uiLanguage}`,
+                `--disable-features=${DISABLED_FEATURES.join(',')}`,
                 `--disable-extensions-except=${[extensionPath, ...extraExtensionPaths].join(',')}`,
                 `--load-extension=${[extensionPath, ...extraExtensionPaths].join(',')}`,
                 // Live mode reaches the real internet except for the hosts it names.

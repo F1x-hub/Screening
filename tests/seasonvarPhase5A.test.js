@@ -336,6 +336,26 @@ assert.strictEqual(selectedReacher.title, 'Джек Ричер', 'Whole-word tit
 const onlyEmbeddedMatch = parser.selectBestSearchResult([searchCandidates[0]], 'Ричер', '', 2022);
 assert.strictEqual(onlyEmbeddedMatch, null, 'Embedded-word-only result must be rejected');
 
+// Other words after the title, or a franchise's name in one language only, make it another show; a season may
+// stand in the list under its own name.
+const potter = [
+    ['Создание мира Гарри Поттера', 'Creating the World of Harry Potter'],
+    ['Гарри Поттер: Турнир факультетов Хогвартса', 'Harry Potter: Hogwarts Tournament of Houses'],
+    ['Гарри Поттер и философский камень', 'Harry Potter and the Philosopher\'s Stone'],
+    ['Гарри Поттер: Волшебники выпечки', 'Harry Potter: Wizards of Baking']
+].map(([title, originalTitle]) => ({ url: 'https://seasonvar.ru/serial-1.html', title, originalTitle }));
+assert.strictEqual(parser.selectBestSearchResult(potter, 'Гарри Поттер', 'Harry Potter', 2026), null);
+assert.strictEqual(parser.selectBestSearchResult(potter, 'Гарри Поттер', 'Harry Potter', 2026, ['Гарри Поттер и философский камень']), potter[2]);
+const score = (found, wanted) => parser.getSearchTitleScore(found, wanted);
+for (const [found, wanted, expected] of [
+    ['Джек Ричер (3 сезон)', 'Джек Ричер', 900], ['Наруто 1-9 сезоны', 'Наруто', 900], ['Клиника (США)', 'Клиника', 850],
+    ['Декстер: Новая кровь', 'Декстер', 0], ['Дикие Скричеры', 'Ричер', 0]
+]) assert.strictEqual(score(found, wanted), expected, found);
+assert.strictEqual(parser.selectBestSearchResult([{ title: 'Звёздные войны: Андор', originalTitle: 'Star Wars: Andor' }], 'Андор', 'Andor')?.title,
+    'Звёздные войны: Андор');
+assert.notStrictEqual(parser.getSearchCacheKey('Гарри Поттер', 2026, { seasonNames: ['Гарри Поттер и философский камень'] }),
+    parser.getSearchCacheKey('Гарри Поттер', 2026, {}), 'the names of the seasons came: it is asked again');
+
 parser.parseSearchResults = () => searchCandidates;
 parserContext.fetch = async () => ({ ok: true, text: async () => '<html></html>' });
 const searchResult = await parser.search('Ричер', 2022, { altName: 'Jack Reacher' });

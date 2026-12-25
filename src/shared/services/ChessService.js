@@ -127,8 +127,10 @@ export class ChessService {
     }
 
     async call(action, payload = {}) {
+        // Pressed while the saved sign-in is still being confirmed: wait for it.
+        if (typeof this.currentUser()?.getIdToken !== 'function') await this.firebaseManager?.waitForAuthReady?.();
         const user = this.currentUser();
-        if (!user || typeof user.getIdToken !== 'function') {
+        if (typeof user?.getIdToken !== 'function') {
             throw new ChessError('Sign in to play', { code: 'AUTH_REQUIRED', status: 401 });
         }
         const token = await user.getIdToken();

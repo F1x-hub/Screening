@@ -34,7 +34,7 @@ async function main() {
                 assert(result.delays.every(delay => delay <= 120));
                 assert.equal(result.below, false);
                 await page.evaluate(async () => {
-                    await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})));
+                    await Promise.all(document.getAnimations().filter(animation => animation.timeline === document.timeline).map(animation => animation.finished.catch(() => {})));
                     renderer.enterVisibleGrid(document.querySelector('#grid'));
                 });
                 assert.equal(await page.locator('.home-card-animate').count(), 0, 'refresh never repeats initial stagger');

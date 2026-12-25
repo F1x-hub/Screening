@@ -5,8 +5,11 @@ const { getMovieDetailsMethods } = require('./helpers/movieDetailsSource.cjs');
 
 console.log('🧪 Running AnimeGoParser tests...');
 
-const baseSource = fs.readFileSync('src/shared/services/parsers/BaseParserService.js', 'utf8');
-const parserSource = fs.readFileSync('src/shared/services/parsers/AnimeGoParser.js', 'utf8');
+const lifecycleSource = fs.readFileSync('src/shared/services/PlayerSourceLifecycle.js', 'utf8');
+const baseSource = ['player/PlayerLocale', 'parsers/BaseParserService']
+    .map(name => fs.readFileSync(`src/shared/services/${name}.js`, 'utf8')).join('\n');
+const parserSource = ['NativeStreamParser', 'AnimeGoParser']
+    .map(name => fs.readFileSync(`src/shared/services/parsers/${name}.js`, 'utf8')).join('\n');
 const resolverSource = fs.readFileSync('src/shared/services/parsers/KodikStreamResolver.js', 'utf8');
 
 function createParser(routes, { native = false } = {}) {
@@ -266,9 +269,11 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         assert.equal(requests.length, before);
 
         // An episode without embeds reports unavailability instead of mounting.
+        window.eval(lifecycleSource);
         assert.equal(await parser.renderPlayer(container, episodes, { episode: 1 }), false);
         assert.equal(container.querySelector('iframe'), null);
-        assert.match(container.textContent, /Серия 1 недоступна/);
+        assert.match(container.textContent, /На «AnimeGo» нет серии S1E1\./);
+        assert.equal(container.dataset.sourceState, 'unavailable');
 
         // A superseded render must not mount over a newer one.
         let releaseSlow;
@@ -355,7 +360,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
             assert.equal(request.options.referrerPolicy, 'no-referrer');
         });
 
-        const state = container.__animegoNativeState;
+        const state = container.__nativeStreamState;
         assert.deepEqual(Array.from(state.mountSources, source => source.type), ['hls', 'iframe', 'iframe'],
             'provider iframes stay as runtime fallbacks');
         assert.equal(container.__providerDubState, undefined, 'the toolbar dub selector stays hidden');
@@ -364,8 +369,10 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         const qualityItems = () => Array.from(container.querySelectorAll('[data-player-quality-source] [data-quality-option]'));
         assert.deepEqual(voiceItems().map(item => item.textContent), ['2x2', 'AniDUB']);
         assert.equal(voiceItems().find(item => item.classList.contains('active')).dataset.voiceoverOption, '9');
-        assert.deepEqual(qualityItems().map(item => item.textContent), ['720p', '480p']);
-        assert.equal(container.querySelector('[data-animego-bridge]').hidden, true);
+        assert.deepEqual(qualityItems().map(item => item.textContent), ['Авто · 720p', '720p', '480p']);
+        assert.equal(qualityItems().find(item => item.classList.contains('active')).dataset.qualityOption, 'auto',
+            'nobody chose a quality yet');
+        assert.equal(container.querySelector('[data-stream-bridge]').hidden, true);
 
         // Quality: swap in place and resume from the same position.
         let played = false;
@@ -374,7 +381,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         Object.defineProperty(video, 'duration', { value: 1400, configurable: true });
         video.play = () => { played = true; return Promise.resolve(); };
         const first = window.__hlsCreated.at(-1);
-        qualityItems()[1].click();
+        qualityItems().find(item => item.dataset.qualityOption === '480').click();
         assert.equal(first.destroyed, true, 'the previous stream is released');
         assert.equal(window.__hlsCreated.at(-1).url, 'https://cloud.solodcdn.com/dub9/480.mp4:hls:manifest.m3u8');
         assert.equal(container.querySelector('video'), video, 'the same video element (and player chrome) is kept');
@@ -400,7 +407,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         assert.deepEqual(dubEvents, ['animego'], 'the runtime fallback announces the new dub state to the host');
         assert.equal(container.querySelector('video'), null);
         assert.match(container.querySelector('iframe').getAttribute('src'), /seria\/1619\/dub1\//);
-        assert.equal(container.querySelector('[data-animego-bridge]'), null);
+        assert.equal(container.querySelector('[data-stream-bridge]'), null);
         assert.equal(container.__providerDubState.activeTranslationId, '1');
     }
 
@@ -415,7 +422,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         assert.equal(container.querySelector('video'), null);
         assert.match(container.querySelector('iframe').getAttribute('src'), /dub9/);
         assert.equal(container.__providerDubState.translations.length, 2, 'the toolbar dub selector takes over');
-        assert.equal(container.querySelector('[data-animego-bridge]'), null);
+        assert.equal(container.querySelector('[data-stream-bridge]'), null);
     }
 
     // 5b5. Episode selection swaps the next episode into the same player.
@@ -447,7 +454,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         video.dispatchEvent(new window.Event('loadedmetadata'));
         assert.equal(video.currentTime, 0, 'a new episode starts from its beginning');
         assert.equal(played, true, 'and plays');
-        const state = container.__animegoNativeState;
+        const state = container.__nativeStreamState;
         assert.equal(state.episodeNumber, 3);
         assert.equal(state.options.episode, 3, 'a later remount opens the new episode');
         assert.match(state.mountSources[1].url, /seria\/1620\//, 'iframe fallbacks belong to the new episode');
@@ -549,10 +556,12 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         const container = window.document.getElementById('player');
         assert.equal(await parser.renderPlayer(container, baseSources, { season: 2, episode: 1 }), true);
         assert.match(container.querySelector('iframe').getAttribute('src'), /seria\/6001\//, 'S2E1 plays the season 2 title');
+        window.eval(lifecycleSource);
         assert.equal(await parser.renderPlayer(container, baseSources, { season: 3, episode: 1 }), false);
-        assert.match(container.textContent, /Сезон 3 недоступен на AnimeGo/);
+        assert.match(container.textContent, /На «AnimeGo» нет серии S3E1\./);
         assert.equal(await parser.renderPlayer(container, baseSources, { season: 1, episode: 40 }), false);
-        assert.match(container.textContent, /Серия 40 недоступна на AnimeGo/);
+        assert.match(container.textContent, /На «AnimeGo» нет серии S1E40\./);
+        delete window.PlayerSourceLifecycle; // Its watchers of the frames below keep timers.
 
         assert.deepEqual(Array.from(await parser.getSeasonEpisodeList(baseSources, 2), ep => ep.episodeNumber).slice(0, 3), [1, 2, 3]);
 
@@ -583,8 +592,8 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
         assert.equal(await native.parser.renderPlayer(nativeContainer, nativeBase, { season: 1, episode: 1 }), true);
         assert.equal(await native.parser.applyEpisodeSelection(nativeContainer, { seasonNumber: 2, episodeNumber: 2 }), true);
         assert.equal(native.window.__hlsCreated.at(-1).url, 'https://cloud.solodcdn.com/s2e2/720.mp4:hls:manifest.m3u8');
-        assert.equal(nativeContainer.__animegoNativeState.animeId, '2723');
-        assert.equal(nativeContainer.__animegoNativeState.options.season, 2);
+        assert.equal(nativeContainer.__nativeStreamState.animeId, '2723');
+        assert.equal(nativeContainer.__nativeStreamState.options.season, 2);
         assert.equal(await native.parser.applyEpisodeSelection(nativeContainer, { seasonNumber: 4, episodeNumber: 1 }), false,
             'an unavailable season asks the host to remount (and show the message)');
     }
@@ -612,8 +621,7 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
     {
         // getMovieDetailsMethods throws when a method is missing or defined twice.
         const methods = getMovieDetailsMethods(
-            'refreshProviderDubSelector', 'retryHdrezkaSource', 'refreshHdrezkaAccessActions',
-            'bindProviderDubStateListener', 'bindProviderVideoTracking',
+            'refreshProviderDubSelector', 'bindProviderDubStateListener', 'bindProviderVideoTracking',
             'onProviderDubChange', 'getCanonicalSeasonLayout', 'loadProviderSeasonEpisodes', 'getProviderFillerEpisodes',
             'renderPickerEpisodeButtons', 'buildPickerEpisodeRanges', 'renderPickerEpisodeRanges',
             'bindPickerStripWheel', 'revealPickerStripItem', 'updatePickerStripArrows', 'buildPickerDetailLookup',
@@ -632,7 +640,9 @@ const searchHtml = `<!doctype html><html><body><div class="ani-grid">
             <div id="pickerEpisodesList"></div><div id="player"></div></body>`, { runScripts: 'dangerously' });
         dom.window.eval(baseSource);
         dom.window.eval(parserSource);
-        dom.window.eval(`const PICKER_EPISODE_RANGE_SIZE = 100; const PICKER_EPISODE_RANGE_MIN_TAIL = 25; const PICKER_EPISODE_SEARCH_MIN_COUNT = 124; class Host { ${methods} } window.Host = Host;`);
+        const navigation = fs.readFileSync('src/pages/movie-details/EpisodeNavigation.js', 'utf8');
+        const head = navigation.slice(navigation.indexOf('// Episode picker:'), navigation.indexOf('class MovieDetailsEpisodeNavigationMethods'));
+        dom.window.eval(`${head} class Host { ${methods} } window.Host = Host;`);
         const host = new dom.window.Host();
         const doc = dom.window.document;
         const videoContainer = doc.getElementById('player');

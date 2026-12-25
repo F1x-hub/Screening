@@ -38,8 +38,10 @@
             end: Object.freeze({ month: 1, day: 14 }),
             // TMDB keyword "christmas".
             ctaHref: '../catalog/catalog.html?category=films&keyword=207317',
-            // The sign, the snow and the forest load only while the season is on.
-            runtime: Object.freeze(['art', 'tree', 'ornaments', 'gifts', 'sleigh', 'aurora', 'fx', 'frost', 'banner'])
+            // Loaded only while the season is on: the snow and the forest on every page, the sign on
+            // Home. What moves in the sky is sky.js, a worker with scripts of its own.
+            runtime: Object.freeze(['art', 'fx', 'frost']),
+            sign: Object.freeze(['tree', 'ornaments', 'gifts', 'banner'])
         })
     ]);
 
@@ -99,7 +101,6 @@
         + '<path class="season-ornament__carve" d="M9 16l3-4 3 4zM17 16l3-4 3 4zM9 21q7 6 14 0l-2.5 1-1.5 2-2-2h-2l-2 2-1.5-2z"/>';
 
     const listeners = new Set();
-    let enabledOverride = null;
     let scrollBound = false;
     let scrollFrame = 0;
     let externalListenersBound = false;
@@ -189,7 +190,6 @@
     }
 
     function isEnabled() {
-        if (typeof enabledOverride === 'boolean') return enabledOverride;
         const storage = getLocalStorage();
         try {
             return storage?.getItem(MIRROR_KEY) !== '0';
@@ -560,40 +560,36 @@
     }
 
     const runtimeLoads = new Map();
-    const loadedScripts = new Set();
 
     /**
-     * Loads a season's own scripts, in order, on first need. Pages off-season
-     * never fetch them. After a failed load the next call tries again, from the
-     * script that failed.
-     * @returns {Promise<void>}
+     * Loads a season's own scripts on first need: fetched together, run in the declared order.
+     * Pages off-season never fetch them. After a failed load the next call takes the whole
+     * list again: the scripts behind the missing one ran without it.
+     * @param {string} seasonId
+     * @param {'runtime'|'sign'} [part] - What every page needs, or Home's sign on top of that
+     * @returns {Promise<unknown>}
      */
-    function loadRuntime(seasonId) {
-        if (runtimeLoads.has(seasonId)) return runtimeLoads.get(seasonId);
-        const names = SEASONS.find(season => season.id === seasonId)?.runtime || [];
-        const load = names.reduce((previous, name) => previous.then(() => new Promise((resolve, reject) => {
-            const path = `src/shared/seasonal/${seasonId}/${name}.js`;
-            if (loadedScripts.has(path)) {
-                resolve();
-                return;
-            }
-            const script = document.createElement('script');
-            script.src = global.chrome?.runtime?.getURL ? global.chrome.runtime.getURL(path) : `/${path}`;
-            script.onload = () => {
-                loadedScripts.add(path);
-                resolve();
-            };
-            script.onerror = () => {
-                script.remove();
-                reject(new Error(`Could not load ${path}`));
-            };
-            document.head.appendChild(script);
-        })), Promise.resolve());
-        runtimeLoads.set(seasonId, load);
-        // A failed load is not remembered: the next apply() tries again.
-        load.catch(() => {
-            if (runtimeLoads.get(seasonId) === load) runtimeLoads.delete(seasonId);
-        });
+    function loadRuntime(seasonId, part = 'runtime') {
+        const key = `${seasonId}/${part}`;
+        if (runtimeLoads.has(key)) return runtimeLoads.get(key);
+        const names = SEASONS.find(season => season.id === seasonId)?.[part] || [];
+        const load = Promise.all([
+            part === 'runtime' || loadRuntime(seasonId),
+            ...names.map(name => new Promise((resolve, reject) => {
+                const path = `src/shared/seasonal/${seasonId}/${name}.js`;
+                const script = document.createElement('script');
+                script.src = global.chrome?.runtime?.getURL ? global.chrome.runtime.getURL(path) : `/${path}`;
+                script.async = false;
+                script.onload = resolve;
+                script.onerror = () => {
+                    script.remove();
+                    reject(new Error(`Could not load ${path}`));
+                };
+                document.head.appendChild(script);
+            }))
+        ]);
+        runtimeLoads.set(key, load);
+        load.catch(() => runtimeLoads.delete(key));
         return load;
     }
 
@@ -618,7 +614,7 @@
         layer.dataset.season = season.id;
         layer.setAttribute('aria-hidden', 'true');
         if (season.id === 'newyear') {
-            // Its own layers and animation loop; the popup keeps only the logo.
+            // Its own layers (fx.js); the popup keeps only the logo.
             document.body.appendChild(layer);
             if (!isPopup) {
                 loadRuntime(season.id)
@@ -710,32 +706,6 @@
         dayTimer?.unref?.();
     }
 
-    /**
-     * Persists the opt-out. chrome.storage.local is authoritative; the
-     * localStorage mirror lets the next page apply the class before paint.
-     */
-    function setEnabled(enabled) {
-        const value = enabled !== false;
-        enabledOverride = null;
-        writeMirror(value);
-        const storage = getChromeStorage();
-        if (storage) {
-            try {
-                const result = storage.set({ [STORAGE_KEY]: value });
-                result?.catch?.(() => {});
-            } catch (error) {
-                console.warn('SeasonalThemeService: could not sync preference', error);
-            }
-        }
-        return apply();
-    }
-
-    /** Applies an unsaved value (Settings preview) without persisting it. */
-    function preview(enabled) {
-        enabledOverride = typeof enabled === 'boolean' ? enabled : null;
-        return apply();
-    }
-
     function reconcileFromChromeStorage() {
         const storage = getChromeStorage();
         if (!storage) return;
@@ -797,8 +767,6 @@
         getSceneMarkup,
         getSideArtMarkup,
         isEnabled,
-        setEnabled,
-        preview,
         apply,
         subscribe(listener) {
             if (typeof listener !== 'function') return () => {};

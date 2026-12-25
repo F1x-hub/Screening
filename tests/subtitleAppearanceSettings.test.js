@@ -36,12 +36,11 @@ assert.match(settings, /position:\s*'bottom',/);
 assert.match(settings, /offsetPercent:\s*6,/);
 assert.match(settings, /backgroundOpacity:\s*0\.45,/);
 assert.match(settings, /textShadow:\s*'strong'/);
-assert.match(settings, /function normalizeSubtitleAppearance\(value\)/, 'stored appearance must be normalized');
-assert.match(settings, /result\[SUBTITLE_APPEARANCE_STORAGE_KEY\]/, 'appearance must load from shared local storage');
-assert.match(settings, /\[SUBTITLE_APPEARANCE_STORAGE_KEY\]: subtitleAppearance/, 'appearance must save under the shared key');
-assert.match(settings, /\[SUBTITLE_APPEARANCE_STORAGE_KEY\]: defaultSubtitleAppearance/, 'global reset must restore subtitle defaults');
+assert.match(settings, /\[SUBTITLE_APPEARANCE_STORAGE_KEY\]: \{ normalize: normalizeSubtitleAppearance, show: showSubtitles \}/,
+    'the appearance is a setting of the page: normalized, shown in the preview, reset with the others');
+assert.match(settings, /control\.addEventListener\('input', \(\) => state\.changeSoon\(/, 'a slider under the hand is not written on every step');
+assert.match(settings, /control\.addEventListener\('change', \(\) => state\.flush\(\)\)/, 'let go, it is written at once');
 assert.match(settings, /subtitleAppearanceResetBtn\.addEventListener\('click'/, 'local reset must be keyboard-accessible');
-assert.match(settings, /updateSubtitleAppearanceUI\(\)/, 'controls must update the live preview');
 
 assert.match(css, /\.subtitle-appearance-editor\s*\{[\s\S]*?grid-template-columns:/, 'editor must use a compact grid');
 assert.match(css, /\.subtitle-appearance-preview__caption\s*\{[\s\S]*?color:\s*var\(--subtitle-preview-color/, 'preview must reflect the selected color');

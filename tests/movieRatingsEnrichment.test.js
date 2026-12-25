@@ -1,5 +1,9 @@
 const assert = require('node:assert/strict');
 const MovieRatingsEnrichmentService = require('../src/shared/services/MovieRatingsEnrichmentService.js');
+const { loadI18n } = require('./helpers/i18n.cjs');
+global.Utils = require('../src/shared/utils/Utils.js');
+global.window = { i18n: loadI18n() };
+const { MovieCard: RealMovieCard } = require('../src/shared/components/MovieCard.js');
 
 function createCard(tmdbId) {
     const overlay = { innerHTML: '', dataset: {} };
@@ -33,6 +37,10 @@ let navigationCalls = 0;
 let apiBatchCalls = 0;
 let imdbBatchCalls = 0;
 global.MovieCard = {
+    featuredRatingBadge: RealMovieCard.featuredRatingBadge.bind(RealMovieCard),
+    setMovieId(card, movieId) {
+        card.dataset.movieId = String(movieId);
+    },
     updateCompactRatings(card, ratings) {
         card.appliedRatings = ratings;
     }
@@ -280,25 +288,6 @@ await flushAndWaitForProviders(detailFallbackService);
 assert.equal(detailFallbackCalls, 1);
 assert.equal(detailFallbackCard.appliedRatings.kpRating, 6.6);
 
-const boundedService = new MovieRatingsEnrichmentService({
-    storage,
-    maxCardsPerFlush: 2,
-    batchDelayMs: 10000,
-    navigationService: { resolve: async item => ({
-        kinopoiskId: Number(item.tmdbId) + 2000,
-        kpRating: 7.1,
-        imdbRating: 8.2,
-        imdbId: 'tt7654321'
-    }) },
-    imdbParser: null
-});
-const queuedCards = [createCard(51), createCard(52), createCard(53)];
-queuedCards.forEach(card => boundedService.pendingCards.add(card));
-await flushAndWaitForProviders(boundedService);
-assert.equal(queuedCards.filter(card => card.dataset.ratingsState === 'ready').length, 2);
-assert.equal(queuedCards.filter(card => card.dataset.ratingsState !== 'ready').length, 1);
-clearTimeout(boundedService.flushTimer);
-
 const featuredOverlay = { innerHTML: '' };
 const featuredCard = {
     dataset: {},
@@ -308,12 +297,12 @@ const featuredCard = {
     }
 };
 cachedService.applyRatings(featuredCard, { kpId: 1042, kpRating: 7.4, imdbRating: 8.1, status: 'resolved' });
-assert.match(featuredOverlay.innerHTML, /КП<\/span> 7\.4/);
-assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8\.1/);
+assert.match(featuredOverlay.innerHTML, /КП<\/span> 7,4/);
+assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8,1/);
 
 cachedService.applyRatings(featuredCard, { kpId: 1042, kpRating: 0, imdbRating: 0, status: 'no-ratings' });
-assert.match(featuredOverlay.innerHTML, /КП<\/span> 7\.4/);
-assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8\.1/);
+assert.match(featuredOverlay.innerHTML, /КП<\/span> 7,4/);
+assert.match(featuredOverlay.innerHTML, /IMDb<\/span> 8,1/);
 assert.doesNotMatch(featuredOverlay.innerHTML, /featured-rating-badge--unavailable/);
 // A different card with no known providers still shows explicit unavailable/pending states.
 featuredCard.dataset = {};
@@ -715,6 +704,43 @@ const nextTicks = async (count = 12) => { for (let index = 0; index < count; ind
     releaseSearch({ kinopoiskId: 778, kpRating: 6.1, imdbRating: 6.2 });
     await flush;
     assert.equal(searching.dataset.ratingsState, 'ready');
+}
+
+// Titles are searched for a few at a time, and a slow search holds back only its own card.
+{
+    const answers = new Map();
+    const svc = new MovieRatingsEnrichmentService({
+        storage: memoryStorage({}),
+        trace: false,
+        maxTitleSearches: 2,
+        titlePlaceMs: 60,
+        imdbParser: null,
+        navigationService: {
+            resolve: (item, { isWanted }) => new Promise(resolve => {
+                answers.set(Number(item.tmdbId), { isWanted, answer: () => resolve({ kinopoiskId: Number(item.tmdbId) + 2000, kpRating: 7.1, imdbRating: 8.2 }) });
+            })
+        }
+    });
+    const [quick, unknown, third, fourth, gone] = [51, 52, 53, 54, 55].map(createCard);
+    [quick, unknown, third, fourth, gone].forEach(card => svc.pendingCards.add(card));
+    const flush = svc.flushPendingCards();
+    await nextTicks();
+    assert.deepEqual([...answers.keys()], [51, 52], 'two searches at once');
+    answers.get(51).answer();
+    await nextTicks();
+    assert.equal(quick.dataset.ratingsState, 'ready', 'a found title does not wait for its neighbour');
+    assert.deepEqual([...answers.keys()], [51, 52, 53], 'and the next one takes its place');
+    svc.cancelCard(gone, { notify: false });
+    svc.cancelCard(unknown, { notify: false });
+    assert.equal(answers.get(52).isWanted(), false, 'no hidden page is loaded for a card that left the screen');
+    assert.equal(answers.get(53).isWanted(), true);
+    await new Promise(resolve => setTimeout(resolve, 90));
+    assert.deepEqual([...answers.keys()], [51, 52, 53, 54], 'a long search does not hold its place, a card off screen takes none');
+    [52, 53, 54].forEach(id => answers.get(id).answer());
+    await flush;
+    assert.equal(third.dataset.ratingsState, 'ready');
+    assert.equal(fourth.dataset.ratingsState, 'ready');
+    assert.equal(svc.titleSearches, 0, 'every place is free again');
 }
 
 // An answer that arrives after its card left the screen is kept, not thrown away.

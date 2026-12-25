@@ -11,12 +11,11 @@
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="../../shared/styles/movie-card.css">
-    <link rel="stylesheet" href="../../shared/styles/poster-fixes.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="studio.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -25,7 +24,7 @@
     <main class="page-shell studio-page-container" id="studioMain">
         <div class="loading-state app-loader app-loader--page" id="studioLoading" role="status" aria-live="polite">
             <div class="app-loader__indicator" aria-hidden="true"></div>
-            <h3 class="loading-title app-loader__label" data-i18n="studio.loading">Загружаем студию...</h3>
+            <h3 class="loading-title app-loader__label" data-i18n="studio.loading">Загружаем студию…</h3>
         </div>
 
         <div class="error-state" id="studioError" role="alert" hidden>
@@ -33,7 +32,7 @@
             <h2 class="error-state-title" id="studioErrorTitle" data-i18n="studio.error_title">Студию не удалось открыть</h2>
             <p class="error-state-text" id="studioErrorText" data-i18n="studio.error_text">TMDB не ответил. Попробуйте ещё раз чуть позже.</p>
             <div class="error-actions">
-                <button type="button" class="btn btn-primary" id="studioErrorRetry" data-i18n="studio.retry">Повторить</button>
+                <button type="button" class="btn btn-primary" id="studioErrorRetry" data-retry data-i18n="studio.retry">Повторить</button>
                 <button type="button" class="btn" id="studioErrorBack" data-i18n="studio.back">Назад</button>
             </div>
         </div>
@@ -91,7 +90,7 @@
                 <div class="banner banner--danger studio-status" id="studioStatus" role="alert" hidden>
                     <span class="banner__icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
                     <p class="banner__body" id="studioStatusText" data-i18n="studio.list_error">TMDB не вернул этот список. Попробуйте ещё раз.</p>
-                    <div class="banner__actions"><button type="button" class="btn btn-sm" id="studioListRetry" data-i18n="studio.retry">Повторить</button></div>
+                    <div class="banner__actions"><button type="button" class="btn btn-sm" id="studioListRetry" data-retry data-i18n="studio.retry">Повторить</button></div>
                 </div>
                 <button type="button" class="btn studio-more" id="studioMore" hidden></button>
             </section>
@@ -105,6 +104,7 @@
     <script defer src="../../shared/services/TelemetryService.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
+    <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/services/QuotaTrackerService.js"></script>
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/config/rating.config.js"></script>
@@ -123,9 +123,7 @@
     <script defer src="../../shared/errors/modules/ProviderErrorModules.js"></script>
     <script defer src="../../shared/errors/ErrorNormalizer.js"></script>
     <script defer src="../../shared/errors/ErrorPresentation.js"></script>
-    <script defer src="../../shared/errors/ErrorDialog.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
@@ -137,6 +135,5 @@
     <script type="module" src="../../shared/i18n/I18n.js"></script>
     <script defer src="../../shared/components/SortControl.js"></script>
     <script defer src="studio.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

@@ -167,7 +167,13 @@
     background: var(--games-surface);
 }
 
-.games-page .games-play-view:fullscreen {
+/* The whole document is full screen (GamesModal.bindFullscreen): the game covers the bar and
+   the mascot and stays under the notices, toasts and questions. */
+:root:fullscreen .games-page .games-play-view {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-popover) - 1);
+    overflow: auto;
     width: 100%;
     max-width: none;
     height: 100dvh;
@@ -344,15 +350,10 @@
     overflow-y: auto;
 }
 
-/* The confirmation covers the whole window, the site's bar too: a transform on the
-   container (GamesModal.css sets one on the active dialog) would hold it inside. */
+/* In full screen the game covers the whole window: a transform on the container
+   (GamesModal.css sets one on the active dialog) would hold it inside. */
 .games-page.active .games-modal-container {
     transform: none;
-}
-
-.games-page .games-close-confirm {
-    position: fixed;
-    z-index: var(--z-modal);
 }
 
 @media (max-width: 1024px) {

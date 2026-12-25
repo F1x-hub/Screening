@@ -216,8 +216,9 @@ cinema under the snow at night, and it belongs to this season alone:
 - behind the content, on `z-index: -1`: stars, a northern-lights canvas and, on
   Home only, Santa's sleigh and six reindeer crossing the free band of sky between
   the hero and the sign, passing behind posters and the tree's star. The hero is a
-  solid card to its last pixel, so the band is its seasonal bottom margin, 98px (the
-  sleigh needs about that much), and the wide sign adds 26px above itself so its tree's
+  solid card to its last pixel, so the band is its seasonal bottom margin, 98px; the team
+  is sized to the band, from Santa's hat to the lowest hoof, so nothing of it is cut off.
+  The wide sign adds 26px above itself so its tree's
   star stays clear of «Топ недели». A pass waits while that band has scrolled away, a
   page scrolled during a pass takes Santa along with his band, and the next pass comes
   45 seconds after the last;
@@ -225,7 +226,8 @@ cinema under the snow at night, and it belongs to this season alone:
 - in `#seasonalDecor`: falling snow in three depths that the cursor pushes aside;
 - hoarfrost on the left and right edges of panels. `src/shared/seasonal/newyear/frost.js`
   finds them (a neutral solid or gradient fill, rounded corners, at least 160×34, not
-  clickable, not a menu, popover, poster card, Home's hero or the sign, not inside a frosted panel) and
+  clickable, not a menu, popover, switch, field, poster, loading placeholder, Home's hero or the
+  sign, not inside a frosted panel) and
   gives each its own frost: which sides, how many patches, which of the nine pre-rendered
   patches per side (`frost-{l,r}{0-8}-{dark,light}.webp`: three cling to the top corner,
   three to the bottom, three to the middle), how wide (at most 26% and 200px), how tall and
@@ -234,7 +236,7 @@ cinema under the snow at night, and it belongs to this season alone:
   themes; sizes come from the panel's height and keep the patch near its 1:2 proportions.
   A patch reaches only into the empty margin between the edge and the panel's text, pictures
   and controls, and a side with no such margin stays clear; `data-no-frost` keeps a panel out
-  entirely (the «Новости» cards carry it). They are background layers set through `--ny-frost-*`
+  entirely (the «Новости» cards and the player's window carry it). They are background layers set through `--ny-frost-*`
   (`.ny-frosted`), the panel's own gradient stays beneath them, and the colors are the
   `--ny-frost*` tokens;
 - snow piles on the top edges of Home's hero, movie cards, panels (`data-snow-surface`:
@@ -270,16 +272,19 @@ cinema under the snow at night, and it belongs to this season alone:
   The plain Halloween banner keeps its close button.
 
 Everything specific to the season loads on demand: `SeasonalThemeService.loadRuntime()`
-adds `src/shared/seasonal/newyear/*.js` only while the season is active, and pages
-off-season fetch none of it. The forest, tree and gift pictures in
+adds `src/shared/seasonal/newyear/*.js` only while the season is active (`runtime` on every
+page, `sign` on Home, each list fetched together), and pages off-season fetch none of it. The forest, tree and gift pictures in
 `src/shared/assets/seasonal/newyear/` are pre-rendered needle by needle, because every
 page is a full load and painting them costs about a second of main thread. Regenerate
 them with `node scripts/generate-newyear-art.cjs` after changing
 `scripts/newyear-art/painters.js`, the arrangement or the `--ny-*` painter tokens; moving
 art (ornaments, lamps, the film garland, Santa) keeps its colors in code as part of the
-illustration. One animation loop owns all of it. It stops while the tab is hidden, while
-the player is open and in fullscreen, sheds snow on a machine that cannot keep up, and
-draws a single still frame under reduced motion. The live broadcast page keeps the
+illustration. Everything in the air is drawn by a worker (`sky.js`) on its own frames, so it
+takes nothing from scrolling and clicks. The page draws only a pile of snow that changed and
+the opened sign, and the forest moves by CSS. All of it stops while the tab is hidden, while
+the player is open and in fullscreen. A machine that misses frames gets half the snow at half
+the rate, for the rest of the tab's life. Under reduced motion the sky is a single still frame
+and nothing falls. The live broadcast page keeps the
 forest and a still sky, but no falling snow or moving aurora, because the video is
 part of that page. A page root that paints the theme background hides the sky, so such
 a root goes on the transparent list in `seasonal-newyear.css`. Text never lies on the
@@ -322,6 +327,10 @@ or switch knob is a rounded square, like the cards and controls around it: a cir
 inside a rounded square looks foreign. Before shipping, check new number badges, people
 photos, icon wells, dots and empty states for this. The visual-design test lists the
 avatars, spinners and game objects and fails on any other circle.
+
+A person without a photo is the first letter of the name in the photo's place
+(`Utils.avatarHtml`). A film without a poster is the film strip of the icon set
+(`Utils.NO_POSTER`), and a window or a page head that has room for a picture leaves it out.
 
 Buttons, tabs and choices are never pill-shaped, and icon-only buttons (close,
 remove, clear, play, small actions) are never circles: like every control they
@@ -455,10 +464,10 @@ and coloured glows are separate effects and are written where they are used.
 ### Stacking
 
 `theme.css` owns the only global layers: `--z-floating` 900 (back-to-top, live
-pill), `--z-dropdown` 1000 (navigation bar and menus), `--z-fixed` 1030 (report
-button), `--z-popover` 1050 (pickers, notices, selection popup), `--z-modal`
-10000 (modal overlays, dialogs, toasts) and `--z-top` 100000 (lightbox). A modal
-always covers the navigation bar. Numbers 1–10 stay local to one component.
+pill), `--z-dropdown` 1000 (navigation bar and menus), `--z-popover` 1050 (pickers,
+notices, selection popup), `--z-modal` 10000 (modal overlays, dialogs, toasts) and
+`--z-top` 100000 (lightbox). A modal always covers the navigation bar. Numbers 1–10
+stay local to one component.
 
 ### Breakpoints
 
@@ -475,8 +484,7 @@ range, `(width < 640px)`: with display scaling a window can be 639.2px wide, whi
 
 ### Files loaded without `common.css`
 
-`theme.css` and `player.css` also load on the YouTube player page, and
-`back-to-top.css` loads alone on the update instructions page. Tokens in them
+`theme.css` and `player.css` also load on the YouTube player page. Tokens in them
 carry fallbacks (`var(--radius-md, 8px)`), and their transitions are written as
 literal values because `tokens.css` is not there.
 
@@ -582,16 +590,17 @@ the alias must point to a canonical semantic role and have a removal path.
 
 `--theme-text-muted` is theme-specific rather than a shared literal: dark mode
 uses `#85858e` and light mode uses `#66666e`. Both maintain at least 4.5:1
-contrast against their page backgrounds for ordinary text.
+contrast against their page backgrounds for ordinary text. The player's surfaces are
+lighter than the page, so inside `.player-stage` the same variable is `#8f8f98`, and
+`content-scripts/player-cleaner.js` repeats it for provider frames.
 
 `ThemeService` remains the only owner of theme persistence, DOM theme classes,
 cross-tab synchronization and the toolbar icon. There are three choices: dark (the
 default), light, and «Как в системе», which follows `prefers-color-scheme`, that is
 Chrome's own mode. There are no user-made themes; one from the removed editor
-becomes its base. The choice is made in place, without a dialog: three radios in the
-account menu (`.nav-theme`) and three cards with previews in Settings. It applies at
-once, so Save and Reset do not cover it. A guest reaches it through the Settings
-button beside «Войти».
+becomes its base. The choice is made in place, without a dialog: a `.segmented` of three
+radios in the account menu (`.nav-theme`) and three cards with previews in Settings. A guest reaches
+it through the Settings button beside «Войти».
 
 A theme change reaches the whole page in one frame: `.theme-switching` switches
 transitions off while the classes change. Do not add transitions that exist only to
@@ -605,10 +614,9 @@ one the browser paints white behind a transparent document.
 
 `tokens.css`, imported by `common.css`, owns separate motion durations (instant
 0ms, press 80ms, fast 120ms, base 180ms, slow 240ms), easing (`out`, `in`,
-`standard`, `spring`), entry distance (6px), entry scale (0.985), and press scale
-(0.98). Their names use the `--motion-duration-*`, `--motion-ease-*`,
-`--motion-distance-enter`, and `--motion-scale-*` prefixes. The spring curve is
-only for small controls. Legacy `--ease-*` aliases resolve to these shared roles,
+`standard`, `spring`), entry distance (6px) and entry scale (0.985). Their names
+use the `--motion-duration-*`, `--motion-ease-*`, `--motion-distance-*` and
+`--motion-scale-enter` prefixes. Legacy `--ease-*` aliases resolve to these shared roles,
 and `--transition-fast/base/slow` are duration-plus-easing aliases of the fast,
 base and slow steps. Transitions name their duration and easing through these
 tokens; only deliberately long motion (over 350ms) and delays are written as
@@ -616,18 +624,55 @@ literal times.
 
 Menus use `--motion-duration-menu` (160ms), disclosures use
 `--motion-duration-disclosure` (200ms), and panes use `--motion-distance-pane`
-(4px). Dialog overlays and surfaces enter in 180ms; exits use 120ms/ease-in.
-Confirm/Error use discrete display transitions with an instant-close fallback;
-What's New enters once per opening and closes through an inert, aria-hidden
-visual copy. History and locale rerenders do not replay entry. Resolve, callbacks,
-acknowledgement and focus restoration never wait for decorative motion.
+(4px). What opens leaves faster than it came: 120ms, ease-in. History and locale
+rerenders do not replay an entry. Resolve, callbacks, acknowledgement and focus
+restoration never wait for decorative motion.
 
-Pages report results through the shared `Utils.showToast(message, type)` (success,
-error, warning or info; Settings and Admin included, no page-owned toasts). It uses
-the `motion-toast` lifecycle: entry
-opacity/translate in 180ms, exit in 120ms, with display dwell independent of motion.
-Timers own a concrete node, so replacing a toast cannot remove its successor.
-Notifications expose status/alert semantics and polite/assertive live regions.
+**A press** is answered by `PressService.js`, loaded in the `<head>` of every page: a
+control sinks by 4% (6px at most) while it is held and comes back in 160ms, off the main
+thread, so a slow handler does not hold the answer. `data-press="lively"` (the heart, the
+stars, «Оценить», episode ratings, achievements) sinks twice as deep and springs back, and
+the icon of a switch that was turned on pops. Write no `:active` transform and let no button
+grow. The service animates `scale`: a control centred by `transform: translate(-50%, …)` is
+centred by `translate` instead. `data-press="off"` leaves a part alone (the player, game
+boards). A control without a press of its own (a slider's knob, a field) answers to the mouse
+over it: the frame of a field takes `--ui-color-content-subtle`.
+
+**The mark of the chosen one** in `.tabs` and `.segmented` is one box anchored to it, so it
+slides to the next choice in 200ms. A choice only changes its colour; it paints no fill or line
+of its own. `scroll-initial-target` belongs only to rows that are scrollers themselves (`.tabs`,
+`.segmented--scroll`): in any other row it scrolls the page to that row.
+
+**Windows** enter in 180ms and leave in 120ms by one rule in `components.css`, for
+`.modal-overlay > .modal` and `<dialog class="modal">` alike. A new window is a native
+`<dialog class="modal" closedby="any">` opened with `showModal()`: the browser keeps the focus
+in it, closes it by Escape and by a press beside it and gives the focus back. One made for a
+single opening is taken out with `dialog.addEventListener('close', () => Utils.removeAfterExit(dialog))`,
+which waits for the exit. A window still made of a `div.modal-overlay` closes where the press on
+the scrim begins (`mousedown` with `event.target === overlay`): text selected in a field and let
+go over the scrim must not close it. Fields stand in `.modal-body--form`, and what went wrong is a
+line `.form-error` under them. The page under a window stands still because the scrim is a
+scroll container with `overscroll-behavior: contain`; never lock the scrolling of the page itself.
+
+**Menus, lists under a field and notices in a corner** share the next rule of the same file:
+opacity and 6px of way from the side of their control (`--surface-enter`), 160ms in and 120ms
+out, whatever closes them (`hidden`, a class, the popover API). While they leave, they take no
+presses. A new one is added to that rule and gets no keyframes of its own.
+
+**Lists over the film** (the player's settings, its keys, the episodes, the sources, «Вместе») are open
+one at a time: another one takes the place of the first. Escape and a press beside close the open one, and
+that press does not pause the film. The focus goes back to the button only if Tab had reached it, so after
+a press with the mouse nothing holds the title bar over the picture. In a picture narrower than 760px the
+list of episodes hangs below it, and the picture grows to 320px while the settings or the keys are open.
+
+**A notice** is `Utils.showToast(message, type, duration, { actionLabel, onAction })` (success,
+error, warning or info; Settings and Admin included, no page-owned toasts). One that only
+confirms gives way to the next; an error and one with a button stay for their time, three in the
+stack at most. A longer text stays longer, one with a button at least 6s, and none leaves under
+the pointer, with the focus in it or while the tab is hidden. The stack is a popover in the last
+open dialog, so a window never covers it. What takes something away from a list offers
+«Отменить» (`confirm_dialog.undo`) there instead of asking before. Status and alert roles and
+live regions come with it.
 
 `Utils.bindImageReveal` reveals MovieCard posters/avatars, Home hero pictures
 and PersonDetails portraits after load/decode without changing their reserved
@@ -658,7 +703,7 @@ keyframe isolation and injected adapters. This fixture check does not replace a
 reloaded-extension visual pass.
 
 Run `node tests/motionP1BrowserSmoke.cjs` for dialog entry/exit and immediate
-semantics, rapid reopen, toast replacement timers, cached/slow/error image loads,
+semantics, rapid reopen, toasts giving way to the next, cached/slow/error image loads,
 stale decode, and reduced motion in both themes. These are Chromium fixtures,
 not proof of the installed extension or real provider behavior.
 
@@ -702,10 +747,11 @@ Each generic visual primitive has one owner:
 | Page frame, section lists, buttons, tabs, segments, chips, choice tiles, switches, sliders, fields, tags, banners, panels, modals, dropdowns, menus, tooltips, popovers, page states | `src/shared/styles/components.css` |
 | Filter choices, ranges and discovery panels | `src/shared/components/FilterControls.js` and `src/shared/styles/filter-controls.css` |
 | Movie cards | `src/shared/styles/movie-card.css` and `MovieCard.js` |
-| Rating dialog (Movie Details and Ratings) | `src/shared/styles/rating-dialog.css` and `RatingDialog.js` |
+| Rating dialog (Movie Details, Ratings, the popup) | `src/shared/styles/rating-dialog.css` and `RatingDialog.js` |
 | Cat trail scene | `src/shared/styles/cat-den.css`, `CatDen.js`, `CatDenArt.js`, `CatPuppet.js` and `CatPeek.js` |
 | Awards and nominations (film tab, person page) | `src/shared/styles/awards.css` and `AwardsList.js` |
 | Navigation | `src/shared/styles/navigation.css` and `Navigation.js` |
+| The answer to a press | `src/shared/services/PressService.js` |
 | Icons | `scripts/icon-set/` (drawings) and `src/shared/utils/Icons.js` (generated block) |
 | Player geometry and overlays | `src/shared/styles/player.css` |
 | Page layout and content variants | The owning page CSS, scoped below its page root |
@@ -777,19 +823,23 @@ The navigation bar is `--nav-height` (56px) tall, and `body` leaves that room: w
 
 `.btn-secondary` (a solid surface), `.btn-outline` (the same as `.btn`), `.btn-accent` and
 `.btn-lg` stay for pages not moved over yet; new markup does not use them. A running action
-takes `.btn--pending`.
+takes `.btn--pending`, see "Component behavior".
+
+A control answers in at least 32px, however small it is drawn. A quiet one without a surface takes
+padding and the same negative margin, so nothing around it moves; one that has to look small (the ×
+of a chip, a counter) takes an `::after` of `max(100%, 32px)`.
 
 ### Choices
 
 | Class | Use and markup |
 | --- | --- |
-| `.tabs` | Switches the view of a page: `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Серии <span class="tabs__count">16</span></button>…`, or `<nav class="tabs">` with links and `aria-current="page"`. 44px, an underline under the open one; a long row scrolls |
+| `.tabs` | Switches the view of a page: `<div class="tabs" role="tablist"><button role="tab" aria-selected="true">Серии <span class="tabs__count">16</span></button>…`, or `<nav class="tabs">` with links and `aria-current="page"`. 44px, an underline under the open one; a long row scrolls, opens with the open tab in view and fades at an edge that has more beyond it; a tab its edge cuts comes into view when it is pressed. A switch that stands in the row without being one of the choices takes `anchor-name: none` and its own line, or the shared one leaves the open tab |
 | `.tabs.tabs--boxed` | The same inside a panel: 36px, the open one filled |
-| `.segmented` | One of two to five short options: `<div class="segmented" role="group" aria-label="…"><button aria-pressed="true">`, links with `aria-current`, or `<label><input type="radio" …>Текст</label>`. `--fill` shares the width equally, `--scroll` scrolls. A number inside is `.segmented__count` |
-| `.chips` > `.chip` | On/off choices and applied filters, 32px. `<button class="chip" aria-pressed="true">`; a removable one is `<span class="chip">Драма <button class="chip__remove" aria-label="Убрать: Драма">…</button></span>`; `--exclude` is dashed and struck through, pressed or not. A number inside is `.chip__count` |
+| `.segmented` | One of two to five short options: `<div class="segmented" role="group" aria-label="…"><button aria-pressed="true">`, links with `aria-current`, or `<label><input type="radio" …>Текст</label>`. `--fill` shares the width equally, `--scroll` scrolls like `.tabs`. A number inside is `.segmented__count` |
+| `.chips` > `.chip` | On/off choices and applied filters, 32px. `<button class="chip" aria-pressed="true">`; a removable one is `<span class="chip">Драма <button class="chip__remove" aria-label="Убрать: Драма">…</button></span>`; `--exclude` is dashed and struck through, pressed or not. A number inside is `.chip__count`. `.chips--scroll` is one row that scrolls sideways up to 640px |
 | `.option-tiles` > `.option-tile` | A choice that needs a line of explanation: `<button role="radio" aria-checked="true" class="option-tile"><span class="option-tile__title">…</span>…</button>` in a `role="radiogroup"`, or `<label class="option-tile"><input type="radio">…</label>` around a native radio, like `.segmented`. The chosen one has an outline and a tick |
-| `.toggle-switch` | On or off at once: `<label class="toggle-switch"><input type="checkbox" role="switch" aria-label="…"><span class="toggle-slider"></span></label>`, or the two spans without the input inside a `<button role="switch" aria-checked>`. Square, 40×24, on is the inverse |
-| `.range` | `<input type="range" class="range">` with one value. The page's code sets `--range-fill` ("40%") whenever the value changes. Two-ended ranges are `FilterControls.js` |
+| `.toggle-switch` | On or off at once: `<label class="toggle-switch"><input type="checkbox" role="switch" aria-label="…"><span class="toggle-slider"></span></label>`, or the two spans without the input inside a `<button role="switch" aria-checked>`. Square, 40×24, on is the inverse. It works from the press, without «Сохранить»; one that was refused goes back and a notice says why. In Settings its whole row can be pressed |
+| `.range` | `<input type="range" class="range">` with one value. The page's code sets `--range-fill` ("40%") whenever the value changes. It answers in 32px around a 4px track. Two-ended ranges are `FilterControls.js` |
 | `.filter-choice` | The same look for the three-state choices of `FilterControls.js` |
 
 Tabs change what is shown, segments change how (a period, a sort, a layout), chips narrow a
@@ -813,6 +863,15 @@ line that reads at 3:1. `aria-invalid="true"` on the input turns the frame red.
 `.sr-only` is text for screen readers alone: a hidden label, a column's name, the page's h1. A
 box that scrolls sideways around it needs `position: relative`, or the text widens the page.
 
+`hidden` hides whatever `display` a class sets (one rule in `common.css`), so a component needs no
+`[hidden]` rule of its own. A part that keeps its room while hidden sets `display` with
+`!important` and `visibility: hidden`.
+
+`.holds-place` is for a part that comes with the data: it takes its room from the first frame and
+is not seen or read out until the class goes. Draw the part once with empty values of the same
+height, then take the class off together with the real ones. An empty `.page-header__sub` keeps
+its line by itself.
+
 ### Surfaces and messages
 
 | Class | Use |
@@ -822,10 +881,12 @@ box that scrolls sideways around it needs `position: relative`, or the text wide
 | `.icon-well` | A 40px square behind an icon |
 | `.tag` | A word about the thing beside it, 22px, never clickable. `--success`, `--warning`, `--danger` for a state the word itself names, `--outline` for a quieter one, `--live` for what is on air now |
 | `.source-badge--kp`, `--imdb` | `<i class="source-badge source-badge--kp">КП</i> 8.4`. As plain text the source's colour is `--ui-source-kp-text` / `--ui-source-imdb-text` |
-| `.banner` | `.banner__icon`, `.banner__body` > `.banner__title` + `.banner__text`, `.banner__actions` with `.btn-sm`. `--danger` for a failure, `--warning` when something is off but nothing is lost (only the icon is coloured), `--promo` for an invitation with an `.icon-well` |
+| `.banner` | `.banner__icon`, `.banner__body` > `.banner__title` + `.banner__text`, `.banner__actions` with `.btn-sm`. `--danger` for a failure, `--warning` when something is off but nothing is lost (only the icon is coloured), `--promo` for an invitation with an `.icon-well`, `--list` for the line beside a list that was not refreshed (`--warning`, over it) or continued (`--danger`, under it): `Utils.retryBanner()` makes it |
 | `.empty-state`, `.error-state` | Nothing here / it failed: a dashed frame, see "Component behavior"; `.empty-state--sm` inside a panel, buttons in `.empty-state-actions` |
-| `.modal-overlay` > `.modal` | `.modal-header` (`.modal-title`, `.modal-close`), `.modal-body`, `.modal-footer`. Up to 90% of the window (480px for a confirmation or an error), radius 16, the scrim does not blur |
-| `.popover-surface` with `.menu-item` | Menus: radius 12, padding 6, rows of 36px with an 18px icon; `.delete-item` is red |
+| `.guest` | A page that needs an account, seen by a guest: `Utils.guestHtml(key, outline)`, see "Component behavior" |
+| `.fold` | A long text (a biography): `Utils.foldHtml(html)` shows its first `--fold-lines` lines and «Читать полностью»; the page calls `Utils.fitFolds()` once the text stands on it. A text that hides two lines or fewer stays whole |
+| `.modal-overlay` > `.modal` | `.modal-header` (`.modal-title`, `.modal-close`), `.modal-body`, `.modal-footer`. Up to 90% of the window (480px for a confirmation), radius 16, the scrim does not blur. A new one is `<dialog class="modal">` with the same parts, see "Motion" |
+| `.popover-surface` with `.menu-item` | Menus: radius 12, padding 6, rows of 36px with an 18px icon; `.delete-item` is red. A menu is `popover="auto"` anchored to its button: the browser closes it by a press elsewhere and by Escape and returns the focus. Give it `position-try-fallbacks` for a narrow and for a low window (Chrome uses the first five) and look at it at 390px |
 
 ### A card that is one link
 
@@ -853,6 +914,8 @@ cards `--mc-lift: 0px`.
 | Square icon buttons (36–44px) | `.icon-btn` |
 | Own switches, sliders, choice tiles, `…-visually-hidden` | `.toggle-switch`, `.range`, `.option-tile`, `.sr-only` |
 | Colours by `data-tone` or a status class on a tag | `.tag--success`, `--warning`, `--danger` |
+| `:active` transforms, buttons that swell, a moving mark of its own | nothing: `PressService.js` and the mark of `.tabs`, `.segmented` |
+| Own notices, «Удалить?» before a thing that can be put back | `Utils.showToast` with «Отменить» |
 | Page wrappers with their own `max-width` and glass | `.page-shell`, `.panel` |
 | Own page titles | `.page-header`, `.section-header` |
 
@@ -864,7 +927,12 @@ cards `--mc-lift: 0px`.
   outlines globally without a replacement.
 - A button whose action is running stays the same size and swaps its label for a
   spinner with `.btn--pending`, alongside `disabled` and `aria-busy`. The spinner
-  waits 150ms, so a quick action does not flash it.
+  waits 150ms, so a quick action does not flash it. `Utils.whilePending(button, work)` does
+  all of it and gives the focus back. In a list the pressed button is only `aria-busy`:
+  a disabled one loses the focus.
+- A list that still shows the last choice while the new one loads is `.refreshable` with
+  `aria-busy="true"`: it dims after 150ms, so a quick answer never blinks. A long list
+  draws the rows of the window first and the rest after `nextPicture()` (`repaint.js`).
 - Keep provider badges and game visuals small and bounded by their content area.
 - Awards are neutral too: every ceremony has an outline emblem in the text colour
   (a statuette for the Oscar, a globe, a mask for BAFTA, a laurel for festivals, a
@@ -880,10 +948,16 @@ cards `--mc-lift: 0px`.
   error's icon is its only red part. A
   single action is `.btn.btn-primary` plus `.empty-state-btn` / `.error-state-btn`;
   several go in `.empty-state-actions` / `.error-actions`. Content that is loading shows
-  skeletons of its own shape; a page or a window with nothing to outline yet uses `.app-loader` (`common.css`) with a
+  skeletons of its own shape (film cards: `MovieCard.skeletons`); a page or a window with nothing to outline yet uses `.app-loader` (`common.css`) with a
   size modifier (`--page`, `--section`, `--compact`, `--inline`). Page stylesheets
   do not restyle these classes; only the popup has a compact variant under
-  `.popup-page`.
+  `.popup-page`. The card of a whole page (it failed, or a guest has to sign in) is
+  drawn by `Utils.createPageStateManager`, never by the page's own markup, and never as
+  a dialog over an empty page. A guest does not meet a dashed frame: `Utils.guestHtml(key,
+  outline)` shows a still outline of the page itself (`cards`, `rows`, `film`,
+  `profile`), fading downwards, behind a card that looks like the sign-in window it opens
+  and says what an account gives here, with «Войти» and «Создать аккаунт». Any button with
+  `data-sign-in="login"` or `"register"` opens the window on that view.
 - Keep dark/light hierarchy equivalent: the same element must remain primary,
   secondary, muted, interactive, or disabled in both modes.
 - Text must not inherit a decorative or legacy accent token. Ordinary secondary

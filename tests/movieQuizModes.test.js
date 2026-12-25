@@ -131,7 +131,8 @@ const listDoc = (id, name, extra = {}) => ({
     const movies = await loadLibraryMovies({
         firebaseManager: firebase,
         ensureMovieCacheService: async () => ({
-            async getBatchCachedMovies(ids) {
+            async getFilmCards(ids, moreFields) {
+                assert.ok(moreFields.includes('description'), 'a card alone has no plot to ask about');
                 lookups = ids;
                 return { 4: { kinopoiskId: 4, name: 'Леон', posterUrl: 'https://avatars.mds.yandex.net/4.jpg' } };
             }

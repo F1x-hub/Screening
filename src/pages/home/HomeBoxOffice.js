@@ -27,20 +27,16 @@
 
     function weekendDate(iso) {
         if (!iso) return '';
-        const [year, month, day] = iso.split('-').map(Number);
-        const date = new Intl.DateTimeFormat(localeTag(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, month - 1, day)));
-        return text('home.box_office_weekend', { date });
+        return text('home.box_office_weekend', { date: i18n().formatDate(iso, { year: 'other' }) });
     }
 
     function row(film, index, match) {
         const title = i18n()?.currentLocale !== 'en' && match?.title ? match.title : film.title;
         const href = match ? BoxOfficeService.filmPageUrl(film, match) : BoxOfficeService.pageUrl('now', film.slug);
-        const poster = match?.posterPath
-            ? `<img class="home-list__thumb" src="https://image.tmdb.org/t/p/w92${escapeHtml(match.posterPath)}" alt="" loading="lazy" decoding="async">`
-            : '<span class="home-list__thumb"></span>';
+        const poster = match?.posterPath && `https://image.tmdb.org/t/p/w92${match.posterPath}`;
         return `<li><a class="home-list__item" href="${escapeHtml(href)}">
             <span class="home-list__rank">${film.rank ?? index + 1}</span>
-            ${poster}
+            ${Utils.posterHtml(poster, 36, 'home-list__thumb')}
             <span class="home-list__text"><span class="home-list__title" title="${escapeHtml(title)}">${escapeHtml(title)}</span></span>
             <span class="home-list__value">${escapeHtml(money(film.gross))}</span>
         </a></li>`;

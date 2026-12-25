@@ -618,7 +618,8 @@ console.log('\n--- 7. Testing Caching, LRU & In-Flight Deduplication ---');
         async getPersonDetails(id) {
             networkCalls++;
             await new Promise(r => setTimeout(r, 20));
-            return { id, name: `Person ${id}` };
+            // Person 700 comes without the films: half an answer.
+            return { id, name: `Person ${id}`, combined_credits: id === 700 ? undefined : { cast: [{ id: 1, title: 'Film', media_type: 'movie' }], crew: [] } };
         }
     };
 
@@ -636,17 +637,22 @@ console.log('\n--- 7. Testing Caching, LRU & In-Flight Deduplication ---');
     assert.strictEqual(p2.name, 'Person 500');
 
     // 2. Warm cache hit (0 network calls)
-    const warmDto = await getEnrichedPersonDetails(service, 'tmdb:500');
+    const warmDto = await service.getPersonDetails('tmdb:500');
     assert.strictEqual(networkCalls, 1, 'Warm cache hit makes 0 network calls');
     assert.strictEqual(warmDto.name, 'Person 500');
 
     // 3. forceRefresh bypasses cache
-    await getEnrichedPersonDetails(service, 'tmdb:500', { forceRefresh: true });
+    await service.getPersonDetails('tmdb:500', { forceRefresh: true });
     assert.strictEqual(networkCalls, 2, 'forceRefresh issues new network request');
+
+    // An answer without a single film is shown but not kept: the next visit asks again.
+    await service.getPersonDetails('tmdb:700');
+    await service.getPersonDetails('tmdb:700');
+    assert.strictEqual(networkCalls, 4, 'an empty filmography is not kept for a week');
 
     // 4. LRU eviction (100 items limit)
     for (let i = 1; i <= 105; i++) {
-        await getEnrichedPersonDetails(service, `tmdb:${i}`);
+        await service.getPersonDetails(`tmdb:${i}`);
     }
 
     const indexRes = await mockStorage.get(service.INDEX_KEY);
@@ -1100,7 +1106,7 @@ console.log('\n--- 14. Kinopoisk Years and Types, Title Matching, Old Cache ---'
         person_details_v2_tmdb_1: { data: {} },
         person_details_v2_kp_2: { data: {} }
     });
-    const cleaner = new PersonDetailsService({ tmdbService: { async getPersonDetails() { return { id: 7, name: 'Person' }; } } });
+    const cleaner = new PersonDetailsService({ tmdbService: { async getPersonDetails() { return { id: 7, name: 'Person', combined_credits: { cast: [{ id: 1, title: 'Film', media_type: 'movie' }] } }; } } });
     await cleaner.getPersonDetails('tmdb:7', { forceRefresh: true });
     const left = await mockStorage.get(['person_details_v2_index', 'person_details_v2_tmdb_1', 'person_details_v2_kp_2']);
     assert.deepStrictEqual(Object.values(left).filter(Boolean), [], 'v2 persons and their index are gone');

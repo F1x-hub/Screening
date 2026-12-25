@@ -29,6 +29,7 @@ import {
     OPENED_KEY,
     RECHECK_MS,
     cueYear,
+    keptReview,
     recordAvailability,
     recordOpened
 } from '../src/shared/utils/yearReviewCue.js';
@@ -345,6 +346,15 @@ for (const key of ['banner_title', 'invite_text', 'banner_watch', 'banner_hide',
     assert.equal(await cueYear({ uid: 'u', count: counter(9), now: inWindow, clock, storage }), null);
     await recordAvailability('u', 2026, true, { clock, storage });
     assert.equal(await cueYear({ uid: 'u', count: counter(0), now: inWindow, clock, storage }), 2026);
+    // What the profile's banner is drawn from before the year is counted again.
+    const facts = { count: 7, posters: ['a', 'b'] };
+    assert.deepEqual(await keptReview('u', { now: inWindow, storage }), { facts: { uid: 'u', year: 2026 }, isHidden: false });
+    await recordAvailability('u', 2026, true, { facts, clock, storage });
+    assert.deepEqual(await keptReview('u', { now: inWindow, storage }), { facts: { ...facts, uid: 'u', year: 2026 }, isHidden: false });
+    await recordAvailability('u', 2026, true, { clock, storage });
+    assert.equal((await keptReview('u', { now: inWindow, storage })).facts.count, 7, 'who knows only that there is a review keeps its facts');
+    assert.equal(await keptReview('other', { now: inWindow, storage }), null);
+    assert.equal(await keptReview('u', { now: at(2026, 12, 23), storage }), null);
     await recordOpened('u', 2026, { storage });
     assert.deepEqual(storage.data[OPENED_KEY], { uid: 'u', year: 2026 });
     assert.equal(await cueYear({ uid: 'u', count: counter(9), now: inWindow, clock, storage }), null);

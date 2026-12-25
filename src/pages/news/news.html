@@ -11,7 +11,6 @@
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <!-- Controls of the settings panel (NewsSettingsPane); every rule there is class-scoped. -->
     <link rel="stylesheet" href="../settings/settings.css">
     <link rel="stylesheet" href="news.css">
@@ -20,6 +19,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -35,10 +35,10 @@
             </div>
             <div class="page-header__actions">
                 <label class="field-box field-box--sm news-search">
-                    <span class="news-search__icon" id="newsSearchIcon" aria-hidden="true"></span>
-                    <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
+                    <span class="news-search__icon" aria-hidden="true"><svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></span>
+                    <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder,aria-label]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
                 </label>
-                <button type="button" class="btn btn-sm" id="newsOpenSettings" aria-haspopup="dialog" aria-controls="newsSettingsPanel"></button>
+                <button type="button" class="btn btn-sm" id="newsOpenSettings" data-action="settings" aria-haspopup="dialog" aria-controls="newsSettingsPanel" data-i18n="[title]news.settings" title="Настройки ленты"><svg data-icon="SLIDERS" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 6H4M10 6H18M2 14H10M16 14H18"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4A2 2 0 1 0 7 8A2 2 0 1 0 7 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 11A3 3 0 1 0 13 17A3 3 0 1 0 13 11Z"/></svg><span data-i18n="news.settings_button">Настроить</span></button>
             </div>
         </header>
 
@@ -46,8 +46,8 @@
         <div class="news-layout">
             <div class="news-bar">
                 <!-- Quick filters: sections and «Моё», then the kinds of news. They change only this view. -->
-                <div class="tabs news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Раздел"></div>
-                <div class="chips news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Типы новостей"></div>
+                <div class="tabs news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Категория"></div>
+                <div class="chips chips--scroll news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Темы новостей"></div>
                 <!-- One quiet line: what the quick filters show, or what the settings hide -->
                 <p class="news-active" id="newsActive" role="status"></p>
                 <div class="banner banner--warning news-stale" id="newsStale" hidden></div>
@@ -58,14 +58,14 @@
     </main>
 
     <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->
-    <dialog class="news-panel" id="newsSettingsPanel" aria-labelledby="newsPanelTitle">
+    <dialog class="news-panel" id="newsSettingsPanel" closedby="any" aria-labelledby="newsPanelTitle">
         <div class="news-panel__inner">
             <div class="news-panel__head">
-                <h2 class="news-panel__title" id="newsPanelTitle" data-i18n="news.settings">Настроить ленту</h2>
-                <button type="button" class="icon-btn" id="newsPanelClose" aria-label="Закрыть"></button>
+                <h2 class="news-panel__title" id="newsPanelTitle" data-i18n="news.settings">Настройки ленты</h2>
+                <button type="button" class="icon-btn" id="newsPanelClose" data-i18n="[title,aria-label]news.panel_close" title="Закрыть настройки ленты" aria-label="Закрыть настройки ленты"><svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg></button>
             </div>
             <div class="news-panel__body">
-                <div class="news-settings" id="newsPanelPane" aria-busy="true"></div>
+                <div class="news-settings" id="newsPanelPane"></div>
             </div>
         </div>
     </dialog>
@@ -79,18 +79,14 @@
     <script defer src="../../shared/config/kinopoisk.config.js"></script>
     <script defer src="../../shared/config/player.config.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
     <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/services/NewsFeedService.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>
     <script defer src="../../shared/components/Navigation.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 
     <script type="module" src="news.js"></script>
 </body>

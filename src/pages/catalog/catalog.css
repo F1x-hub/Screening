@@ -19,8 +19,16 @@
     min-width: 0;
 }
 
-#catalogCountry {
-    text-transform: uppercase;
+/* A native list, before the scripts dress it: the same frame with nothing in it. */
+.catalog-control > select {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--ui-control-height);
+    border: 1px solid var(--ui-color-border-field);
+    border-radius: var(--ui-control-radius);
+    background-color: var(--ui-color-surface);
+    color: transparent;
 }
 
 .catalog-status {
@@ -43,27 +51,6 @@
 
 .catalog-grid > * {
     min-width: 0;
-}
-
-/* A card on its way: the poster, the title, the year. */
-.catalog-skeleton > .mc-skeleton {
-    display: block;
-    width: 80%;
-    height: 12px;
-    margin-top: 10px;
-    border-radius: var(--radius-md);
-}
-
-.catalog-skeleton > .mc-skeleton:first-child {
-    width: auto;
-    height: auto;
-    margin-top: 0;
-    aspect-ratio: 2 / 3;
-}
-
-.catalog-skeleton > .mc-skeleton:last-child {
-    width: 50%;
-    margin-top: var(--space-sm);
 }
 
 .catalog-more {

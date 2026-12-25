@@ -1,38 +1,56 @@
 (function (global) {
     'use strict';
     let sequence = 0;
-    const sources = new Set(['animego', 'aniliberty', 'dreamcast', 'animevost', 'vidlink', 'vidfast', 'seasonvar', 'exfs', 'kinogo', 'rutube', 'officialyt', 'collaps', 'alloha', 'veoveo', 'kodik', 'torrent', 'unknown']);
-    const types = new Set(['resolveOk', 'resolveFail', 'fallback', 'decodeFailed']);
-    const reasons = new Set(['policy', 'decode', 'aborted', 'timeout', 'network', 'http', 'unknown']);
     const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.min(value, 2100000000000) : 0;
     const nullableTime = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? number(value) : null;
+    /** Only what the metrics know by name leaves this page: no addresses, titles or texts. */
     function safeReport(report) {
-        const counters = Array.isArray(report?.counters) ? report.counters.slice(0, 336).filter(value => sources.has(value?.providerId) && types.has(value?.type) && reasons.has(value?.reason)).map(value => ({ providerId: value.providerId, type: value.type, reason: value.reason, count: number(value.count) })) : [];
-        const ttff = Array.isArray(report?.ttff) ? report.ttff.slice(0, 36).filter(value => sources.has(value?.providerId) && ['exact', 'approximate', 'unknown'].includes(value?.quality)).map(value => ({ providerId: value.providerId, quality: value.quality, count: number(value.count), meanMs: value.quality === 'unknown' ? null : number(value.meanMs), maxMs: value.quality === 'unknown' ? null : number(value.maxMs),
-            measuredCount: value.quality === 'unknown' ? 0 : number(value.measuredCount),
-            p50Ms: value.quality === 'unknown' ? null : nullableTime(value.p50Ms),
-            p95Ms: value.quality === 'unknown' ? null : nullableTime(value.p95Ms),
-            histogram: Array.from({ length: 11 }, (_, index) => value.quality === 'unknown' ? 0 : number(value.histogram?.[index])) })) : [];
-        const qoe = Array.isArray(report?.qoe) ? report.qoe.slice(0, 12).filter(value => sources.has(value?.providerId)).map(value => ({ providerId: value.providerId,
-            sessions: number(value.sessions), stallCount: number(value.stallCount), rebufferMsTotal: number(value.rebufferMsTotal), rebufferMsMax: number(value.rebufferMsMax) })) : [];
+        const { SOURCES, TYPES, REASONS } = global.PlayerMetrics;
+        const rows = (list, isKnown = () => true) => (Array.isArray(list) ? list : []).filter(row => SOURCES.has(row?.providerId) && isKnown(row));
+        const counters = rows(report?.counters, row => TYPES.has(row.type) && REASONS.has(row.reason))
+            .map(row => ({ providerId: row.providerId, type: row.type, reason: row.reason, count: number(row.count) }));
+        const ttff = rows(report?.ttff, row => ['exact', 'approximate', 'unknown'].includes(row.quality)).map(row => {
+            const isMeasured = row.quality !== 'unknown';
+            return { providerId: row.providerId, quality: row.quality, count: number(row.count),
+                meanMs: isMeasured ? number(row.meanMs) : null, maxMs: isMeasured ? number(row.maxMs) : null,
+                measuredCount: isMeasured ? number(row.measuredCount) : 0,
+                p50Ms: isMeasured ? nullableTime(row.p50Ms) : null, p95Ms: isMeasured ? nullableTime(row.p95Ms) : null,
+                histogram: Array.from({ length: 11 }, (_, index) => (isMeasured ? number(row.histogram?.[index]) : 0)) };
+        });
+        const qoe = rows(report?.qoe).map(row => ({ providerId: row.providerId, sessions: number(row.sessions),
+            stallCount: number(row.stallCount), rebufferMsTotal: number(row.rebufferMsTotal), rebufferMsMax: number(row.rebufferMsMax) }));
         return { schema: 1, retentionDays: 7, counters, ttff, qoe };
     }
+    /** One row per source, the most used first. */
+    function sourceRows({ counters, ttff, qoe }) {
+        const rows = new Map();
+        const rowOf = id => rows.get(id) || rows.set(id, { id, opened: 0, failed: 0, switched: 0, sessions: 0, pauses: 0, pausedMs: 0, firstMs: null, isRough: false }).get(id);
+        const fields = { resolveOk: 'opened', resolveFail: 'failed', searchFail: 'failed', decodeFailed: 'failed', fallback: 'switched' };
+        for (const { providerId, type, count } of counters) rowOf(providerId)[fields[type]] += count;
+        for (const { providerId, quality, meanMs } of ttff) {
+            const row = rowOf(providerId);
+            if (quality === 'exact' || (quality === 'approximate' && row.firstMs === null)) Object.assign(row, { firstMs: meanMs, isRough: quality !== 'exact' });
+        }
+        for (const { providerId, sessions, stallCount, rebufferMsTotal } of qoe) Object.assign(rowOf(providerId), { sessions, pauses: stallCount, pausedMs: rebufferMsTotal });
+        return [...rows.values()].sort((a, b) => b.opened - a.opened || b.sessions - a.sessions || b.failed + b.switched - a.failed - a.switched);
+    }
     class PlayerDiagnosticsPanel {
-        text(key, fallback) { return global.PlayerLocale?.t(key, {}, fallback) || fallback; }
+        text(key, fallback, params = {}) { return global.PlayerLocale?.t(key, params, fallback) || fallback; }
         localize() {
             if (!this.dialog) return;
             const label = this.text('diagnostics', 'Диагностика');
             this.button.setAttribute('aria-label', label); this.button.title = label;
             this.dialog.querySelector('h2').textContent = this.text('diagnostics_title', 'Диагностика плеера');
-            this.dialog.querySelector('.confirm-dialog__message').textContent = this.text('diagnostics_note', this.noteFallback);
-            this.copyButton.textContent = this.text('diagnostics_copy', 'Копировать JSON');
+            this.dialog.querySelector('.player-diagnostics-note').textContent = this.text('diagnostics_note', 'Как источники открывались за последние 7 дней. Числа хранятся только в этом браузере, в них нет названий фильмов и адресов.');
+            this.copyButton.textContent = this.text('diagnostics_copy', 'Скопировать данные');
             this.resetButton.textContent = this.text('diagnostics_reset', 'Сбросить');
-            this.dialog.querySelector('[data-action="close"]').textContent = this.text('close', 'Закрыть');
-            this.dialog.querySelector('summary').textContent = this.text('diagnostics_technical', 'Технические данные JSON');
+            this.closeButton.setAttribute('aria-label', this.text('close', 'Закрыть'));
+            this.dialog.querySelector('summary').textContent = this.text('diagnostics_technical', 'Технические данные');
             if (this.report) this.renderSummary(this.report);
         }
-        constructor({ host, playerHost, before } = {}) {
+        constructor({ host, playerHost, before, sourceName } = {}) {
             this.host = host;
+            this.sourceName = sourceName;
             this.playerHost = playerHost;
             this.before = before;
             this.generation = 0;
@@ -94,27 +112,26 @@
             button.type = 'button'; button.className = 'modal-close player-diagnostics-trigger';
             button.innerHTML = '<svg data-icon="MORE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 8.4A1.6 1.6 0 1 0 4 11.6A1.6 1.6 0 1 0 4 8.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM16 8.4A1.6 1.6 0 1 0 16 11.6A1.6 1.6 0 1 0 16 8.4Z"/></svg>';
             const dialog = doc.createElement('dialog');
-            dialog.className = 'player-diagnostics-dialog';
+            dialog.className = 'modal player-diagnostics-dialog';
+            dialog.setAttribute('closedby', 'any');
+            dialog.dataset.noFrost = ''; // The New Year frost stays off the player.
             const titleId = `playerDiagnosticsTitle${++sequence}`;
             dialog.setAttribute('aria-labelledby', titleId);
-            dialog.innerHTML = `<div class="confirm-dialog__body"><h2 class="confirm-dialog__title" id="${titleId}">Диагностика плеера</h2><p class="confirm-dialog__message">Локальная статистика за 7 дней. Без URL, названий и данных аккаунта. TTFF: exact — первый кадр; approximate — приближение; unknown — нет достоверного измерения.</p><pre class="player-diagnostics-report" tabindex="0"></pre><p class="player-diagnostics-status" role="status" aria-live="polite"></p></div><div class="confirm-dialog__footer"><button type="button" class="btn btn-secondary" data-action="copy">Копировать JSON</button><button type="button" class="btn btn-secondary" data-action="reset">Сбросить</button><button type="button" class="btn btn-secondary" data-action="close">Закрыть</button></div>`;
+            dialog.innerHTML = `<header class="modal-header"><h2 class="modal-title" id="${titleId}"></h2><button type="button" class="modal-close" data-action="close">${global.Icons?.CLOSE || '×'}</button></header>
+                <div class="modal-body"><p class="player-diagnostics-note"></p><div class="player-diagnostics-summary"></div>
+                <details><summary class="disclosure-summary"></summary><pre class="player-diagnostics-report" tabindex="0"></pre></details></div>
+                <footer class="modal-footer"><p class="player-diagnostics-status" role="status"></p><button type="button" class="btn" data-action="reset"></button><button type="button" class="btn" data-action="copy"></button></footer>`;
             this.button = button; this.dialog = dialog;
-            const details = doc.createElement('details');
-            const summary = doc.createElement('summary'); details.append(summary);
-            const output = dialog.querySelector('pre');
-            output.before(details); details.append(output);
-            this.summary = doc.createElement('div'); this.summary.className = 'player-diagnostics-summary';
-            details.before(this.summary);
-            this.output = output; this.status = dialog.querySelector('[role="status"]');
+            this.summary = dialog.querySelector('.player-diagnostics-summary');
+            this.output = dialog.querySelector('pre'); this.status = dialog.querySelector('[role="status"]');
             this.copyButton = dialog.querySelector('[data-action="copy"]');
             this.resetButton = dialog.querySelector('[data-action="reset"]');
-            this.noteFallback = dialog.querySelector('.confirm-dialog__message').textContent;
+            this.closeButton = dialog.querySelector('[data-action="close"]');
             this.localize();
             this.localeCleanup = global.PlayerLocale?.subscribe(() => this.localize());
             this.copyButton.disabled = true;
             button.addEventListener('click', () => this.open());
-            dialog.querySelector('[data-action="close"]').addEventListener('click', () => dialog.close());
-            dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.close(); });
+            this.closeButton.addEventListener('click', () => dialog.close());
             // Native dialog owns focus and Escape; do not let the page's modal
             // stack trap Tab or close the player underneath this top-layer dialog.
             dialog.addEventListener('keydown', event => {
@@ -140,7 +157,7 @@
                 this.returnFocus = doc.activeElement !== doc.body ? doc.activeElement : this.button;
                 this.dialog.showModal();
             }
-            this.dialog.querySelector('[data-action="close"]').focus();
+            this.closeButton.focus();
             await this.refresh();
         }
         async refresh() {
@@ -162,43 +179,36 @@
         }
         renderSummary(report) {
             const doc = this.host.ownerDocument;
-            this.summary.replaceChildren();
-            const add = (label, value) => {
-                const row = doc.createElement('p');
-                const title = doc.createElement('strong'); title.textContent = label;
-                row.append(title, doc.createTextNode(`: ${value}`)); this.summary.append(row);
+            const rows = sourceRows(report);
+            const make = (tag, text = '', className = '') => Object.assign(doc.createElement(tag), { textContent: text, className });
+            if (!rows.length) {
+                this.summary.replaceChildren(make('p', this.text('diagnostics_empty', 'Пока пусто. Числа появятся после первого просмотра.')));
+                return;
+            }
+            const seconds = ms => this.text('time_seconds', `${ms / 1000} с`, { count: global.Utils?.formatDecimal?.(ms / 1000) ?? (ms / 1000).toFixed(1) });
+            const nameOf = id => (id === 'torrent' ? this.text('torrent', 'Торрент') : this.sourceName?.(id) || (id === 'unknown' ? this.text('diagnostics_other', 'Другой источник') : id));
+            const line = (tag, cells) => {
+                const row = make('tr');
+                row.append(...cells.map((cell, index) => Object.assign(make(index ? tag : 'th', cell), { scope: tag === 'th' ? 'col' : index ? '' : 'row' })));
+                return row;
             };
-            const count = type => report.counters.filter(row => row.type === type).reduce((total, row) => total + row.count, 0);
-            add(this.text('diagnostics_ready_count', 'Ответов о готовности источника'), count('resolveOk'));
-            add(this.text('diagnostics_failure_count', 'Ошибок источника'), count('resolveFail') + count('decodeFailed'));
-            add(this.text('diagnostics_fallback_count', 'Переходов на другой источник'), count('fallback'));
-            const noData = this.text('diagnostics_no_data', 'Нет данных');
-            const milliseconds = value => `${Math.round(value)} ${this.text('diagnostics_ms', 'мс')}`;
-            for (const row of report.qoe.length ? report.qoe : [{ sessions: 0 }]) {
-                const prefix = row.providerId ? `${row.providerId} — ` : '';
-                add(prefix + this.text('diagnostics_qoe_sessions', 'Сессий с измерением'), row.sessions || noData);
-                add(prefix + this.text('diagnostics_stalls', 'Остановок для буферизации'), row.sessions ? row.stallCount : noData);
-                add(prefix + this.text('diagnostics_rebuffer_total', 'Всего буферизация'), row.sessions ? milliseconds(row.rebufferMsTotal) : noData);
-                add(prefix + this.text('diagnostics_rebuffer_max', 'Самая долгая буферизация'), row.sessions ? milliseconds(row.rebufferMsMax) : noData);
-            }
-            const quantiles = row => row?.measuredCount && row.p50Ms !== null && row.p95Ms !== null
-                ? `${milliseconds(row.p50Ms)} / ${milliseconds(row.p95Ms)}` : noData;
-            if (!report.ttff.length) add(this.text('diagnostics_ttff_quantiles', 'TTFF p50 / p95'), noData);
-            for (const row of report.ttff) {
-                const label = `${row.providerId} — ${this.text('diagnostics_first_frame', 'Первый кадр')}`;
-                add(label, row.quality === 'unknown'
-                    ? this.text('diagnostics_frame_unknown', 'Измерение недоступно; это не ошибка воспроизведения.')
-                    : `${Math.round(row.meanMs)} ms (${row.quality === 'approximate' ? this.text('diagnostics_approximate', 'приблизительно') : this.text('diagnostics_exact', 'измерено')})`);
-                add(`${row.providerId} (${row.quality}) — ${this.text('diagnostics_ttff_quantiles', 'TTFF p50 / p95')}`, quantiles(row));
-            }
-            add(this.text('diagnostics_quantile_label', 'Интервалы TTFF'), this.text('diagnostics_quantile_note', 'p50/p95 — верхние границы интервалов; точные и приблизительные измерения считаются отдельно.'));
+            const table = make('table');
+            table.createTHead().append(line('th', [this.text('source', 'Источник'), this.text('diagnostics_opened', 'Открылся'), this.text('diagnostics_failed', 'Сбои'),
+                this.text('diagnostics_switched', 'Сменён'), this.text('diagnostics_first_frame', 'Первый кадр'), this.text('diagnostics_stalls', 'Паузы на загрузку')]));
+            table.createTBody().append(...rows.map(row => line('td', [nameOf(row.id), row.opened, row.failed, row.switched,
+                row.firstMs === null ? '—' : `${row.isRough ? '≈ ' : ''}${seconds(row.firstMs)}`,
+                !row.sessions ? '—' : row.pauses ? `${row.pauses} · ${seconds(row.pausedMs)}` : '0'])));
+            const frame = make('div', '', 'player-diagnostics-table');
+            frame.append(table);
+            this.summary.replaceChildren(frame, ...(rows.some(row => row.firstMs === null || !row.sessions)
+                ? [make('p', this.text('diagnostics_unmeasured', '«—» значит, что измерить не удалось: источник играет в собственном окне.'))] : []));
         }
         async copy() {
             if (this.disposed || !this.json) return;
             try {
                 await global.navigator.clipboard.writeText(this.json);
-                if (!this.disposed) this.status.textContent = this.text('diagnostics_copied', 'JSON скопирован.');
-            } catch { if (!this.disposed) this.status.textContent = this.text('diagnostics_copy_failed', 'Не удалось скопировать. Выделите JSON вручную.'); }
+                if (!this.disposed) this.status.textContent = this.text('diagnostics_copied', 'Скопировано.');
+            } catch { if (!this.disposed) this.status.textContent = this.text('diagnostics_copy_failed', 'Не удалось скопировать. Выделите текст вручную.'); }
         }
         async reset() {
             if (this.disposed || this.resetButton.disabled) return;

@@ -188,7 +188,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
 
             if (!results || results.length === 0) return null;
 
-            const best = this.selectBestSearchResult(results, title, options?.altName, year);
+            const best = this.selectBestSearchResult(results, title, options?.altName, year, options?.seasonNames);
             if (!best) return null;
 
             best.parserId = this.id;
@@ -321,6 +321,21 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
     }
 
     /**
+     * The playlist item with an episode: by its own number, as a part of «1-2 серия», or by its
+     * place when the item there has no number. Null: the source does not have this episode.
+     */
+    static findEpisode(items, wanted) {
+        const numberOf = SeasonvarParser.extractEpisodeNumber;
+        const holds = item => {
+            const [, from, to] = /(\d+)\s*[-–—]\s*(\d+)\s*(?:сери|эпизод|episode)/i.exec(item?.name || item?.title || '') || [];
+            return Number(from) <= wanted && wanted <= Number(to);
+        };
+        const byPlace = items[wanted - 1];
+        return items.find(item => numberOf(item) === wanted) || items.find(holds)
+            || (byPlace && numberOf(byPlace) === null ? byPlace : null);
+    }
+
+    /**
      * Render Seasonvar's custom player with episode & translation selectors.
      * @param {HTMLElement} container
      * @param {Array} sources - Episode list
@@ -338,24 +353,20 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         const lifecycle = typeof window !== 'undefined' ? window.PlayerSourceLifecycle : null;
 
         if (!sources || sources.length === 0) {
-            if (isRenderCurrent()) {
-                lifecycle?.setState(container, 'unavailable', {
-                    message: 'Серии не найдены.',
-                    onRetry: options.onRetry,
-                    onResearch: options.onResearch
-                });
-            }
-            return false;
+            return isRenderCurrent() && this.showLoadFailure(container, options);
         }
 
         let episodes = sources;
         let translations = options.translations || sources?.translations || null;
         let seasons = options.seasons || null;
 
-        if (options.broadcastSelection && (!seasons?.some(season =>
-            Number(season.season_number) === Number(options.resolvedSeasonNumber ?? options.season)))) {
-            lifecycle?.setState(container, 'unavailable', { message: 'Сезон из программы эфира недоступен на источнике.' });
-            return false;
+        const wantedSeason = options.resolvedSeasonNumber ?? options.season;
+        if (options.broadcastSelection || (seasons && wantedSeason != null)) {
+            // A page that lists no seasons is the only one of its title.
+            const isOnlySeason = !options.broadcastSelection && !seasons.length && Number(wantedSeason) === 1;
+            if (!isOnlySeason && !seasons?.some(season => Number(season.season_number) === Number(wantedSeason))) {
+                return this.showMissingEpisode(container, options);
+            }
         }
 
         // --- CANONICAL SEASON SELECTION ---
@@ -369,7 +380,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         }
 
         // Fallback: Check saved progress only if no explicit selection exists
-        if (options.movieId && !activeSeasonUrl && !options.resolvedEpisodeUrl && options.season == null && options.episode == null && typeof options.resolvedTimestamp === 'undefined') {
+        if (options.movieId && !activeSeasonUrl && options.season == null && options.episode == null && typeof options.resolvedTimestamp === 'undefined') {
             try {
                 // Check saved progress
                 const key = `watching_progress_${options.movieId}`;
@@ -414,29 +425,17 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         ));
 
         if (needSeasonFetch) {
-            try {
-                 const seriesInfo = await this.getSeriesInfo(activeSeasonUrl);
-                 if (!isRenderCurrent()) return false;
-                 if (options.broadcastSelection && !seriesInfo?.episodes?.length) {
-                     lifecycle?.setState(container, 'unavailable', { message: 'Серия из программы эфира недоступна на источнике.' });
-                     return false;
-                 }
-                 if (seriesInfo && seriesInfo.episodes) {
-                     episodes = seriesInfo.episodes.map(ep => ({
-                        name: ep.title,
-                        url: ep.url,
-                        type: 'video',
-                        subtitle: ep.subtitle
-                    }));
-                    translations = seriesInfo.translations || null;
-                 }
-            } catch (err) {
-                console.error(`[${this.name}] Failed to load target season`, err);
-                if (options.broadcastSelection) {
-                    lifecycle?.setState(container, 'unavailable', { message: 'Сезон из программы эфира не удалось загрузить.' });
-                    return false;
-                }
-            }
+            const seriesInfo = await this.getSeriesInfo(activeSeasonUrl).catch(() => null); // It logs its own failure.
+            if (!isRenderCurrent()) return false;
+            // The list at hand is of another season: its episodes never stand in for these.
+            if (!seriesInfo?.episodes?.length) return this.showLoadFailure(container, options);
+            episodes = seriesInfo.episodes.map(ep => ({
+                name: ep.title,
+                url: ep.url,
+                type: 'video',
+                subtitle: ep.subtitle
+            }));
+            translations = seriesInfo.translations || null;
         } else if ((!translations || translations.length === 0) && activeSeasonUrl) {
             const cachedInfo = this.getCachedDiscoveryValue(this.seriesInfoCache, this.normalizePageUrl(activeSeasonUrl));
             if (cachedInfo?.translations?.length) {
@@ -476,22 +475,12 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         }
 
         // --- CANONICAL EPISODE SELECTION ---
-        let targetEpisode = null;
-        if (options.resolvedEpisodeUrl) {
-            targetEpisode = episodes.find(e => e.url === options.resolvedEpisodeUrl);
-        }
-        if (!targetEpisode && (options.resolvedEpisodeNumber != null || options.episode != null)) {
-            const targetEpNum = Number(options.resolvedEpisodeNumber ?? options.episode);
-            targetEpisode = episodes.find(e => this.extractEpisodeNumber(e) === targetEpNum);
-            if (!options.broadcastSelection && !targetEpisode && targetEpNum > 0 && targetEpNum <= episodes.length) {
-                targetEpisode = episodes[targetEpNum - 1];
-            }
-        }
-
-        if (options.broadcastSelection && (!targetEpisode || this.extractEpisodeNumber(targetEpisode)
-            !== Number(options.resolvedEpisodeNumber ?? options.episode))) {
-            lifecycle?.setState(container, 'unavailable', { message: 'Серия из программы эфира недоступна на источнике.' });
-            return false;
+        const wantedEpisode = options.resolvedEpisodeNumber ?? options.episode;
+        const targetEpisode = wantedEpisode == null ? null : SeasonvarParser.findEpisode(episodes, Number(wantedEpisode));
+        // The programme of «Эфир» names an episode exactly: no place in the list stands in for it.
+        if (options.broadcastSelection ? this.extractEpisodeNumber(targetEpisode) !== Number(wantedEpisode)
+            : wantedEpisode != null && !targetEpisode) {
+            return this.showMissingEpisode(container, options);
         }
         const firstEp = targetEpisode || episodes[0] || { name: '', url: '' };
 
@@ -542,11 +531,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
 
         if (!firstEp?.url || (!firstEp.url.startsWith('http://') && !firstEp.url.startsWith('https://'))) {
             console.error('[SeasonvarParser] Invalid or missing stream URL for target episode:', firstEp);
-            lifecycle?.setState(container, 'error', {
-                message: 'Источник серии недоступен.',
-                onRetry: () => this.renderPlayer(container, sources, options)
-            });
-            return false;
+            return this.showLoadFailure(container, options);
         }
 
         // Episode URLs are decoded from the provider playlist; the scheme is
@@ -583,7 +568,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
             onStuck: () => {
                 if ((options.isRequestCurrent && !options.isRequestCurrent()) || !videoElement.isConnected) return;
                 lifecycle?.setState(container, 'error', {
-                    message: 'Видео остановилось и не продолжается.',
+                    message: this.text('source_stopped', 'Видео остановилось и не продолжается.'),
                     onRetry: () => this.renderPlayer(container, sources, options)
                 });
                 options.onLifecycleState?.('error', { reason: 'playback-stalled', parserId: this.id });
@@ -662,11 +647,6 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
 
     _attachListeners(container, options) {
         const video = typeof document !== 'undefined' ? document.getElementById('seasonvarVideo') : null;
-        const lifecycle = typeof window !== 'undefined' ? window.PlayerSourceLifecycle : null;
-        const setSourceState = (state, stateOptions = {}) => {
-            if (options.isRequestCurrent && !options.isRequestCurrent()) return;
-            lifecycle?.setState(container, state, stateOptions);
-        };
 
         // 1. Voiceover items
         const voiceoverItems = container.querySelectorAll('.seasonvar-voiceover-item');
@@ -677,47 +657,38 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
                  const requestId = this.beginSelectionRequest();
                  
                  const currentVideo = document.getElementById('seasonvarVideo') || document.querySelector('video');
-                 const savedTime = currentVideo ? currentVideo.currentTime : 0;
-                 
+
                  // Visual update
                  const previousActive = container.querySelector('.seasonvar-voiceover-item.active');
                  voiceoverItems.forEach(vi => vi.classList.remove('active'));
                  item.classList.add('active');
-                 setSourceState('loading', { message: 'Меняем перевод…' });
+                 // The film goes on in the former dub, and a notice says why.
+                 const refuse = message => {
+                     item.classList.remove('active');
+                     previousActive?.classList.add('active');
+                     window.Utils?.showToast?.(message, 'info');
+                 };
+                 const names = { dub: item.textContent.trim() };
                  
                  try {
-                     if (!this.fetchAndParsePlaylist) {
-                         if (previousActive) {
-                             item.classList.remove('active');
-                             previousActive.classList.add('active');
-                         }
-                         throw new Error('Translation playlist loader is unavailable');
-                     }
-                     
                      const newEpisodes = await this.fetchAndParsePlaylist(url);
 
                      if (!this.isSelectionRequestCurrent(requestId)) return;
+                     if (!newEpisodes.length) return refuse(this.text('dub_failed', 'Озвучка «{dub}» не открылась.', names));
 
                      // Find current episode number / index
                      const currentEpNum = container.__seasonvarPlaybackState?.activeEpisodeNumber ?? options.resolvedEpisodeNumber ?? options.episode ?? 1;
                      
                      // Pick matching episode in new translation (Part 27 & 28)
-                     const newEpIndex = newEpisodes.findIndex(ep => this.extractEpisodeNumber(ep) === Number(currentEpNum));
-                     const newEp = newEpisodes[newEpIndex];
-                     if (!newEp) {
-                         item.classList.remove('active');
-                         previousActive?.classList.add('active');
-                         setSourceState('unavailable', { message: 'Выбранная озвучка не содержит текущую серию.' });
-                         return;
-                     }
-                     
-                     if (!newEp) throw new Error('Translation has no playable episodes');
+                     const newEp = SeasonvarParser.findEpisode(newEpisodes, Number(currentEpNum));
+                     if (!newEp) return refuse(this.text('dub_without_episode', 'В озвучке «{dub}» этой серии нет.', names));
                      
                      // Swap source
                      this._isVoiceoverChange = true;
-                     this._voiceoverSavedTime = savedTime;
                      
                      if (currentVideo) {
+                         this._voiceoverSavedTime = currentVideo.currentTime;
+                         window.HlsPlaybackFactory?.holdPicture?.(currentVideo);
                          currentVideo.pause();
                          currentVideo.src = newEp.url;
                          this._updateVideoSubtitles(currentVideo, newEp.subtitle);
@@ -734,7 +705,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
                              seasonNumber: container.__seasonvarPlaybackState.activeSeasonNumber
                          }));
                          container.__seasonvarPlaybackState.activeEpisodeUrl = newEp.url;
-                         container.__seasonvarPlaybackState.activeEpisodeNumber = this.extractEpisodeNumber(newEp);
+                         container.__seasonvarPlaybackState.activeEpisodeNumber = Number(currentEpNum);
                          if (container.__seasonvarPlaybackState.translations) {
                              container.__seasonvarPlaybackState.translations.forEach(t => {
                                  t.active = (t.url === url);
@@ -743,7 +714,6 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
                          this._postPlaybackState(container.__seasonvarPlaybackState);
                      }
                      
-                     setSourceState('ready');
                      const translationId = item.getAttribute('data-id');
                      if (options.movieId && translationId && window.WatchPreferences?.patch) {
                          void window.WatchPreferences.patch(options.movieId, { providers: { seasonvar: { translationId } } }).catch(() => {});
@@ -753,14 +723,7 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
                      if (!this.isSelectionRequestCurrent(requestId)) return;
                      console.error('[SeasonvarParser] Failed to switch translation', err);
                      this._isVoiceoverChange = false;
-                     if (previousActive) {
-                        item.classList.remove('active');
-                        previousActive.classList.add('active');
-                     }
-                     setSourceState('error', {
-                         message: 'Не удалось сменить перевод.',
-                         onRetry: () => item.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-                     });
+                     refuse(this.text('dub_failed', 'Озвучка «{dub}» не открылась.', names));
                  }
             });
         });
@@ -829,14 +792,8 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
             let targetSource = null;
             let targetTimestamp = Number(options.resolvedTimestamp) || 0;
 
-            if (hasCanonicalSelection) {
-                // Canonical selection is already mounted by renderPlayer.
-                // Do NOT query storage or override mounted episode with legacy provider restore.
-                if (options.resolvedEpisodeUrl) {
-                    targetSource = sources.find(s => s.url === options.resolvedEpisodeUrl) || null;
-                }
-            } else {
-                // Legacy fallback path: only if no canonical selection exists
+            if (!hasCanonicalSelection) {
+                // Legacy fallback path: a canonical selection is already mounted by renderPlayer.
                 const key = `watching_progress_${movieId}`;
                 const result = await new Promise(resolve => chrome.storage.local.get([key], resolve));
                 const progress = result[key];
@@ -923,33 +880,35 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
             .trim();
     }
 
+    /**
+     * The title itself, then with its season («Джек Ричер (3 сезон)»), with a remark in brackets («Клиника (США)»),
+     * after the name of its franchise («Джек Ричер» for «Ричер»). Other words after the title make it another
+     * show: «Гарри Поттер: Турнир факультетов Хогвартса».
+     */
     getSearchTitleScore(foundTitle, targetTitle) {
         const found = this.normalizeSearchTitle(foundTitle);
         const target = this.normalizeSearchTitle(targetTitle);
         if (!found || !target) return 0;
         if (found === target) return 1000;
-
-        const foundWords = found.split(' ');
-        const targetWords = target.split(' ');
-        const hasAllTargetWords = targetWords.every(word => foundWords.includes(word));
-        if (!hasAllTargetWords) return 0;
-
-        // Whole-word matches are valid when the provider adds a season suffix
-        // or a franchise prefix (e.g. "Джек Ричер" for "Ричер").
-        if (foundWords.slice(0, targetWords.length).join(' ') === target) return 900;
-        return 800;
+        if (found.startsWith(`${target} `) && /^(?:(?:\d+|[ivx]+|сезон[а-я]*|seasons?|и|and)(?: |$))+$/.test(found.slice(target.length + 1))) return 900;
+        if (this.normalizeSearchTitle(String(foundTitle).replace(/\([^)]*\)/g, ' ')) === target) return 850;
+        return found.endsWith(` ${target}`) ? 800 : 0;
     }
 
-    selectBestSearchResult(results, title, altName = '', year = null) {
+    /** @param {string[]} [seasonNames] names of the show's seasons: Seasonvar may list a season under its own */
+    selectBestSearchResult(results, title, altName = '', year = null, seasonNames = []) {
         if (!Array.isArray(results) || results.length === 0) return null;
 
-        const targetTitles = [title, altName].filter(Boolean);
         const targetYear = Number(year);
+        const seasons = new Set((seasonNames || []).map(name => this.normalizeSearchTitle(name)).filter(Boolean));
         const ranked = results.map((result, index) => {
-            const titleScore = Math.max(
-                ...targetTitles.map(target => this.getSearchTitleScore(result.title, target)),
-                ...targetTitles.map(target => this.getSearchTitleScore(result.originalTitle, target))
-            );
+            const own = this.getSearchTitleScore(result.title, title);
+            const original = this.getSearchTitleScore(result.originalTitle, altName);
+            let titleScore = Math.max(own, original,
+                this.getSearchTitleScore(result.title, altName), this.getSearchTitleScore(result.originalTitle, title));
+            // A franchise's name stands before both titles: «Creating the World of Harry Potter» is another show.
+            if (titleScore === 800 && altName && result.originalTitle && !(own && original)) titleScore = 0;
+            if (titleScore < 950 && seasons.has(this.normalizeSearchTitle(result.title))) titleScore = 950;
             const resultYear = Number(result.year);
             const yearScore = Number.isFinite(targetYear) && Number.isFinite(resultYear)
                 ? (resultYear === targetYear ? 20 : -Math.min(20, Math.abs(resultYear - targetYear)))
@@ -1241,6 +1200,11 @@ class SeasonvarParser extends (typeof BaseParserService !== 'undefined' ? BasePa
         });
         
         return result;
+    }
+
+    /** The seasons' names come with the full record of a show, after the first search; they make it another one. */
+    getSearchCacheKey(title, year, options = {}) {
+        return [super.getSearchCacheKey(title, year, options), ...(options?.seasonNames || [])].join('_');
     }
 
     /**

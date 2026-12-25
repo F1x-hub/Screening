@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
 
 // «Мини-игры» page: GamesModal in page mode, routed by the URL hash, and the bar's links to it.
@@ -23,8 +24,13 @@ window.HTMLElement.prototype.getClientRects = function getClientRects() {
     return this.style?.display === 'none' ? [] : [{ width: 1, height: 1 }];
 };
 
+const { ConfirmDialog } = createRequire(import.meta.url)('../src/shared/components/ConfirmDialog.js');
 const { GamesModal } = await import('../src/shared/components/GamesModal.js');
 const doc = window.document;
+const answer = (button) => {
+    ConfirmDialog.getElement().querySelector(`[data-confirm-dialog="${button}"]`).click();
+    return settle();
+};
 const pressKey = (key, target = doc) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true }));
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
@@ -71,9 +77,41 @@ assert.equal(overlay.classList.contains('active'), true, 'the page stays open');
 page.switchGame('snake');
 page.game.score = 40;
 doc.getElementById('gamesBackBtn').click();
-assert.equal(doc.getElementById('gamesCloseConfirm').hidden, false, 'leaving a round with points asks first');
-doc.getElementById('gamesCloseConfirmBtn').click();
+assert.equal(ConfirmDialog.isOpen(), true, 'leaving a round with points asks first');
+await answer('confirm');
 assert.equal(page.activeGame, null, 'confirming returns to the catalogue');
+
+// The other games in the rail drop the round as well, so they ask the same question.
+page.switchGame('tetris');
+page.game.score = 40;
+const round = page.game;
+doc.getElementById('tabSnake').click();
+assert.equal(ConfirmDialog.isOpen(), true, 'another game in the rail asks before the round is dropped');
+assert.equal(round.isPaused, true, 'the round waits for the answer');
+await answer('cancel');
+assert.equal(page.game, round, 'the round goes on after «Продолжить»');
+assert.equal(round.isPaused, false);
+doc.getElementById('tabTetris').click();
+assert.equal(ConfirmDialog.isOpen(), false, 'the game that is already open has nothing to ask');
+const chessLink = new window.MouseEvent('click', { bubbles: true, cancelable: true });
+doc.querySelector('.games-rail-links a').dispatchEvent(chessLink);
+assert.equal(chessLink.defaultPrevented, true, 'a game with a page of its own waits for the answer too');
+await answer('cancel');
+doc.getElementById('tabSnake').click();
+await answer('confirm');
+assert.equal(page.activeGame, 'snake', 'the other game opens after the answer');
+doc.getElementById('tab2048').click();
+assert.equal(page.activeGame, '2048', 'a fresh round has nothing to lose');
+
+// Back in the browser leaves at once and takes an open question away.
+page.game.score = 8;
+doc.getElementById('gamesBackBtn').click();
+assert.equal(ConfirmDialog.isOpen(), true);
+location.hash = '';
+page.openFromHash();
+await settle();
+assert.equal(ConfirmDialog.isOpen(), false);
+assert.equal(page.activeGame, null);
 
 // The address opens a game directly (games.html#2048), and an unknown hash shows the catalogue.
 location.hash = '2048';

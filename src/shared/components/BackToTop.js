@@ -22,11 +22,13 @@ class BackToTop {
         button.id = BackToTop.BUTTON_ID;
         button.type = 'button';
         button.className = 'back-to-top';
-        button.setAttribute('aria-label', 'Наверх');
+        // translatePage() writes both again when the language arrives later or changes.
+        button.dataset.i18n = '[title,aria-label]app.to_top';
+        button.title = globalThis.i18n?.get('app.to_top') ?? 'Наверх';
+        button.setAttribute('aria-label', button.title);
         button.setAttribute('aria-hidden', 'true');
         button.disabled = true;
         button.tabIndex = -1;
-        button.title = 'Наверх';
         button.innerHTML = `
             <svg data-icon="ARROW_UP" aria-hidden="true" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16V4M5 9L10 4L15 9"/></svg>
         `;

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { pageScript } = require('./helpers/i18n.cjs');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
@@ -10,8 +11,7 @@ function fixture(page, className) {
         url: `https://extension.test/src/pages/${page}/${page}.html`, runScripts: 'outside-only', pretendToBeVisual: true
     });
     const window = dom.window;
-    window.eval(read('src/shared/i18n/locales.js').replace('export const locales', 'const locales') + '\nwindow.testLocales = locales;');
-    window.eval(read('src/shared/i18n/I18n.js').replace(/^import .*;\r?\n/gm, '').replace('export const i18n', 'const i18n').replace('export { I18n };', '').replace('this.locales = locales;', 'this.locales = window.testLocales;'));
+    window.eval(pageScript);
     window.i18n.currentLocale = 'ru';
     window.i18n.translatePage();
     for (const file of ['src/shared/utils/Utils.js', 'src/shared/config/discoveryFilters.js', 'src/shared/components/FilterControls.js', 'src/shared/components/SortControl.js']) window.eval(read(file));
@@ -193,7 +193,7 @@ function checkRatingsRange() {
         h.manager.initDoubleSlider(h.element('avgRatingFrom'), h.element('avgRatingTo'), h.element('avgRatingMinDisplay'), h.element('avgRatingMaxDisplay'), h.element('avgRatingRange'), (from, to) => { commits++; result = [from, to]; });
         event(h, h.element('avgRatingFrom'), 'input', 7.4);
         assert.equal(commits, 0);
-        assert.equal(h.element('avgRatingMinDisplay').textContent, '7.4');
+        assert.equal(h.element('avgRatingMinDisplay').textContent, '7,4');
         event(h, h.element('avgRatingFrom'), 'change');
         assert.equal(commits, 1);
         assert.deepEqual(result, [7.4, 10]);
@@ -205,8 +205,10 @@ function checkRatingsRange() {
     } finally { h.dom.window.close(); }
 }
 
-function checkCatalogRange() {
+async function checkCatalogRange() {
     const h = fixture('catalog', 'CatalogPage');
+    // The arrows of a year go one by one: the list is asked for once they rest.
+    const rest = () => new Promise(resolve => setTimeout(resolve, 300));
     try {
         h.window.IntersectionObserver = class { observe() {} };
         const { manager, element, window } = h;
@@ -220,10 +222,15 @@ function checkCatalogRange() {
         event(h, manager.elements.yearFrom, 'input', 2001);
         assert.equal(loads, 0);
         event(h, manager.elements.yearFrom, 'change');
+        event(h, manager.elements.yearFrom, 'change', 2002);
+        event(h, manager.elements.yearFrom, 'change', 2001);
+        assert.equal(loads, 0);
+        await rest();
         assert.equal(loads, 1);
         assert.equal(manager.state.yearFrom, '2001');
         assert.equal(new URL(window.location.href).searchParams.get('yearFrom'), '2001');
         event(h, manager.elements.yearFrom, 'change', '');
+        await rest();
         assert.equal(loads, 2);
         assert.equal(manager.state.yearFrom, '');
         assert.equal(new URL(window.location.href).searchParams.has('yearFrom'), false, 'Clearing year removes query constraint');
@@ -233,5 +240,6 @@ function checkCatalogRange() {
 checkRandom();
 checkSearch();
 checkRatingsRange();
-checkCatalogRange();
-console.log('Discovery filter integration passed: real shared choices/ranges with Random/Search payload, persistence, locale, reset and Ratings/Catalog commit contracts (JSDOM fixtures).');
+checkCatalogRange().then(() => {
+    console.log('Discovery filter integration passed: real shared choices/ranges with Random/Search payload, persistence, locale, reset and Ratings/Catalog commit contracts (JSDOM fixtures).');
+});

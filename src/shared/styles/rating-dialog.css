@@ -1,40 +1,8 @@
-/* Rating dialog (RatingDialog.js), the same on Movie Details and Ratings.
+/* Rating dialog (RatingDialog.js), the same on Movie Details, on Ratings and in the popup.
    A .modal with a still of the film over its title; surfaces are solid.
    Franchise rating icons are a documented colour exception (docs/design-system.md). */
 
-/* JS flips display synchronously; allow-discrete keeps the
-   box rendered for the fade-out. */
-.rating-dialog-overlay {
-    position: fixed; inset: 0;
-    background: var(--ui-color-scrim);
-    z-index: calc(var(--z-modal) + 10);
-    display: flex; align-items: center; justify-content: center;
-    opacity: 1;
-    transition: opacity var(--motion-duration-menu) var(--motion-ease-out), display var(--motion-duration-menu) allow-discrete;
-}
-
-.rating-dialog-overlay > .modal {
-    transition: transform var(--motion-duration-menu) cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.rating-dialog-overlay[style*="display: none"] {
-    opacity: 0;
-    pointer-events: none;
-}
-
-.rating-dialog-overlay[style*="display: none"] > .modal {
-    transform: translateY(6px) scale(0.985);
-}
-
-@starting-style {
-    .rating-dialog-overlay {
-        opacity: 0;
-    }
-}
-
-.rating-dialog-overlay [hidden] {
-    display: none !important;
-}
+.modal-overlay.rating-dialog-overlay { z-index: calc(var(--z-modal) + 10); }
 
 .rating-modal-redesign {
     width: min(480px, calc(100vw - 32px));
@@ -65,15 +33,25 @@
     flex-shrink: 0;
 }
 
-/* Poster Section */
+/* The still under the title of the film. A title of several lines makes it higher. */
 .rating-poster-container {
     position: relative;
-    width: 100%;
-    height: 180px;
-    overflow: hidden;
+    display: grid;
+    align-items: end;
+    min-height: 180px;
+    transition: min-height var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+
+.rating-poster-container:has(> .rating-modal-poster[hidden]) { min-height: 0; }
+
+/* Room for the texts, which open together with this. */
+.rating-modal-body:has(.review-container.is-open) .rating-poster-container {
+    min-height: 108px;
 }
 
 .rating-modal-poster {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -83,17 +61,9 @@
 }
 
 .rating-movie-info-overlay {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    right: 0;
+    position: relative;
     padding: 16px 20px;
-    background: transparent;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
     text-align: center;
-    z-index: 2;
 }
 
 .rating-movie-title {
@@ -144,16 +114,18 @@
     color: var(--ui-color-interactive-hover);
 }
 
+/* Ten buttons stay in one row no wider than the texts under it: in a narrow dialog the gaps go first,
+   then the room around the stars, or the size of the franchise pictures. */
 .stars-wrapper {
     display: flex;
-    gap: 4px;
+    gap: clamp(0px, calc((100cqi - 320px) / 9), 4px);
 }
 
 .star-rating-btn {
     background: none;
     border: none;
     cursor: var(--cursor-pointer, pointer);
-    padding: 4px;
+    padding: 4px clamp(0px, calc(5cqi - 12px), 4px);
     color: var(--ui-color-content-subtle);
     outline: none;
     position: relative;
@@ -171,8 +143,8 @@
 
 .star-rating-btn.spiderman-rating-btn .spiderman-rating-icon {
     display: block;
-    width: 28px;
-    height: 28px;
+    width: clamp(23px, calc(10cqi - 9px), 28px);
+    aspect-ratio: 1;
     background: center / contain no-repeat url('../assets/icons/ratings/spiderman-rating-inactive.svg');
 }
 
@@ -187,8 +159,8 @@
 
 .star-rating-btn.starwars-rating-btn .starwars-rating-icon {
     display: block;
-    width: 38px;
-    height: 38px;
+    width: min(38px, calc(10cqi - 5px));
+    aspect-ratio: 1;
     background: center / contain no-repeat url('../assets/icons/ratings/starwars-rating-inactive.svg');
 }
 
@@ -201,19 +173,8 @@
     transform: scale(1.10);
 }
 
-@media (max-width: 480px) {
-    .star-rating-btn.starwars-rating-btn .starwars-rating-icon {
-        width: 30px;
-        height: 30px;
-    }
-    .star-rating-btn.starwars-rating-btn {
-        padding: 1px;
-    }
-}
-
-/* Iron Man, Avengers, Superman and Dune: one 32px size for all four sets. In a
-   narrow dialog it shrinks, so ten buttons (2px padding) and nine 4px gaps stay
-   in one row down to 20px icons. */
+/* Iron Man, Avengers, Superman and Dune: one 32px size for all four sets, in a
+   narrow dialog down to 20px. */
 .star-rating-btn:has(> .franchise-rating-icon) {
     padding: 2px;
 }
@@ -279,10 +240,6 @@
     border-radius: var(--radius-sm);
 }
 
-.star-rating-btn:active {
-    transform: scale(0.96);
-}
-
 @media (hover: hover) and (pointer: fine) {
     .star-rating-btn:hover {
         transform: scale(1.12);
@@ -305,14 +262,28 @@
     width: 100%;
 }
 
-.review-container {
-    margin-top: 12px;
-    grid-template-rows: 0fr;
-    transition: grid-template-rows var(--motion-duration-disclosure) var(--motion-ease-out), display var(--motion-duration-disclosure) allow-discrete;
+/* What is typed and not stored yet. */
+.rating-draft {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
 }
-.review-container.is-open { grid-template-rows: 1fr; }
+
+/* Closed it takes no room and is `inert`. It opens with a motion in an open window only: one that comes up with
+   the texts has its height at once. */
+.review-container {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows var(--motion-duration-disclosure) var(--motion-ease-out);
+}
+/* From the height of the button it takes the place of. */
+.review-container.is-open { grid-template-rows: 1fr; min-height: var(--ui-control-height); }
 .review-content { min-height: 0; overflow: hidden; }
-@starting-style { .review-container.is-open { grid-template-rows: 0fr; } }
+.review-content > :first-child { margin-top: 12px; }
 
 .review-textarea {
     display: block;

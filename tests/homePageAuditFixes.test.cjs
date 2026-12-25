@@ -127,20 +127,14 @@ async function run() {
     assert.deepEqual(trendingTvPages.filter(page => page > 2), [3]);
     assert.ok(fresh.films.every(card => !('backdrop' in card) && !('description' in card)), 'cache omits unused fields');
 
-    // HomeDataController shares one bookmarks read between both tiers,
-    // caches rating statistics, and ranks community picks by votes.
-    const calls = { favorites: [], counts: 0, ratingStats: 0, community: null };
+    // One list of bookmarks and one of ratings make the rows and the numbers; community picks are ranked by votes.
+    let communityAsked = null;
     const fm = {
-        getFavoriteService: () => ({
-            getFavorites: async (uid, status) => {
-                calls.favorites.push(status);
-                return Array.from({ length: status === 'watching' ? 8 : 3 }, (_, index) => ({ id: `${status}-${index}` }));
-            },
-            getFavoritesCount: async () => { calls.counts++; return 0; }
-        }),
+        getFavoriteService: () => ({}),
+        getRatingService: () => new (require('../src/shared/services/RatingService.js'))({}),
         getMovieCacheService: () => ({
             getMoviesByAvgRating: async options => {
-                calls.community = options;
+                communityAsked = options;
                 return {
                     movies: [
                         { id: 'single', avgRating: 10, ratingsCount: 1 },
@@ -150,51 +144,52 @@ async function run() {
                         { id: 'low', avgRating: 5, ratingsCount: 30 }
                     ]
                 };
-            }
+            },
+            getMostRatedMovies: async () => [],
+            getLocalCachedMovies: async () => ({})
         }),
         getHomeCacheService: () => ({}),
         getKinopoiskService: () => ({})
     };
-    const controllerSandbox = {
-        console,
-        chrome: { storage: { local: createStorage() } },
-        window: {},
-        ProfileService: class {
-            async getRatingsStatistics() {
-                calls.ratingStats++;
-                return { totalRatings: 12, averageRating: 7.25 };
-            }
-        }
-    };
+    const controllerSandbox = { console, chrome: { storage: { local: createStorage() } }, window: {}, ProgressService: require('../src/shared/services/ProgressService.js').ProgressService };
     controllerSandbox.window = controllerSandbox;
     const HomeDataController = loadClassicScript('src/pages/home/HomeDataController.js', 'HomeDataController', controllerSandbox);
     const controller = new HomeDataController(fm);
-    const [personal, dashboard] = await Promise.all([
-        controller.fetchPersonalData('user-1'),
-        controller.fetchDashboardData('user-1')
-    ]);
-    assert.deepEqual([...calls.favorites].sort(), ['plan_to_watch', 'watching'], 'each bookmark list is read once');
-    assert.equal(calls.counts, 0, 'dashboard counts come from the shared lists');
+    const bookmarks = ['watching', 'plan_to_watch', 'watched'].flatMap((status, list) => (
+        Array.from({ length: [8, 3, 2][list] }, (_, index) => ({ movieId: list * 100 + index + 1, status, createdAt: index }))));
+    const personal = await controller.getPersonalRows('user-1', bookmarks);
     assert.equal(personal.watching.length, 8, 'eight bookmarks fit in the fourteen-card preview');
-    assert.equal(personal.watchingTotal, 8);
-    assert.equal(dashboard.stats.watchingCount, 8);
-    assert.equal(dashboard.stats.totalRatings, 12);
-    assert.equal(calls.community.limit, 24);
-    assert.deepEqual(Array.from(dashboard.communityTop, movie => movie.id), ['popular', 'good', 'single', 'mid', 'low']);
-
-    await controller.fetchDashboardData('user-1');
-    assert.equal(calls.ratingStats, 1, 'rating statistics are cached between loads');
-    const servicesBefore = controller.homeMovieNavigationService;
+    assert.deepEqual([personal.watchingTotal, personal.watchlistTotal, personal.hasContent], [8, 3, true]);
+    assert.deepEqual(Array.from(personal.watchlist, item => item.movieId), [103, 102, 101], 'the last added first');
+    // A film left in its credits is not offered for continuing; a finished episode still leads to the next one.
+    await controllerSandbox.chrome.storage.local.set({
+        watching_progress_1: { timestamp: 7000, duration: 7200 },
+        watching_progress_2: { season: 1, episode: 3, timestamp: 2390, duration: 2400, completed: true }
+    });
+    const unfinished = (await controller.getPersonalRows('user-1', bookmarks)).watching;
+    assert.deepEqual(Array.from(unfinished, item => item.movieId).sort(), [2, 3, 4, 5, 6, 7, 8]);
+    const ratings = [
+        { id: 'user-1_1', userId: 'user-1', movieId: 1, rating: '9' },
+        { id: 'legacy', userId: 'user-1', movieId: 1, rating: 2 },
+        { id: 'user-1_2', userId: 'user-1', movieId: 2, rating: 6 }
+    ];
+    assert.deepEqual({ ...controller.getOwnNumbers(ratings, bookmarks) }, { totalRatings: 2, averageRating: 7.5, watchingCount: 8 }, 'one score for a film');
+    assert.deepEqual({ ...controller.getOwnNumbers(null, null) }, { totalRatings: '—', averageRating: '—', watchingCount: '—' });
+    assert.deepEqual({ ...controller.getOwnNumbers([], []) }, { totalRatings: 0, averageRating: '—', watchingCount: 0 });
+    assert.deepEqual(Array.from(await controller.getCommunityTop(), movie => movie.id), ['popular', 'good', 'single', 'mid', 'low']);
+    assert.equal(communityAsked.limit, 24);
+    const servicesBefore = controller.ratingService;
     controller.initServices();
-    assert.equal(controller.homeMovieNavigationService, servicesBefore, 'services are not recreated per call');
+    assert.equal(controller.ratingService, servicesBefore, 'services are not recreated per call');
 
     // Renderer escapes provider data, lazy-loads posters, and uses w500 heroes.
     let lastCardOptions = null;
     const rendererSandbox = {
         console,
         window: {},
-        chrome: { runtime: { getURL: value => `chrome-extension://id/${value}` } },
-        MovieCard: { create: (data, options) => { lastCardOptions = options; return {}; } }
+        Utils: Object.assign(Object.create(require('../src/shared/utils/Utils.js')), { filmUrl: film => `film.html?year=${film.year}` }),
+        TMDBService,
+        MovieCard: { create: (data, options) => { lastCardOptions = options; return {}; }, featuredRatingBadge: () => '' }
     };
     rendererSandbox.window = rendererSandbox;
     const HomeRenderer = loadClassicScript('src/pages/home/HomeRenderer.js', 'HomeRenderer', rendererSandbox);

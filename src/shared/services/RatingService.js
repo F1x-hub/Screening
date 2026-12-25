@@ -3,9 +3,17 @@
  * Handles user ratings, average calculations, and rating feeds
  */
 class RatingService {
+    static DRAFT_PREFIX = 'rating_draft_v1_';
+    // The ratings of a person as this browser keeps them; sign-out removes every `profile_cache_` key.
+    static STORE_PREFIX = 'profile_cache_ratings_';
+    static STORE_LIMIT = 6;
+    static REUSE_MS = 60 * 1000;
+
     constructor(firebaseManager) {
+        this.firebaseManager = firebaseManager;
         this.db = firebaseManager.db;
         this.collection = 'ratings';
+        this.userRatings = new Map(); // userId -> { promise, at }
     }
 
     getRatingConfig() {
@@ -93,9 +101,6 @@ class RatingService {
             const candidate = {
                 ...rating,
                 _isCanonicalRating: isCanonical,
-                _ratingQueryPreference: Number.isInteger(rating?._ratingQueryPreference)
-                    ? rating._ratingQueryPreference
-                    : Number.MAX_SAFE_INTEGER,
                 _ratingTimestampMillis: this.getRatingTimestampMillis(rating)
             };
             const current = currentByUserAndMovie.get(key);
@@ -103,150 +108,281 @@ class RatingService {
             if (!current
                 || (candidate._isCanonicalRating && !current._isCanonicalRating)
                 || (candidate._isCanonicalRating === current._isCanonicalRating
-                    && (candidate._ratingQueryPreference < current._ratingQueryPreference
-                        || (candidate._ratingQueryPreference === current._ratingQueryPreference
-                            && (candidate._ratingTimestampMillis > current._ratingTimestampMillis
-                                || (candidate._ratingTimestampMillis === current._ratingTimestampMillis
-                                    && candidate.id > current.id)))))) {
+                    && (candidate._ratingTimestampMillis > current._ratingTimestampMillis
+                        || (candidate._ratingTimestampMillis === current._ratingTimestampMillis
+                            && candidate.id > current.id)))) {
                 currentByUserAndMovie.set(key, candidate);
             }
         }
 
         return [...currentByUserAndMovie.values()].map(({
             _isCanonicalRating,
-            _ratingQueryPreference,
             _ratingTimestampMillis,
             ...rating
         }) => rating);
     }
 
-    /**
-     * Drop the popup's recent-ratings cache after a rating change.
-     *
-     * The Ratings page cache (`ratings_cache_{uid}`) is intentionally kept: that page
-     * renders it instantly and always revalidates from Firestore in the background,
-     * so deleting it only replaced the instant first screen with a full loader.
-     * Removing one known key also avoids reading all of chrome.storage.local.
-     */
-    /**
-     * The popup's ratings cache service, or null on a page that does not load
-     * RatingsCacheService.js (most pages, the movie page among them, rate titles without it).
-     */
-    getLoadedRatingsCacheService() {
-        if (typeof RatingsCacheService !== 'function' || typeof window === 'undefined') return null;
-        return window.firebaseManager?.getRatingsCacheService?.() || null;
-    }
+    // ---------- the ratings of a person ----------
 
     /**
-     * Removes the popup's ratings cache keys when its service is not loaded. Same keys as
-     * RatingsCacheService.clearCache and clearRatingTextCache: every `recent_ratings_*`
-     * snapshot, plus the average-ratings cache unless `keepAverages`.
+     * Every rating of a person as it is stored, read at most once a minute; whoever asks meanwhile shares
+     * the read. This browser keeps them, so a later visit asks only for the ratings changed since the newest
+     * change it knows (`updatedAt`, or `contentUpdatedAt` of an edited text) and for their number; another
+     * number means that one was deleted elsewhere, and all of them are read again.
+     * Anyone may read ratings, so nothing here waits for the sign-in.
+     * @param {string} userId
+     * @returns {Promise<Object[]>} rejects when the database does not answer
      */
-    async clearRatingsCacheStorage({ keepAverages = false } = {}) {
-        if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
-        const storage = chrome.storage.local;
-        const allKeys = typeof storage.getKeys === 'function'
-            ? await storage.getKeys().catch(async () => Object.keys((await storage.get(null)) || {}))
-            : Object.keys((await storage.get(null)) || {});
-        const keys = allKeys.filter(key => key.startsWith('recent_ratings_'));
-        if (!keepAverages) keys.push('average_ratings_cache', 'average_ratings_timestamp');
-        if (keys.length > 0) await storage.remove(keys);
+    loadUserRatings(userId) {
+        const known = this.userRatings.get(userId);
+        if (known && Date.now() - known.at < RatingService.REUSE_MS) return known.promise;
+        const entry = { promise: this.readUserRatings(userId), at: Date.now() };
+        this.userRatings.set(userId, entry);
+        entry.promise.catch(() => {
+            if (this.userRatings.get(userId) === entry) this.userRatings.delete(userId);
+        });
+        return entry.promise;
     }
 
-    async invalidateRatingsCache(userId = null) {
-        try {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                await chrome.storage.local.remove('recent_ratings_cache');
-                // Home caches the user's rating statistics briefly; a rating
-                // write must not leave its counters stale.
-                if (userId) await chrome.storage.local.remove(`home_rating_stats_v1_${userId}`);
+    /** The next `loadUserRatings` asks the database. */
+    forgetUserRatings(userId) {
+        this.userRatings.delete(userId);
+    }
+
+    async readUserRatings(userId) {
+        const kept = await this.readKeptRatings(userId);
+        if (kept) {
+            try {
+                const ratings = await this.refreshRatings(userId, kept);
+                if (ratings) return ratings;
+            } catch (error) {
+                // A database that is silent now would be silent to the whole read too.
+                if (error?.code === 'unavailable') throw error;
+                console.warn('[RatingService] The kept ratings were not refreshed, reading all of them:', error);
             }
-            // Every rating write passes here (save, review edit, delete): achievements may have moved.
-            if (userId) globalThis.firebaseManager?.markAchievementsPending?.(userId);
+        }
+        const ratings = await this.queryRatings(userId);
+        await this.keepRatings(userId, ratings);
+        return ratings;
+    }
+
+    /** The kept ratings with what changed since; null when they cannot be trusted. */
+    async refreshRatings(userId, { ratings, syncedAt }) {
+        const [changed, edited, total] = await Promise.all([
+            this.queryRatings(userId, 'updatedAt', syncedAt),
+            this.queryRatings(userId, 'contentUpdatedAt', syncedAt),
+            this.firebaseManager.countDocuments(this.collection, { field: 'userId', value: userId })
+        ]);
+        const byId = new Map([...ratings, ...changed, ...edited].map(rating => [rating.id, rating]));
+        if (byId.size !== total) return null;
+        const fresh = [...byId.values()];
+        if (changed.length || edited.length) await this.keepRatings(userId, fresh);
+        return fresh;
+    }
+
+    async queryRatings(userId, changedField, since) {
+        const { rows } = await this.firebaseManager.queryFields(this.collection, {
+            where: [['userId', '==', userId], ...(changedField ? [[changedField, '>=', new Date(since)]] : [])]
+        });
+        // A light read brings times as text; whoever shows ratings expects those of the SDK.
+        for (const row of rows) {
+            for (const name of ['createdAt', 'updatedAt', 'contentUpdatedAt', 'favoritedAt']) {
+                if (row[name]) row[name] = firebase.firestore.Timestamp.fromMillis(Date.parse(row[name]));
+            }
+        }
+        return rows;
+    }
+
+    static storeKey(userId) {
+        return `${RatingService.STORE_PREFIX}${userId}`;
+    }
+
+    // Firestore Timestamps survive chrome.storage as {__ts: [seconds, nanoseconds]}.
+    static packRating(rating) {
+        return Object.fromEntries(Object.entries(rating).map(([name, value]) => [name,
+            typeof value?.toMillis === 'function' ? { __ts: [value.seconds, value.nanoseconds || 0] } : value]));
+    }
+
+    static unpackRating(rating) {
+        return Object.fromEntries(Object.entries(rating).map(([name, value]) => [name,
+            Array.isArray(value?.__ts) ? new firebase.firestore.Timestamp(...value.__ts) : value]));
+    }
+
+    /** What this browser keeps of a person's ratings, or of the `isWanted` ones: `{ ratings, syncedAt }`, or null. */
+    async readKeptRatings(userId, isWanted = () => true) {
+        const key = RatingService.storeKey(userId);
+        const kept = (await chrome.storage.local.get(key))[key];
+        return kept?.v === 1 && kept.syncedAt > 0 && Array.isArray(kept.ratings)
+            ? { syncedAt: kept.syncedAt, ratings: kept.ratings.filter(isWanted).map(RatingService.unpackRating) }
+            : null;
+    }
+
+    /** The kept score of one film, null without one. Kept texts may be old, so they are left undefined: not known. */
+    async readKeptRating(userId, movieId) {
+        const kept = await this.readKeptRatings(userId, item => Number(item.movieId) === Number(movieId));
+        const [rating] = this.getCurrentRatings(kept?.ratings || []);
+        return rating ? { id: rating.id, rating: rating.rating, comment: undefined, review: undefined } : null;
+    }
+
+    async keepRatings(userId, ratings) {
+        const key = RatingService.storeKey(userId);
+        const syncedAt = Math.max(0, ...ratings.flatMap(({ updatedAt, contentUpdatedAt, createdAt }) => (
+            [updatedAt, contentUpdatedAt, createdAt].map(time => time?.toMillis?.() || 0))));
+        try {
+            if (!syncedAt) {
+                await chrome.storage.local.remove(key);
+                return;
+            }
+            await chrome.storage.local.set({ [key]: { v: 1, syncedAt, savedAt: Date.now(), ratings: ratings.map(RatingService.packRating) } });
+            // One's own ratings and those of the last few people whose profile was open.
+            const own = RatingService.storeKey(this.firebaseManager.getCurrentUser?.()?.uid);
+            const others = (await chrome.storage.local.getKeys()).filter(name => name.startsWith(RatingService.STORE_PREFIX) && name !== own);
+            if (others.length < RatingService.STORE_LIMIT) return;
+            const newestFirst = Object.entries(await chrome.storage.local.get(others)).sort(([, a], [, b]) => (b?.savedAt || 0) - (a?.savedAt || 0));
+            await chrome.storage.local.remove(newestFirst.slice(RatingService.STORE_LIMIT - 1).map(([name]) => name));
+        } catch (error) {
+            console.warn('[RatingService] The ratings were not kept:', error);
+        }
+    }
+
+    /** The kept ratings follow a write of this browser: cards show the score before the database is asked. */
+    async changeKeptRating(userId, { id, movieId, rating }) {
+        const key = RatingService.storeKey(userId);
+        const kept = (await chrome.storage.local.get(key))[key];
+        if (!Array.isArray(kept?.ratings)) return;
+        const others = kept.ratings.filter(item => item.id !== id);
+        // A new one is the newest until the database tells its time.
+        const stored = kept.ratings.find(item => item.id === id) || { createdAt: { __ts: [Math.floor(Date.now() / 1000), 0] } };
+        const ratings = rating ? [...others, { ...stored, id, userId, movieId, rating }] : others;
+        await chrome.storage.local.set({ [key]: { ...kept, ratings } });
+    }
+
+    /** One rating for a film, the newest first. */
+    newestFirst(ratings) {
+        const created = ({ createdAt }) => this.getRatingTimestampMillis({ createdAt });
+        return this.getCurrentRatings(ratings).sort((a, b) => created(b) - created(a));
+    }
+
+    /** Film ID -> score, one for a film. */
+    scoresOf(ratings) {
+        return new Map(this.getCurrentRatings(ratings)
+            .map(({ movieId, rating }) => [String(Number(movieId)), Number(rating) || 0])
+            .filter(([movieId, score]) => Number(movieId) > 0 && score > 0));
+    }
+
+    /**
+     * The scores a person gave, a Map of film ID -> 1–10, for the marks on cards. `draw` gets those this
+     * browser keeps at once, and again whenever the database or another tab has other ones.
+     * @param {string} userId
+     * @param {(scores: Map<string, number>) => void} draw
+     * @param {Map<string, number>} [drawn] - what the page shows already
+     * @returns {Promise<void>} when the database has answered; rejects when it does not
+     */
+    async followScores(userId, draw, drawn = null) {
+        const key = RatingService.storeKey(userId);
+        const show = ratings => {
+            const scores = this.scoresOf(ratings);
+            if (drawn?.size === scores.size && [...scores].every(([movieId, score]) => drawn.get(movieId) === score)) return;
+            drawn = scores;
+            draw(scores);
+        };
+        chrome.storage.onChanged.addListener((changes, area) => {
+            if (area === 'local' && changes[key]?.newValue) show(changes[key].newValue.ratings.map(RatingService.unpackRating));
+        });
+        const kept = await this.readKeptRatings(userId);
+        if (kept) show(kept.ratings);
+        show(await this.loadUserRatings(userId));
+    }
+
+    /** The same scores for a choice made once: the kept ones, refreshed behind it, or the database's when there are none. */
+    async getScores(userId) {
+        const kept = await this.readKeptRatings(userId);
+        const read = this.loadUserRatings(userId);
+        if (!kept) return this.scoresOf(await read);
+        read.catch(error => console.warn('[RatingService] The kept ratings were not refreshed:', error));
+        return this.scoresOf(kept.ratings);
+    }
+
+    /** Drops the lists of recent ratings the popup keeps (RatingsCacheService). */
+    async clearRatingsCacheStorage() {
+        const lists = (await chrome.storage.local.getKeys()).filter(key => key.startsWith('recent_ratings_'));
+        if (lists.length) await chrome.storage.local.remove(lists);
+    }
+
+    /**
+     * Every change of a rating passes here: the ratings this browser keeps follow it, the popup's lists go
+     * and the achievements may have moved. The Ratings page keeps its copy (`ratings_cache_{uid}`): it
+     * opens with it and always reads the fresh list behind.
+     * @param {string} userId
+     * @param {{id: string, movieId?: number, rating?: number}} [changed] - without a score it was deleted
+     */
+    async invalidateRatingsCache(userId, changed = null) {
+        try {
+            this.forgetUserRatings(userId);
+            globalThis.firebaseManager?.markAchievementsPending?.(userId);
+            // Only the popup has the class; a list it is reading now must not be kept either.
+            const lists = typeof RatingsCacheService === 'function' ? window.firebaseManager.getRatingsCacheService() : null;
+            await Promise.all([
+                lists ? lists.clearCache() : this.clearRatingsCacheStorage(),
+                changed && this.changeKeptRating(userId, changed)
+            ]);
         } catch (error) {
             console.warn('RatingService: Failed to invalidate cache', error);
         }
     }
 
-    /**
-     * Clear all cached average ratings from chrome.storage.local
-     * These are stored under keys like 'averageRatings_...' by getBatchMovieAverageRatings
-     */
-    async invalidateAverageRatingsCache(movieId = null) {
-        try {
-            if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-                if (movieId) {
-                    const result = await chrome.storage.local.get(['average_ratings_dict']);
-                    const dict = result.average_ratings_dict || {};
-                    if (dict[movieId]) {
-                        delete dict[movieId];
-                        await chrome.storage.local.set({ average_ratings_dict: dict });
-                        console.log(`RatingService: Invalidated average rating cache for movie ${movieId}`);
-                    }
-                } else {
-                    await chrome.storage.local.remove(['average_ratings_dict']);
-                    console.log('RatingService: Invalidated entire average ratings cache');
-                }
-            }
-        } catch (error) {
-            console.warn('RatingService: Failed to invalidate average ratings cache', error);
-        }
+    /** Where the rating dialog keeps what a film's rating has not stored yet (localStorage). */
+    draftKey(userId, movieId) {
+        return `${RatingService.DRAFT_PREFIX}${userId}_${movieId}`;
     }
 
-    async migrateAverageRatingsCache() {
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return {};
-            
-            const storage = chrome.storage.local;
-            let allData = null;
-            if (typeof storage.getKeys === 'function') {
-                const legacyKeys = (await storage.getKeys().catch(() => null))
-                    ?.filter(key => key.startsWith('averageRatings_'));
-                if (Array.isArray(legacyKeys)) {
-                    if (legacyKeys.length === 0) return {};
-                    allData = await storage.get(legacyKeys);
-                }
-            }
-            if (!allData) {
-                allData = await storage.get(null);
-            }
-            const newDict = {};
-            const keysToRemove = [];
-
-            Object.keys(allData).forEach(key => {
-                if (key.startsWith('averageRatings_') && !key.endsWith('_timestamp')) {
-                    const averages = allData[key];
-                    const timestamp = allData[`${key}_timestamp`] || Date.now();
-                    
-                    if (averages && typeof averages === 'object') {
-                        Object.keys(averages).forEach(movieId => {
-                            const val = averages[movieId];
-                            if (val && typeof val === 'object') {
-                                newDict[movieId] = {
-                                    average: val.average || 0,
-                                    count: val.count || 0,
-                                    updatedAt: timestamp
-                                };
-                            }
-                        });
-                    }
-                    keysToRemove.push(key);
-                    keysToRemove.push(`${key}_timestamp`);
-                }
-            });
-
-            if (Object.keys(newDict).length > 0) {
-                await chrome.storage.local.set({ average_ratings_dict: newDict });
-                if (keysToRemove.length > 0) {
-                    await chrome.storage.local.remove(keysToRemove);
-                }
-                console.log(`RatingService: Successfully migrated legacy average ratings cache into average_ratings_dict. Removed legacy keys: ${keysToRemove.length}`);
-            }
-            return newDict;
-        } catch (error) {
-            console.error('RatingService: Failed to migrate average ratings cache:', error);
-            return {};
+    /**
+     * Stores what the rating dialog asked for: the texts alone, or the rating with the texts
+     * that were changed.
+     * @param {Object} user - the signed-in user
+     * @param {number} movieId - Kinopoisk movie ID
+     * @param {Object|null} movieData - Movie data to cache
+     * @param {Object} request - see RatingDialog.js
+     * @returns {Promise<Object>} the rating as it is stored
+     */
+    async saveRequest(user, movieId, movieData, request) {
+        const { rating, comment, review, existingId, ratingChanged, commentChanged, reviewChanged } = request;
+        const reviewPatch = reviewChanged ? { review } : {};
+        if (existingId && !ratingChanged) {
+            return this.updateRatingText(user.uid, existingId, commentChanged ? { comment, ...reviewPatch } : reviewPatch);
         }
+        const profile = await this.firebaseManager.getUserService().getUserProfile(user.uid);
+        // A dialog opened before Firebase confirmed the sign-in knows only whose it is.
+        const account = this.firebaseManager.getCurrentUser() || user;
+        return this.addOrUpdateRating(
+            user.uid, Utils.getDisplayName(profile, account), profile?.photoURL || account.photoURL || '',
+            movieId, rating, commentChanged ? comment : null, movieData, reviewPatch
+        );
+    }
+
+    /**
+     * Ends the saves of a page that was closed before the server answered: the rating dialog
+     * keeps the request in the film's draft. A save that still runs in another tab holds the
+     * lock of its film, and its request is gone when the lock is free.
+     */
+    async finishSaves(user) {
+        const prefix = this.draftKey(user.uid, '');
+        const keys = Object.keys(localStorage).filter(key => key.startsWith(prefix));
+        await Promise.all(keys.map(key => navigator.locks.request(key, async () => {
+            const text = localStorage.getItem(key);
+            const { request, ...draft } = JSON.parse(text) || {};
+            if (!request) return;
+            // Written again meanwhile: the draft of a newer choice.
+            const isSame = () => localStorage.getItem(key) === text;
+            try {
+                await this.saveRequest(user, Number(key.slice(prefix.length)), null, request);
+                if (isSame()) localStorage.removeItem(key);
+            } catch (error) {
+                // Refused for good: the choice stays in the dialog as a draft. Anything else is
+                // tried again by the next page.
+                if (error.cause?.code === 'permission-denied' && isSame()) localStorage.setItem(key, JSON.stringify(draft));
+            }
+        })));
     }
 
     /**
@@ -256,7 +392,7 @@ class RatingService {
      * @param {string} userPhoto - User photo URL
      * @param {number} movieId - Kinopoisk movie ID
      * @param {number} rating - Rating (1-10)
-     * @param {string} comment - Optional comment (max 500 chars)
+     * @param {string|null} comment - Optional comment (max 500 chars); null keeps the stored one
      * @param {Object} movieData - Movie data to cache (optional)
      * @param {Object} options - Optional presence-based fields, including review
      * @returns {Promise<Object>} - Created/updated rating
@@ -275,19 +411,23 @@ class RatingService {
                 throw new Error('Rating must be an integer between 1 and 10');
             }
 
-            const normalizedComment = config.normalizeComment(comment === null || comment === undefined ? '' : String(comment));
+            // null: the comment was not edited, so the stored one stays as it is.
+            const keepComment = comment === null;
+            const normalizedComment = config.normalizeComment(keepComment || comment === undefined ? '' : String(comment));
             const hasReviewOption = Boolean(options && typeof options === 'object'
                 && Object.prototype.hasOwnProperty.call(options, 'review'));
             const normalizedReview = hasReviewOption ? this.normalizeReviewForWrite(options.review) : null;
 
             const canonicalRatingId = this.getRatingDocumentId(userId, movieId);
-            // Legacy documents stay updateable until the separately approved
-            // data migration runs. New ratings always use the canonical ID.
-            const existingRating = await this.getRating(userId, movieId);
-            
+            const [existingRating, resolvedMovieData] = await Promise.all([
+                // Legacy documents stay updateable until the separately approved
+                // data migration runs. New ratings always use the canonical ID.
+                this.getRating(userId, movieId),
+                this.resolveMovieDataForRating(movieId, movieData)
+            ]);
+
             const ratingVal = Number(rating);
             const ratingRef = this.db.collection(this.collection).doc(existingRating?.id || canonicalRatingId);
-            const resolvedMovieData = await this.resolveMovieDataForRating(movieId, movieData);
 
             let result;
 
@@ -308,6 +448,7 @@ class RatingService {
                 };
 
                 const actualExistingData = ratingDoc.exists ? ratingDoc.data() : null;
+                if (keepComment && actualExistingData) ratingData.comment = actualExistingData.comment || '';
 
                 // Retire display metadata from the former aggregate model without
                 // reading or changing the independent private episode document.
@@ -341,41 +482,14 @@ class RatingService {
                 }
             });
 
-            // Always cache movie metadata when rating to ensure name, poster, and flags are set in Firestore
-            if (resolvedMovieData) {
-                try {
-                    const movieCacheService = window.firebaseManager?.getMovieCacheService();
-                    if (movieCacheService) {
-                        await movieCacheService.cacheMovie(resolvedMovieData, true);
-                        console.log('Movie cached after rating:', resolvedMovieData.name || resolvedMovieData.kinopoiskId);
-                    }
-                } catch (cacheError) {
-                    console.warn('Failed to cache movie after rating:', cacheError.message);
-                }
-            }
-
-            // Invalidate ratings cache when a new rating is added/updated
-            try {
-                const ratingsCacheService = this.getLoadedRatingsCacheService();
-                if (ratingsCacheService) await ratingsCacheService.clearCache();
-                else await this.clearRatingsCacheStorage();
-            } catch (cacheError) {
-                console.warn('Failed to clear ratings cache after rating update:', cacheError.message);
-            }
-
-            // Invalidate average ratings cache (getBatchMovieAverageRatings uses its own cache)
-            try {
-                await this.invalidateAverageRatingsCache(movieId);
-            } catch (cacheError) {
-                console.warn('Failed to clear average ratings cache after rating update:', cacheError.message);
-            }
-
-            // Invalidate cache
-            await this.invalidateRatingsCache(userId);
-
-            // «Оценка → Просмотрено». Every rating save passes here; a failed bookmark
-            // write never fails the saved rating.
-            const bookmarkChange = await this.applyBookmarkRule(userId, movieId, resolvedMovieData || movieData);
+            // The rating is stored. What follows from it runs side by side, and none of it
+            // can fail the save.
+            const [bookmarkChange] = await Promise.all([
+                // «Оценка → Просмотрено»: every rating save passes here.
+                this.applyBookmarkRule(userId, movieId, resolvedMovieData || movieData),
+                this.cacheRatedMovie(resolvedMovieData),
+                this.invalidateRatingsCache(userId, { id: ratingRef.id, movieId, rating: ratingVal })
+            ]);
             if (bookmarkChange) result.bookmarkChange = bookmarkChange;
 
             this.syncExternalRating(movieId, resolvedMovieData || movieData, ratingVal);
@@ -384,6 +498,16 @@ class RatingService {
         } catch (error) {
             console.error('Error adding/updating rating:', error);
             throw new Error(`Failed to save rating: ${error.message}`, { cause: error });
+        }
+    }
+
+    /** Keeps the name, poster and flags of a rated film in Firestore. */
+    async cacheRatedMovie(movieData) {
+        if (!movieData) return;
+        try {
+            await window.firebaseManager?.getMovieCacheService()?.cacheMovie(movieData, true);
+        } catch (error) {
+            console.warn('Failed to cache movie after rating:', error.message);
         }
     }
 
@@ -406,7 +530,6 @@ class RatingService {
                     window.dispatchEvent(new CustomEvent('bookmarks:changed', {
                         detail: { movieId: Number(movieId), status, previousStatus, source: 'rating' }
                     }));
-                    window.navigation?.updateCounts?.();
                 } catch { /* no window */ }
             };
             announce(change.status, change.previousStatus);
@@ -489,27 +612,11 @@ class RatingService {
                 result = this.toRatingViewModel({ id: ratingRef.id, ...current, ...updates }, { includeReview: true });
             });
 
-            await this.invalidateRatingTextCaches(userId, ratingId);
+            await this.invalidateRatingsCache(userId);
             return result;
         } catch (error) {
             console.error('Error updating rating text:', error);
             throw new Error(`Failed to update rating text: ${error.message}`, { cause: error });
-        }
-    }
-
-    async invalidateRatingTextCaches(userId = null, ratingId = null) {
-        try {
-            const ratingsCacheService = this.getLoadedRatingsCacheService();
-            if (ratingsCacheService?.clearRatingTextCache) {
-                await ratingsCacheService.clearRatingTextCache(userId, ratingId);
-            } else if (ratingsCacheService?.clearCache) {
-                await ratingsCacheService.clearCache(userId);
-            } else {
-                await this.clearRatingsCacheStorage({ keepAverages: true });
-            }
-            await this.invalidateRatingsCache(userId);
-        } catch (error) {
-            console.warn('RatingService: Failed to invalidate rating text caches', error);
         }
     }
 
@@ -534,6 +641,7 @@ class RatingService {
         delete normalized._cacheExpired;
         delete normalized.cachedAt;
         delete normalized.lastUpdated;
+        delete normalized.updatedAt; // the Cloud Function's own, and light reads bring it as text
         delete normalized.hasRatings;
         delete normalized.hasCommunityRating;
         delete normalized.ratingsCount;
@@ -585,246 +693,52 @@ class RatingService {
     }
 
     /**
-     * Get user's rating for a specific movie
+     * The user's rating of a film. Throws when the database did not answer.
      * @param {string} userId - User ID
      * @param {number} movieId - Kinopoisk movie ID
-     * @returns {Promise<Object|null>} - User's rating or null
+     * @returns {Promise<Object|null>} - the rating, null without one
      */
     async getRating(userId, movieId) {
-        try {
-            const normalizedMovieId = Number(movieId);
-            const canonicalRatingId = this.getRatingDocumentId(userId, normalizedMovieId);
-            const canonicalSnapshot = await this.db.collection(this.collection).doc(canonicalRatingId).get();
+        const normalizedMovieId = Number(movieId);
+        const canonicalRatingId = this.getRatingDocumentId(userId, normalizedMovieId);
+        const canonicalSnapshot = await this.db.collection(this.collection).doc(canonicalRatingId).get();
 
-            if (canonicalSnapshot.exists) {
-                return { id: canonicalSnapshot.id, ...canonicalSnapshot.data() };
-            }
-
-            const movieIdCandidates = [...new Set([
-                normalizedMovieId,
-                String(movieId)
-            ])].filter(candidate => candidate !== 'NaN' && candidate !== undefined);
-
-            const matchingRatings = [];
-            for (const movieIdCandidate of movieIdCandidates) {
-                const query = this.db.collection(this.collection)
-                    .where('userId', '==', userId)
-                    .where('movieId', '==', movieIdCandidate);
-
-                const results = await query.get();
-                results.forEach(doc => matchingRatings.push({ id: doc.id, ...doc.data() }));
-            }
-
-            return this.getCurrentRatings(matchingRatings)[0] || null;
-        } catch (error) {
-            console.error('Error getting user rating:', error);
-            return null;
-        }
-    }
-
-    /**
-     * Get a user's ratings for a set of movies without issuing one query per movie.
-     * Numeric IDs are canonical, but a second string-ID query preserves compatibility
-     * with legacy rating documents. Results are keyed by normalized numeric ID.
-     * @param {string} userId - User ID
-     * @param {Array<number|string>} movieIds - Kinopoisk movie IDs
-     * @returns {Promise<Map<string, Object>>} - Ratings keyed by normalized movie ID
-     */
-    async getUserRatingsForMovies(userId, movieIds) {
-        const ratingsByMovieId = new Map();
-
-        if (!userId || !Array.isArray(movieIds) || movieIds.length === 0) {
-            return ratingsByMovieId;
+        if (canonicalSnapshot.exists) {
+            return { id: canonicalSnapshot.id, ...canonicalSnapshot.data() };
         }
 
-        const normalizedMovieIds = [...new Set(
-            movieIds
-                .map(movieId => Number(movieId))
-                .filter(movieId => Number.isInteger(movieId) && movieId > 0)
-        )];
+        const movieIdCandidates = [...new Set([
+            normalizedMovieId,
+            String(movieId)
+        ])].filter(candidate => candidate !== 'NaN' && candidate !== undefined);
 
-        if (normalizedMovieIds.length === 0) return ratingsByMovieId;
-
-        const queryChunkSize = 30;
-        const requests = [];
-
-        for (let index = 0; index < normalizedMovieIds.length; index += queryChunkSize) {
-            const chunk = normalizedMovieIds.slice(index, index + queryChunkSize);
-            requests.push({
-                preference: 0,
-                values: chunk
-            });
-            requests.push({
-                preference: 1,
-                values: chunk.map(String)
-            });
-        }
-
-        const settledRequests = await Promise.allSettled(requests.map(({ values }) => (
-            this.db.collection(this.collection)
-                .where('userId', '==', userId)
-                .where('movieId', 'in', values)
-                .get()
-        )));
-
-        const queriedRatings = [];
-        settledRequests.forEach((result, index) => {
-            if (result.status !== 'fulfilled') return;
-            result.value.forEach(doc => queriedRatings.push({
-                id: doc.id,
-                ...doc.data(),
-                _ratingQueryPreference: requests[index].preference
-            }));
-        });
-
-        this.getCurrentRatings(queriedRatings, userId).forEach(data => {
-            const normalizedMovieId = Number(data?.movieId);
-            if (!Number.isInteger(normalizedMovieId) || normalizedMovieId <= 0) return;
-            ratingsByMovieId.set(String(normalizedMovieId), this.toRatingViewModel(data));
-        });
-
-        const rejectedRequests = settledRequests.filter(result => result.status === 'rejected');
-        if (rejectedRequests.length > 0) {
-            console.warn('[RatingService] Some batch personal-rating queries failed:', {
-                userId,
-                rejectedRequests: rejectedRequests.length,
-                requestedMovies: normalizedMovieIds.length,
-                resolvedRatings: ratingsByMovieId.size
-            });
-        }
-
-        return ratingsByMovieId;
-    }
-
-    /**
-     * Get average rating for a movie
-     * @param {number} movieId - Kinopoisk movie ID
-     * @returns {Promise<Object>} - Average rating and count
-     */
-    async getMovieAverageRating(movieId) {
-        const startTime = performance.now();
-        try {
-            const queryStart = performance.now();
+        const matchingRatings = [];
+        for (const movieIdCandidate of movieIdCandidates) {
             const query = this.db.collection(this.collection)
-                .where('movieId', '==', movieId);
+                .where('userId', '==', userId)
+                .where('movieId', '==', movieIdCandidate);
 
             const results = await query.get();
-            const queryTime = Math.round(performance.now() - queryStart);
-            
-            if (results.empty) {
-                const totalTime = Math.round(performance.now() - startTime);
-                if (totalTime > 50) {
-                    console.log(`⏱️ [RatingService] getMovieAverageRating(${movieId}): ${totalTime}ms (empty)`);
-                }
-                return { average: 0, count: 0 };
-            }
-
-            const calcStart = performance.now();
-            const currentRatings = this.getCurrentRatings(results.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-            const totalRating = currentRatings.reduce((sum, data) => sum + Number(data.rating), 0);
-            const count = currentRatings.length;
-
-            const average = count > 0 ? Math.round((totalRating / count) * 10) / 10 : 0;
-            const calcTime = Math.round(performance.now() - calcStart);
-            
-            const totalTime = Math.round(performance.now() - startTime);
-            if (totalTime > 100) {
-                console.log(`⏱️ [RatingService] getMovieAverageRating(${movieId}): ${totalTime}ms (query: ${queryTime}ms, calc: ${calcTime}ms, count: ${count})`);
-            }
-
-            return { average, count };
-        } catch (error) {
-            const totalTime = Math.round(performance.now() - startTime);
-            console.error(`❌ [RatingService] Error getting movie average rating for ${movieId} (${totalTime}ms):`, error);
-            return { average: 0, count: 0 };
+            results.forEach(doc => matchingRatings.push({ id: doc.id, ...doc.data() }));
         }
-    }
 
-    /**
-     * Get average ratings for multiple movies in batch (optimized)
-     * @param {Array<number>} movieIds - Array of Kinopoisk movie IDs
-     * @returns {Promise<Object>} - Map of movieId to {average, count}
-     */
-    async getBatchMovieAverageRatings(movieIds) {
-        const startTime = performance.now();
-        console.group('[RatingService] getBatchMovieAverageRatings');
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) {
-                return await this.fetchAverageRatingsFromFirestore(movieIds);
-            }
-
-            // Read the dict cache
-            let result = await chrome.storage.local.get(['average_ratings_dict']);
-            let dict = result.average_ratings_dict;
-
-            // If empty, run migration
-            if (!dict || Object.keys(dict).length === 0) {
-                dict = await this.migrateAverageRatingsCache();
-            }
-
-            const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
-            const now = Date.now();
-            const averages = {};
-            const cacheMissIds = [];
-
-            movieIds.forEach(id => {
-                const cached = dict[id];
-                if (cached && (now - cached.updatedAt) < CACHE_DURATION) {
-                    averages[id] = {
-                        average: cached.average,
-                        count: cached.count
-                    };
-                } else {
-                    cacheMissIds.push(id);
-                }
-            });
-
-            if (cacheMissIds.length > 0) {
-                console.log(`[RatingService] Cache miss for ${cacheMissIds.length} of ${movieIds.length} movies. Fetching from Firestore...`);
-                const freshAverages = await this.fetchAverageRatingsFromFirestore(cacheMissIds);
-                
-                // Merge fresh averages into dict
-                Object.keys(freshAverages).forEach(id => {
-                    dict[id] = {
-                        average: freshAverages[id].average,
-                        count: freshAverages[id].count,
-                        updatedAt: now
-                    };
-                    averages[id] = freshAverages[id];
-                });
-
-                // Write dict back to storage
-                await chrome.storage.local.set({ average_ratings_dict: dict });
-            } else {
-                console.log(`[RatingService] Using cached average ratings. Time: ${(performance.now() - startTime).toFixed(2)}ms`);
-            }
-
-            console.groupEnd();
-            return averages;
-        } catch (error) {
-            console.error('[RatingService] Error batch loading average ratings:', error);
-            console.groupEnd();
-            
-            // Fallback: return empty averages
-            const averages = {};
-            for (const movieId of movieIds) {
-                averages[movieId] = { average: 0, count: 0 };
-            }
-            return averages;
-        }
+        return this.getCurrentRatings(matchingRatings)[0] || null;
     }
 
     /**
      * Load the current (deduplicated) rating documents for several movies.
      * Numeric and legacy string movie IDs are queried together; chunks run in parallel.
      * @param {Array<number|string>} movieIds - Kinopoisk movie IDs
+     * @param {Array} [known] - rating documents that are here already (readEveryRating)
      * @returns {Promise<{normalizedMovieIds: number[], currentRatings: Array}>}
      */
-    async fetchCurrentRatingsForMovies(movieIds) {
+    async fetchCurrentRatingsForMovies(movieIds, known) {
         // Firestore 'in' limit is 30
         const normalizedMovieIds = [...new Set((movieIds || [])
             .map(movieId => Number(movieId))
             .filter(movieId => Number.isInteger(movieId) && movieId > 0))];
+        if (known) return { normalizedMovieIds, currentRatings: this.getCurrentRatings(known) };
+
         const queryMovieIds = normalizedMovieIds.flatMap(movieId => [movieId, String(movieId)]);
         const CHUNK_SIZE = 30;
         const movieIdChunks = [];
@@ -832,19 +746,18 @@ class RatingService {
             movieIdChunks.push(queryMovieIds.slice(i, i + CHUNK_SIZE));
         }
 
-        const snapshots = await Promise.all(movieIdChunks.map(chunk => this.db.collection(this.collection)
-            .where('movieId', 'in', chunk)
-            .get()));
-
-        const allResults = [];
-        snapshots.forEach(snapshot => {
-            snapshot.forEach(doc => allResults.push({ id: doc.id, ...doc.data() }));
-        });
+        const answers = await Promise.all(movieIdChunks.map(chunk =>
+            this.firebaseManager.queryFields(this.collection, { where: [['movieId', 'in', chunk]] })));
 
         return {
             normalizedMovieIds,
-            currentRatings: this.getCurrentRatings(allResults)
+            currentRatings: this.getCurrentRatings(answers.flatMap(({ rows }) => rows))
         };
+    }
+
+    /** Every rating there is, in one request: for a list of all rated films no more documents than film by film. */
+    async readEveryRating() {
+        return (await this.firebaseManager.queryFields(this.collection, {})).rows;
     }
 
     /**
@@ -852,10 +765,12 @@ class RatingService {
      * set returns both per-movie averages and per-movie rater lists.
      * @param {Array<number|string>} movieIds - Kinopoisk movie IDs
      * @param {number} limit - Maximum raters per movie
+     * @param {Object} [options]
+     * @param {Array} [options.known] - rating documents that are here already (readEveryRating)
      * @returns {Promise<{averages: Object, ratersByMovie: Map<number, Array>}>}
      */
-    async getMovieRatingsBatch(movieIds, limit = 20, options = {}) {
-        const { normalizedMovieIds, currentRatings } = await this.fetchCurrentRatingsForMovies(movieIds);
+    async getMovieRatingsBatch(movieIds, limit = 20, { known, ...options } = {}) {
+        const { normalizedMovieIds, currentRatings } = await this.fetchCurrentRatingsForMovies(movieIds, known);
         const averages = this.buildAverageRatings(normalizedMovieIds, currentRatings, movieIds);
 
         const grouped = new Map(normalizedMovieIds.map(movieId => [movieId, []]));
@@ -876,11 +791,6 @@ class RatingService {
         });
 
         return { averages, ratersByMovie };
-    }
-
-    async fetchAverageRatingsFromFirestore(movieIds) {
-        const { normalizedMovieIds, currentRatings } = await this.fetchCurrentRatingsForMovies(movieIds);
-        return this.buildAverageRatings(normalizedMovieIds, currentRatings, movieIds);
     }
 
     buildAverageRatings(normalizedMovieIds, currentRatings, movieIds = []) {
@@ -998,9 +908,7 @@ class RatingService {
                 .catch(() => null)
                 .then(movieData => this.syncExternalRating(movieId, movieData, null));
 
-            // Invalidate cache
-            await this.invalidateRatingsCache(userId);
-            await this.invalidateAverageRatingsCache(movieId);
+            await this.invalidateRatingsCache(userId, { id: ratingId });
 
             return true;
         } catch (error) {

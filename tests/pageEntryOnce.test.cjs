@@ -17,6 +17,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 function checkEntryPlaysOnce() {
     const { window } = new JSDOM('<div id="loader"></div><div id="content"></div>', { runScripts: 'outside-only' });
     window.eval(read('src/shared/utils/Utils.js'));
+    window.eval(read('src/shared/errors/ErrorPresentation.js'));
     let entries = 0;
     const content = window.document.getElementById('content');
     content.animate = () => { entries++; return { cancel() {} }; };
@@ -32,7 +33,7 @@ function checkEntryPlaysOnce() {
     page.showLoader();
     page.showContent();
     assert.equal(entries, 2, 'Content that replaces a loader enters');
-    page.showError('failed');
+    page.showError(new Error('failed'));
     page.showContent();
     assert.equal(entries, 3, 'Content that replaces an error enters');
     window.close();

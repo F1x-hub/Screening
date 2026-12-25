@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { create } = require('../src/shared/services/player/WatchPreferences.js');
+const { MovieDetailsPlayerSourcesMethods } = require('../src/pages/movie-details/PlayerSources.js');
 
 (async () => {
     const data = { watchPrefs_123: { innerId: 'parser:animego' } };
@@ -42,17 +43,41 @@ const { create } = require('../src/shared/services/player/WatchPreferences.js');
     await readOnlyStorage.patch(123, { innerId: 'parser:seasonvar' });
     await readOnlyStorage.patch(123, { providers: { animego: { qualityHeight: 2160 } } });
     assert.equal((await readOnlyStorage.get(123)).innerId, 'parser:seasonvar', 'failed writes are not overwritten by stale persisted data');
-    // «Запомнить выбор» off: dub and quality are neither offered nor written; on brings them back.
+    // «Запомнить выбор» off: source, dub and quality are neither offered nor written; on brings them back.
     const remember = create({ storage, locks: null });
     await remember.patch(126, { innerId: 'parser:animego', providers: { animego: { translationId: '7' } } });
     assert.equal(await remember.remembers(126), true);
     await remember.patch(126, { remember: false });
     assert.equal(await remember.remembers(126), false);
-    assert.deepEqual(await remember.get(126), { innerId: 'parser:animego', rememberOff: true });
-    await remember.patch(126, { providers: { animego: { translationId: '9' } } });
+    assert.deepEqual(await remember.get(126), { rememberOff: true });
+    await remember.patch(126, { innerId: 'parser:seasonvar', providers: { animego: { translationId: '9' } } });
     await remember.patch(126, { remember: true });
     assert.deepEqual(await remember.get(126), { innerId: 'parser:animego', providers: { animego: { translationId: '7' } } });
     assert.equal(data.watchPrefs_126.rememberOff, undefined, 'on is the default and is not stored');
+    // The speed of a title: 1× is what it plays at anyway and is not stored.
+    for (const rate of [0, 9, '1.5', NaN]) assert.equal((await remember.patch(127, { rate })).rate, undefined);
+    assert.equal((await remember.patch(127, { rate: 1.5 })).rate, 1.5);
+    await remember.patch(127, { providers: { animego: { qualityHeight: 720 } } });
+    assert.equal((await remember.get(127)).rate, 1.5, 'another choice leaves it alone');
+    await remember.patch(127, { remember: false });
+    await remember.patch(127, { rate: 2 });
+    assert.deepEqual(await remember.get(127), { rememberOff: true });
+    await remember.patch(127, { remember: true });
+    assert.equal((await remember.get(127)).rate, 1.5);
+    assert.equal((await remember.patch(127, { rate: 1 })).rate, undefined);
+    assert.equal('rate' in data.watchPrefs_127, false);
+    // The source that started last follows the same switch.
+    globalThis.WatchPreferences = remember;
+    globalThis.chrome = { storage: { local: storage } };
+    globalThis.localStorage = { getItem: () => null, removeItem() {} };
+    const page = new MovieDetailsPlayerSourcesMethods();
+    await page.saveLastSource(126, 'parser:kodik');
+    assert.equal(await page.getLastSource(126), 'parser:kodik');
+    await remember.patch(126, { remember: false });
+    await page.saveLastSource(126, 'parser:alloha');
+    assert.equal(await page.getLastSource(126), null, 'off: the next start picks the best source again');
+    await remember.patch(126, { remember: true });
+    assert.equal(await page.getLastSource(126), 'parser:kodik', 'and what started meanwhile was not kept');
     let lockCount = 0;
     const locked = create({ storage, locks: { request: async (name, task) => { assert.match(name, /^movie-watch-preferences:watchPrefs_\d+$/); lockCount++; return task(); } } });
     await locked.patch(125, { innerId: 'parser:animego' });

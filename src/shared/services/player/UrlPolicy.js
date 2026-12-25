@@ -4,10 +4,6 @@
     // Grounded in existing Kodik fixtures and Rutube's declared CDN consumers.
     // New provider/CDN hosts need a reviewed update; this is not live availability proof.
     const MANIFEST_HOSTS = Object.freeze(['solodcdn.com', 'rtbcdn.ru', 'rutube.ru', 'libria.fun', 'animetop.info', 'dreamerscast.com']);
-    // Final HDRezka CDN servers: one label under the CDN's own name, since new ones keep
-    // appearing. Routing is handled in a bundled resolver frame with a closed CSP, never
-    // by this HLS transport.
-    const HDREZKA_HOST = /^[a-z0-9-]+\.stream\.voidboost\.one$/;
     // Kodik's CDN sends a piece on to another of its own servers (p13 -> p14). Only pieces,
     // only inside that domain; manifests and every other host still may not redirect.
     const REDIRECTING_HOSTS = Object.freeze(['solodcdn.com']);
@@ -71,7 +67,7 @@
         }
         const allowed = manifestHosts.map(host => String(host).toLowerCase().replace(/\.+$/, ''));
         function check(value, { kind = 'manifest', profile = 'remote' } = {}) {
-            if (!KINDS.has(kind) || !['remote', 'local', 'hdrezka'].includes(profile)) return { ok: false, reason: 'unknown-context' };
+            if (!KINDS.has(kind) || !['remote', 'local'].includes(profile)) return { ok: false, reason: 'unknown-context' };
             let url;
             try { url = new URL(value); } catch { return { ok: false, reason: 'invalid-url' }; }
             if (url.username || url.password) return { ok: false, reason: 'credentials' };
@@ -81,8 +77,6 @@
                 ? { ok: true, url: url.href } : { ok: false, reason: 'local-origin' };
             if (url.protocol !== 'https:' || !publicHost(url.hostname)) return { ok: false, reason: 'non-public-url' };
             const host = url.hostname.toLowerCase().replace(/\.+$/, '');
-            if (profile === 'hdrezka') return HDREZKA_HOST.test(host)
-                ? { ok: true, url: url.href } : { ok: false, reason: 'unapproved-host' };
             if (['manifest', 'file'].includes(kind) && !allowed.some(base => host === base || host.endsWith(`.${base}`))) {
                 return { ok: false, reason: 'unapproved-host' };
             }

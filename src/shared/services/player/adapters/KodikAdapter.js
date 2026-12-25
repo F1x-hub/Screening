@@ -166,7 +166,7 @@ class KodikAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? BasePla
     }
 
     unmount(context = {}) {
-        this._safeUnmountMedia(context, video => video._kodikStopStallWatch?.());
+        this._safeUnmountMedia(context);
     }
 }
 

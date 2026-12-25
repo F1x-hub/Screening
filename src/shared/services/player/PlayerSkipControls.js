@@ -670,6 +670,15 @@
                 hide();
                 onSegments(null);
             },
+            /** The page offers the next episode with its own card now: this button gives way until a seek back. */
+            yieldNext() {
+                const video = getVideo();
+                // The end may be told in the very moment the button would come.
+                const offer = current || decide({ time: video?.currentTime, duration: video?.duration, segments, hasNext: true, prefs, dismissed });
+                if (offer?.target !== null) return;
+                dismissed.add(segmentKey(offer));
+                hide();
+            },
             /** Presses the button shown now (the S key); false when nothing is offered. */
             performCurrent() {
                 if (!current || root.hidden) return false;

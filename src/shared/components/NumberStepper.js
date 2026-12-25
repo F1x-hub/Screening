@@ -30,6 +30,12 @@ class NumberStepper {
         });
         NumberStepper.instances.set(input, this);
         ['input', 'change', 'focus', 'pointerenter'].forEach(type => input.addEventListener(type, () => this.sync()));
+        input.addEventListener('keydown', event => {
+            const direction = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+            if (!direction || !this.startValue()) return;
+            event.preventDefault();
+            this.step(direction);
+        });
         this.element.addEventListener('pointerenter', () => this.sync());
         this.sync();
     }
@@ -57,13 +63,25 @@ class NumberStepper {
         });
     }
 
+    /**
+     * What the first press puts into an empty field: `data-start` is a number or `year`, the
+     * current one. The browser itself would jump to the minimum, whichever arrow is pressed.
+     */
+    startValue() {
+        const { value, dataset: { start } } = this.input;
+        if (!start || value.trim() !== '') return '';
+        return start === 'year' ? String(new Date().getFullYear()) : start;
+    }
+
     step(direction) {
         const input = this.input;
         this.sync();
         if (this.controls[direction > 0 ? 0 : 1].disabled) return;
         const previous = input.value;
+        const start = this.startValue();
         input.focus({ preventScroll: true });
-        try {
+        if (start) input.value = start;
+        else try {
             if (direction > 0) input.stepUp();
             else input.stepDown();
         } catch {

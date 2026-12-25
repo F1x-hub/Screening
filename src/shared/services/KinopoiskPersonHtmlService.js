@@ -398,6 +398,7 @@ class KinopoiskPersonHtmlService {
                         || `kp-search:${this._normalizeMovieTitle(searchTitle)}|${Number(year) || ''}|${options.requireRating ? 'rating' : 'identity'}`,
                     priority: options.priority || 'visible-identity',
                     sessionId: options.sessionId || null,
+                    isWanted: options.isWanted,
                     returnDiagnostics: true
                 });
                 const results = Array.isArray(scrapeResponse)

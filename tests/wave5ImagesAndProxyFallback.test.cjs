@@ -50,6 +50,38 @@ test('Utils image helpers normalize Yandex CDN, build bounded TMDB proxy URLs, a
     assert.equal(Utils.isTmdbImageDirectBlocked(), false);
 });
 
+test('Utils.pictureAt asks for a picture as wide as its place, never for a larger one', () => {
+    Utils.noteTmdbImageDirectSuccess();
+    const kinopoisk = size => `https://avatars.mds.yandex.net/get-kinopoisk-image/1629390/abc/${size}`;
+    const tmdb = size => `https://image.tmdb.org/t/p/${size}/poster1.jpg`;
+    const at = (density, url, width) => {
+        globalThis.devicePixelRatio = density;
+        try { return Utils.pictureAt(url, width); } finally { delete globalThis.devicePixelRatio; }
+    };
+
+    for (const saved of ['orig', 'x1000', '1000x1500', '600x900', '400x600']) assert.equal(at(1, kinopoisk(saved), 240), kinopoisk('300x450'), saved);
+    assert.equal(at(1, 'https://cdnrrviubnyuntopbez5.svc.cdn.yandex.net/get-kinopoisk-image/1629390/abc/600x900', 48), kinopoisk('60x90'));
+    assert.equal(at(1.25, kinopoisk('600x900'), 240), kinopoisk('300x450'));
+    assert.equal(at(1.5, kinopoisk('600x900'), 240), kinopoisk('400x600'));
+    assert.equal(at(3, kinopoisk('600x900'), 240), kinopoisk('600x900'), 'sharp enough at twice the width');
+    assert.equal(at(1, kinopoisk('300x450'), 520), kinopoisk('300x450'), 'nothing larger than saved');
+    assert.equal(at(1, kinopoisk('1344x756'), 240), kinopoisk('1344x756'), 'a frame is not a poster');
+
+    assert.equal(at(1, tmdb('original'), 240), tmdb('w342'));
+    assert.equal(at(1, tmdb('w500'), 44), tmdb('w92'));
+    assert.equal(at(1.5, tmdb('w500'), 240), tmdb('w342'));
+    assert.equal(at(1, tmdb('w185'), 240), tmdb('w185'));
+    assert.equal(at(1, tmdb('h632'), 240), tmdb('h632'), 'portraits are sized by height');
+    assert.equal(at(1, 'https://example.test/p.jpg', 44), 'https://example.test/p.jpg');
+    assert.equal(at(1, undefined, 44), '');
+
+    // While TMDB is out of reach the smaller picture comes through the proxy.
+    Utils.noteTmdbImageDirectFailure();
+    Utils.noteTmdbImageDirectFailure();
+    assert.match(at(1, tmdb('w500'), 44), /tmdbImageProxy\?path=%2Fw92%2Fposter1\.jpg$/);
+    Utils.noteTmdbImageDirectSuccess();
+});
+
 test('Utils.tryRecoverImageError prefers Yandex normalization and KP fallback before TMDB proxy and avoids loops', () => {
     Utils.noteTmdbImageDirectSuccess();
     const dom = new JSDOM('<!doctype html><html><body></body></html>');
@@ -122,7 +154,7 @@ test('MovieCard emits decoding="async", data-fallback-src, and resolves blocked 
         });
         const img = card.querySelector('.mc-poster');
         assert.equal(img.getAttribute('decoding'), 'async', 'decoding="async" must always be set');
-        assert.equal(img.getAttribute('data-fallback-src'), 'https://avatars.mds.yandex.net/get-kinopoisk-image/1/kp/600x900');
+        assert.equal(img.getAttribute('data-fallback-src'), 'https://avatars.mds.yandex.net/get-kinopoisk-image/1/kp/300x450');
 
         // Trip direct block and verify next card renders proxy URL directly
         Utils.noteTmdbImageDirectFailure();
@@ -132,7 +164,7 @@ test('MovieCard emits decoding="async", data-fallback-src, and resolves blocked 
         });
         assert.equal(
             blockedCard.querySelector('.mc-poster').getAttribute('src'),
-            'https://us-central1-movielistdb-13208.cloudfunctions.net/tmdbImageProxy?path=%2Fw500%2Fposter5678.jpg'
+            'https://us-central1-movielistdb-13208.cloudfunctions.net/tmdbImageProxy?path=%2Fw342%2Fposter5678.jpg'
         );
     } finally {
         Utils.noteTmdbImageDirectSuccess();

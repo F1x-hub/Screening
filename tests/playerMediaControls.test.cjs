@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { test } = require('node:test');
-const context = { setTimeout, clearTimeout };
+const clock = { ahead: 0 };
+const context = { setTimeout, clearTimeout, Date: { now: () => Date.now() + clock.ahead } };
 vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname, '../src/shared/services/player/PlayerMediaControls.js'), 'utf8'), context);
-const { PlayerVolumeController, PlaybackRate, SubtitleAppearance, Timeline } = context.PlayerMediaControls;
+const { PlayerVolumeController, PlayerRateController, SavedVolume, SubtitleAppearance, Timeline } = context.PlayerMediaControls;
 test('media stays controllable with blocked storage; replacement and disposal respect ownership', () => {
     let video = { volume: .4, muted: false };
     const blocked = { getItem() { throw Error('blocked'); }, setItem() { throw Error('blocked'); } };
@@ -16,8 +17,53 @@ test('media stays controllable with blocked storage; replacement and disposal re
     const old = video; video = { volume: 1, muted: false };
     control.set(.2); assert.equal(video.volume, .2); assert.equal(old.volume, .7);
     control.destroy(); control.set(.8); assert.equal(video.volume, .2); assert.equal(control.timer, null);
-    assert.equal(PlaybackRate.set(video, Infinity), false); assert.equal(PlaybackRate.set(video, 10), false);
-    assert.equal(PlaybackRate.set(video, 1.5), true); assert.equal(video.playbackRate, 1.5);
+});
+test('the viewer\'s speed outlives a new stream, a new element and a provider\'s own start, within reason', () => {
+    let video = { playbackRate: 1, defaultPlaybackRate: 1 };
+    let locked = false;
+    const chosen = [];
+    const control = new PlayerRateController({ getVideo: () => video, onChoice: rate => chosen.push(rate), isLocked: () => locked });
+    assert.equal(control.set(Infinity), false); assert.equal(control.set(10), false);
+    assert.equal(control.set(1.5), true);
+    assert.deepEqual(video, { playbackRate: 1.5, defaultPlaybackRate: 1.5 }, 'a load puts an element back to its default speed');
+    assert.deepEqual(chosen, [1.5]);
+    // dash.js holds a stalled film at 0: neither the hold nor a press during it is undone.
+    video.playbackRate = 0; control.enforce(video);
+    assert.equal(video.playbackRate, 0);
+    control.step(1);
+    assert.equal(video.playbackRate, 0); assert.equal(control.current(), 1.75);
+    video = { playbackRate: 1, defaultPlaybackRate: 1 };
+    control.adopt(video);
+    assert.equal(video.playbackRate, 1.75, 'the next episode');
+    // A provider that insists on its own speed wins after six tries, not for ever.
+    for (let press = 0; press < 6; press++) { video.playbackRate = 1; control.enforce(video); assert.equal(video.playbackRate, 1.75); }
+    video.playbackRate = 1; control.enforce(video);
+    assert.equal(video.playbackRate, 1);
+    clock.ahead += 6000;
+    control.enforce(video);
+    assert.equal(video.playbackRate, 1.75);
+    // The page's word is not the viewer's press; a shared clock is stronger than both.
+    control.follow(1.25);
+    assert.equal(video.playbackRate, 1.25); assert.deepEqual(chosen, [1.5, 1.75]);
+    locked = true;
+    control.adopt(video);
+    assert.equal(video.playbackRate, 1); assert.equal(control.set(2), false);
+    locked = false;
+    control.adopt(video);
+    assert.equal(video.playbackRate, 1.25);
+    control.destroy(); control.follow(2);
+    assert.equal(video.playbackRate, 1.25);
+});
+test('only a volume that can be heard is kept', () => {
+    const kept = new Map();
+    const storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+    for (const value of [0, -1, 1.2, NaN, undefined]) SavedVolume.write(storage, value);
+    assert.equal(kept.size, 0);
+    SavedVolume.write(storage, .3);
+    assert.equal(SavedVolume.read(storage), .3);
+    kept.set(SavedVolume.key, '0');
+    assert.equal(SavedVolume.read(storage), null, 'an earlier version kept a mute as 0');
+    assert.equal(SavedVolume.read({ getItem() { throw Error('blocked'); } }), null);
 });
 /** A media element whose `muted`/`volume` writes fire volumechange, like the real one. */
 function media(controlRef, { paused = true } = {}) {

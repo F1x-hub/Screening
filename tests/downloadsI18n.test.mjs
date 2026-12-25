@@ -38,16 +38,14 @@ for (const match of html.matchAll(/<([a-z0-9]+)\b([^>]*)>([^<]*)/gi)) {
     const [, tag, attrs, text] = match;
     const i18nAttr = attrs.match(/data-i18n="([^"]+)"/)?.[1] || '';
     if (i18nAttr) htmlKeys.push(i18nAttr.replace(/^\[[^\]]+\]/, ''));
-    const translatedAttr = i18nAttr.match(/^\[([^\]]+)\]/)?.[1] || null;
+    const translatedAttrs = i18nAttr.match(/^\[([^\]]+)\]/)?.[1].split(',') || null;
     if (CYRILLIC.test(text)) {
-        assert.ok(i18nAttr && !translatedAttr, `<${tag}> text «${text.trim()}» needs data-i18n`);
+        assert.ok(i18nAttr && !translatedAttrs, `<${tag}> text «${text.trim()}» needs data-i18n`);
     }
     for (const [, name, value] of attrs.matchAll(/([a-z-]+)="([^"]*)"/gi)) {
         if (!CYRILLIC.test(value)) continue;
-        const covered = translatedAttr === name
-            || (name === 'placeholder' && i18nAttr && !translatedAttr && /^(input|textarea)$/i.test(tag))
-            || (name === 'aria-label' && /id="downloadsSearch"/.test(attrs)
-                && /search\?\.setAttribute\('aria-label', t\('controls\.search_label'\)\)/.test(pageSource));
+        const covered = translatedAttrs?.includes(name)
+            || (name === 'placeholder' && i18nAttr && !translatedAttrs && /^(input|textarea)$/i.test(tag));
         assert.ok(covered, `<${tag}> ${name}="${value}" is not translated`);
     }
 }

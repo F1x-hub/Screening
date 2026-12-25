@@ -157,7 +157,8 @@ function fxSize(on) { // the window-sized canvas only holds pixels while it has 
 }
 
 // ---------- layout ----------
-let zone = [0, 0], home = 0, navFloor = 52, pageFloor = 600;
+// `cramped`: a full bar leaves no place between the logo and the sections, so Popcorn waits off stage.
+let zone = [0, 0], home = 0, navFloor = 52, pageFloor = 600, cramped = false, wanted = true;
 function layout() {
   DPR = window.devicePixelRatio || 1;
   const hb = header.getBoundingClientRect();
@@ -169,10 +170,12 @@ function layout() {
   if (fxOn) { fxOn = false; fxSize(true); }
   navFloor = hb.bottom - 1; pageFloor = innerHeight - 6;
   const logo = document.getElementById('navLogo').getBoundingClientRect(), menuEl = document.getElementById('navMenu'), half = 14 * CELL;
-  const menu = menuEl && menuEl.getBoundingClientRect().width ? menuEl.getBoundingClientRect() : { left: logo.right + 8 + half * 2 + 16 };
-  zone = [logo.right + 8 + half, menu.left - 8 - half];
+  const menu = menuEl && menuEl.getBoundingClientRect().width ? menuEl.getBoundingClientRect() : { left: logo.right + 3 + half * 2 + 16 };
+  // 8 px from the logo itself: its link is 5 px wider on every side, the area that answers a press.
+  zone = [logo.right + 3 + half, menu.left - 8 - half];
   home = zone[0] + 4;
-  if (zone[1] < home) zone[1] = home;
+  cramped = zone[1] < home;
+  if (cramped) zone[1] = home;
 }
 
 // ---------- state ----------
@@ -554,9 +557,10 @@ const release = () => {
 hit.addEventListener('pointerup', release); hit.addEventListener('pointercancel', release);
 
 // page events
-function relayout() { if (paused) return; layout(); if (!busy()) { M.y = navFloor; if (M.x < zone[0] || M.x > zone[1]) M.x = home; } repaint(); }
+function relayout() { if (!wanted) return; layout(); if (cramped !== paused) return setShown(!cramped); if (paused) return; if (!busy()) { M.y = navFloor; if (M.x < zone[0] || M.x > zone[1]) M.x = home; } repaint(); }
 addEventListener('resize', relayout);
-function setEnabled(on) {
+function setEnabled(on) { wanted = on; if (on) layout(); setShown(on && !cramped); }
+function setShown(on) {
   for (const k of ['hit', 'shadow', 'sprite']) el[k].hidden = !on;
   if (!on) { if (drag) { drag = null; hit.classList.remove('held'); } fxSize(false); paused = true; cancelAnimationFrame(raf); raf = 0; clearTimeout(tmr); tmr = 0; return; }
   if (!paused) return;
@@ -635,6 +639,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveS
 layout(); M.x = M.px = home; M.y = M.py = navFloor; set('idle', { dur: 900 });
 restoreState();
 function helloOnce() { chrome.storage?.session?.get('mascotHello').then(r => { if (r.mascotHello) return; void chrome.storage.session.set({ mascotHello: true }); setTimeout(() => event('hello'), 700); }).catch(() => { /* no session storage: no hello */ }); }
+if (cramped) setShown(false);
 helloOnce();
 kick();
 return { event, setFlag: (k, v) => { if (flags[k] === v) return; kick(); flags[k] = v; ptr.active = performance.now(); if (!busy() && ['idle', 'walk', 'sleep', 'wake'].includes(M.mode)) set('idle', { dur: v ? 1e9 : rnd(2000, 4000) }); }, repaint, relayout, setEnabled, state: () => ({ mode: M.mode, lv: M.lv, lost: M.lost, tier: M.tier, x: M.x, y: M.y, home, navFloor, act: LIFE.act, emote: M.emo.k, flags: { ...flags } }) };

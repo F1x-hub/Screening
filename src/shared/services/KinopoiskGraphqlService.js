@@ -74,10 +74,19 @@ class KinopoiskGraphqlService {
         };
     }
 
+    /** The whole poster of a found title: Kinopoisk's own, else the one of its online cinema. */
+    static posterUrl(movie) {
+        const { kpVertical, hdVertical } = movie?.gallery?.posters || {};
+        const picture = kpVertical?.avatarsUrl || hdVertical?.avatarsUrl;
+        if (!picture) return kpVertical?.fallbackUrl || hdVertical?.fallbackUrl || '';
+        return `${picture.replace(/^\/\//, 'https://')
+            .replace(/^https:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i, 'https://avatars.mds.yandex.net$1')}/orig`;
+    }
+
     /**
-     * Title search through the site's own search suggestions: the KP ID,
-     * titles, year and KP rating of matching titles in one JSON request.
-     * @returns {Promise<Array<{id:number,type:'film'|'series',title:string,originalTitle:string,year:number|null,kpRating:number}>>}
+     * Title search through the site's own search suggestions: the KP ID, titles, year,
+     * poster and KP rating of matching titles in one JSON request.
+     * @returns {Promise<Array<{id:number,type:'film'|'series',title:string,originalTitle:string,year:number|null,posterUrl:string,kpRating:number}>>}
      */
     async searchMovies(keyword, { limit = 10 } = {}) {
         const text = String(keyword || '').trim();
@@ -94,6 +103,7 @@ class KinopoiskGraphqlService {
             title: movie.title?.russian || movie.title?.original || '',
             originalTitle: movie.title?.original || '',
             year: Number(movie.productionYear || movie.releaseYears?.[0]?.start) || null,
+            posterUrl: KinopoiskGraphqlService.posterUrl(movie),
             kpRating: KinopoiskGraphqlService.ratingValue(movie.rating?.kinopoisk)
         }));
     }

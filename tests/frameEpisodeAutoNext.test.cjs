@@ -1,6 +1,6 @@
 /**
- * Auto-next for native-bridge provider frames (Alloha, Collaps, KinoGo, Ex-FS):
- * player-cleaner reports the end of the host's confirmed episode as
+ * Auto-next for provider frames (Alloha, Collaps, KinoGo, Ex-FS, VidLink, VidFast):
+ * player-cleaner reports the end of the host's episode as
  * PLAYER_EPISODE_ENDED, PlaybackController.handleFrameEpisodeEnded accepts it only
  * for the canonical episode, and the same AutoNextCoordinator countdown follows.
  * A frame-reported end is never a reliable completion.
@@ -24,6 +24,7 @@ const { AutoNextCoordinator } = require('../src/shared/services/player/AutoNextC
 const { KpBalancerAdapter } = require('../src/shared/services/player/adapters/KpBalancerAdapter');
 const { KinogoAdapter } = require('../src/shared/services/player/adapters/KinogoAdapter');
 const { ExFsAdapter } = require('../src/shared/services/player/adapters/ExFsAdapter');
+const { TmdbEmbedAdapter } = require('../src/shared/services/player/adapters/TmdbEmbedAdapter');
 
 let passed = 0;
 let failed = 0;
@@ -43,8 +44,8 @@ const series = { mediaType: 'tv-series', kinopoiskId: 404900, seasonNumber: 2, e
 const nextEpisode = { seasonNumber: 2, episodeNumber: 4, isReleased: true };
 const frameEnd = { progressConfidence: 'PARTIAL', isEnded: true, endedSignal: 'FRAME_CONFIRMED' };
 
-test('canAutoNext: a confirmed frame end on a native-bridge source is eligible', () => {
-    for (const adapter of [new KpBalancerAdapter('alloha'), new KpBalancerAdapter('collaps'), new KinogoAdapter(), new ExFsAdapter()]) {
+test('canAutoNext: a confirmed frame end is eligible', () => {
+    for (const adapter of [new KpBalancerAdapter('alloha'), new KpBalancerAdapter('collaps'), new KinogoAdapter(), new ExFsAdapter(), new TmdbEmbedAdapter('vidlink')]) {
         assert.strictEqual(canAutoNext({ selection: { ...series, providerId: adapter.id }, runtime: frameEnd, providerCapabilities: adapter, nextEpisode }), true, adapter.id);
     }
 });
@@ -99,6 +100,8 @@ test('handleFrameEpisodeEnded rejects another episode, short media, early positi
     assert.strictEqual(controller.handleFrameEpisodeEnded({ ...endReport, selectionVersion: controller.selectionVersion + 1 }), false);
     controller.setActiveProvider('veoveo');
     assert.strictEqual(controller.handleFrameEpisodeEnded(endReport), false);
+    controller.setActiveProvider('seasonvar');
+    assert.strictEqual(controller.handleFrameEpisodeEnded(endReport), false, 'the page follows Seasonvar\'s own video');
     controller.setActiveProvider('alloha');
     controller.broadcastMode = true;
     assert.strictEqual(controller.handleFrameEpisodeEnded(endReport), false);
@@ -109,7 +112,7 @@ test('handleFrameEpisodeEnded rejects another episode, short media, early positi
     controller.destroy();
 });
 
-function wire() {
+function wire(prompt = {}) {
     const { controller } = createController();
     const played = [];
     const coordinator = new AutoNextCoordinator({
@@ -122,7 +125,8 @@ function wire() {
         selection: event.selection,
         runtime: event.runtime,
         adapter: controller.getAdapter(event.selection?.providerId),
-        mountToken: event.token
+        mountToken: event.token,
+        ...prompt
     }));
     controller.subscribeCancelAutoNext(() => coordinator.cancel());
     return { controller, coordinator, played };
@@ -158,6 +162,40 @@ test('the provider playing the next episode itself cancels the countdown, so not
     coordinator.destroy();
 });
 
+test('closing the player stops the countdown: the next episode must not open it again', () => {
+    const { controller, coordinator, played } = wire();
+    controller.handleFrameEpisodeEnded(endReport);
+    controller.close();
+    assert.strictEqual(coordinator.getState().active, false);
+    coordinator.playNow();
+    assert.strictEqual(played.length, 0);
+    controller.destroy();
+    coordinator.destroy();
+});
+
+test('without a countdown the next episode is offered and waits for a press', () => {
+    const { controller, coordinator, played } = wire({ countdown: false });
+    controller.handleFrameEpisodeEnded(endReport);
+    assert.strictEqual(coordinator.getState().active, true);
+    assert.strictEqual(coordinator.getState().remainingSeconds, 0);
+    assert.strictEqual(coordinator.timerId ?? null, null, 'nothing counts down');
+    coordinator.playNow();
+    assert.strictEqual(played.length, 1);
+    controller.destroy();
+    coordinator.destroy();
+});
+
+test('VidLink: the end of the episode its address names brings the next one', () => {
+    const { controller, coordinator, played } = wire();
+    controller.setActiveProvider('vidlink');
+    controller.updateSelection({ providerId: 'vidlink' });
+    assert.strictEqual(controller.handleFrameEpisodeEnded(endReport), true);
+    coordinator.playNow();
+    assert.deepStrictEqual([played[0].seasonNumber, played[0].episodeNumber], [2, 4]);
+    controller.destroy();
+    coordinator.destroy();
+});
+
 test('a seek back from the end stops the countdown', () => {
     const { controller, coordinator, played } = wire();
     controller.handleFrameEpisodeEnded(endReport);
@@ -169,10 +207,10 @@ test('a seek back from the end stops the countdown', () => {
     coordinator.destroy();
 });
 
-test('player-cleaner reports the end only for the host episode in canonical mode, and the page trusts the messages', () => {
+test('player-cleaner reports the end only for a named episode, and the page trusts the messages', () => {
     const cleaner = fs.readFileSync(path.join(__dirname, '../content-scripts/player-cleaner.js'), 'utf8');
-    const block = cleaner.slice(cleaner.indexOf('const reportEpisodeEnd'), cleaner.indexOf("type: 'PLAYER_EPISODE_ENDED'"));
-    for (const guard of ['broadcastState', 'canonicalPickerRequested', 'nativeSelectionOperation', 'playingEpisodeKey() !== hostKey', 'isContentVideo(media)']) {
+    const block = cleaner.slice(cleaner.indexOf('const endingEpisode'), cleaner.indexOf("type: 'PLAYER_EPISODE_ENDED'"));
+    for (const guard of ['broadcastState', 'canonicalPickerRequested', 'nativeSelectionOperation', 'playingEpisodeKey() === selectionKey(canonicalSelectionContext)', 'isContentVideo(media)']) {
         assert.ok(block.includes(guard), `missing guard ${guard}`);
     }
     assert.ok(cleaner.includes("type: 'PLAYER_EPISODE_RESUMED'"));

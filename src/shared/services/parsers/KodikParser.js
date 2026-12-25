@@ -10,7 +10,7 @@
  * The public player token is kept in `chrome.storage.local` (`kodikApiTokenV1`)
  * and refreshed from `https://kodik-add.com/add-players.min.js` only on 401/403.
  *
- * @extends BaseParserService
+ * @extends NativeStreamParser
  */
 
 const KODIK_API_HOST = 'https://v1.kod-api.com';
@@ -82,7 +82,7 @@ const KodikTokenStore = {
     }
 };
 
-class KodikParser extends BaseParserService {
+class KodikParser extends NativeStreamParser {
     constructor() {
         super({
             id: 'kodik',
@@ -99,12 +99,6 @@ class KodikParser extends BaseParserService {
         this._streamResolver = null;
         /** @private @type {number} */
         this._renderSequence = 0;
-        /** @private @type {number|null} */
-        this._preferredHeight = null;
-        /** @private @type {string|null} */
-        this._preferredTranslation = null;
-        /** @private @type {number} */
-        this._preferenceRevision = 0;
     }
 
     getSupportedTypes() {
@@ -184,7 +178,7 @@ class KodikParser extends BaseParserService {
         const entry = (sources || []).find(s => s?.type === KODIK_SOURCE_TYPE);
         if (!entry?.isSerial) return null;
         try {
-            const page = await this._loadSerialPageForSeason(entry.url, Number(seasonNumber) || 1);
+            const page = await this._entryPage(entry, Number(seasonNumber) || 1);
             if (!page?.episodes?.length) return null;
             return page.episodes.map(ep => ({ episodeNumber: ep.number, filler: false }));
         } catch {
@@ -228,44 +222,28 @@ class KodikParser extends BaseParserService {
         const isCurrent = () => renderId === this._renderSequence
             && (!options.isRequestCurrent || options.isRequestCurrent());
 
-        this.loadTitlePreferences(options.movieId);
+        const seasonNumber = Number(options.season ?? options.resolvedSeasonNumber) || 1;
+        const requestedEp = Number(options.episode ?? options.resolvedEpisodeNumber) || 1;
+        const choiceRestored = this.restoreTitleChoice(options.movieId, isCurrent);
 
         let page;
         try {
-            const seasonNumber = Number(options.season ?? options.resolvedSeasonNumber) || 1;
-            page = entry.isSerial
-                ? await this._loadSerialPageForSeason(entry.url, seasonNumber)
-                : await this._fetchKodikPage(entry.url);
+            page = await this._entryPage(entry, seasonNumber);
         } catch (error) {
             console.warn(`[${this.name}] Page metadata load failed, falling back to iframe:`, error);
             return this._mountIframeFallback(container, entry.url, options);
         }
+        await choiceRestored;
+        if (page && isCurrent()) page = await this._pageInChosenDub(page, entry.isSerial ? requestedEp : null);
         if (!isCurrent()) return false;
 
-        // If the user has a preferred translation on this title, switch to it before resolving.
-        if (this._preferredTranslation && page.translations.length > 1) {
-            const preferred = page.translations.find(t => t.id === String(this._preferredTranslation));
-            if (preferred && preferred.url && preferred.url !== page.pageUrl) {
-                try {
-                    const seasonNumber = Number(options.season ?? options.resolvedSeasonNumber) || 1;
-                    const switched = entry.isSerial
-                        ? await this._loadSerialPageForSeason(preferred.url, seasonNumber)
-                        : await this._fetchKodikPage(preferred.url);
-                    if (!isCurrent()) return false;
-                    if (switched) page = switched;
-                } catch { /* Keep the default translation. */ }
-            }
-        }
-
-        const requestedEp = Number(options.episode ?? options.resolvedEpisodeNumber) || 1;
         const activeEpisode = entry.isSerial
-            ? (page.episodes.find(ep => ep.number === requestedEp) || null)
+            ? (page?.episodes.find(ep => ep.number === requestedEp) || null)
             : null;
 
-        if (entry.isSerial && page.episodes.length > 0 && !activeEpisode) {
-            container.innerHTML = `<div class="video-placeholder"><span>Серия ${KodikParser.escapeHtml(requestedEp)} недоступна на Kodik</span></div>`;
-            delete container.__kodikNativeState;
-            return false;
+        if (!page || (entry.isSerial && page.episodes.length > 0 && !activeEpisode)) {
+            this.unmountNativeBridge(container);
+            return this.showMissingEpisode(container, options);
         }
 
         const targetEmbedUrl = activeEpisode ? activeEpisode.url : page.pageUrl;
@@ -281,12 +259,14 @@ class KodikParser extends BaseParserService {
             entry,
             page,
             kinopoiskId: entry.kinopoiskId || KodikParser.kinopoiskId(options.movieId),
-            isSerial: entry.isSerial,
-            seasonNumber: page.activeSeason ?? (Number(options.season ?? options.resolvedSeasonNumber) || 1),
+            isSeries: entry.isSerial,
+            // The page's season: Kodik may count it differently (`page.activeSeason`).
+            seasonNumber,
             episodeNumber: activeEpisode ? activeEpisode.number : null,
             targetEmbedUrl,
             streams,
             stream: this.pickStream(streams),
+            failures: new Map(),
             options: { ...options }
         };
         state.mountSources = this.buildMountSources(state);
@@ -295,23 +275,17 @@ class KodikParser extends BaseParserService {
         const rendered = await super.renderPlayer(container, state.mountSources, state.mountOptions);
         if (!rendered || !isCurrent()) return false;
 
-        this.mountNativeBridge(container, state);
-        const video = container.querySelector?.('video');
-        if (video) {
-            this._watchNativeStalls(container, state, video, () => container.__kodikNativeState === state && isCurrent());
-        }
+        this.adoptMount(container, state);
         return true;
     }
 
     async applyEpisodeSelection(container, selection) {
-        const state = container?.__kodikNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || !state.isSerial || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
 
         const renderId = ++this._renderSequence;
-        const isCurrent = () => renderId === this._renderSequence
-            && container.__kodikNativeState === state
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
+        const isCurrent = () => renderId === this._renderSequence && this.isMounted(container, state);
 
         const wantedSeason = Number(selection.seasonNumber ?? state.seasonNumber) || 1;
         let page = state.page;
@@ -327,6 +301,7 @@ class KodikParser extends BaseParserService {
                 } else {
                     page = await this._loadSerialPageForSeason(page.pageUrl, wantedSeason);
                 }
+                if (page) page = await this._pageInChosenDub(page, episodeNumber);
             } catch {
                 return false;
             }
@@ -344,8 +319,8 @@ class KodikParser extends BaseParserService {
         state.seasonNumber = wantedSeason;
         state.episodeNumber = episode.number;
         state.targetEmbedUrl = episode.url;
-        state.streams = streams;
-        state.stream = this.pickStream(streams);
+        state.failures = new Map();
+        this.takeStreams(container, state, streams);
         state.options = {
             ...state.options,
             season: wantedSeason,
@@ -373,83 +348,80 @@ class KodikParser extends BaseParserService {
      * @returns {Promise<boolean>}
      */
     async prewarmEpisode(container, selection) {
-        const state = container?.__kodikNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || !state.isSerial || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
         const episode = state.page?.episodes?.find(ep => ep.number === episodeNumber);
         if (!episode?.url || episode.url === state.targetEmbedUrl) return false;
         const streams = await this._resolveStreams(episode.url);
         return streams.length > 0;
     }
 
-    switchNativeQuality(container, height) {
-        const state = container?.__kodikNativeState;
-        const stream = state?.streams.find(s => s.height === Number(height));
-        if (!state || !stream || stream === state.stream) return false;
-
-        this._preferredHeight = stream.height;
-        this._preferenceRevision += 1;
-        this.persistTitlePreferences(state.options.movieId, { qualityHeight: stream.height });
-
-        state.stream = stream;
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
-        return true;
-    }
-
+    /**
+     * Plays another dub of the mounted film or episode from the same place. The list names the
+     * pressed dub at once and goes back when it does not open; only a dub that opened is kept.
+     * The playing dub, pressed again, drops the one still on its way.
+     * @param {HTMLElement} container
+     * @param {string} translationId
+     * @returns {Promise<boolean>}
+     */
     async switchNativeDub(container, translationId) {
-        const state = container?.__kodikNativeState;
+        const state = container?.__nativeStreamState;
         const translation = state?.page?.translations?.find(t => t.id === String(translationId));
-        if (!state || !translation || translation.id === state.page.activeTranslationId) return false;
+        if (!translation) return false;
 
-        this._preferredTranslation = translation.id;
+        const renderId = ++this._renderSequence;
+        const isCurrent = () => renderId === this._renderSequence && this.isMounted(container, state);
+        const keep = () => {
+            this._preferredTranslation = translation.id;
+            this.persistTitlePreferences(state.options.movieId, { translationId: translation.id });
+        };
         this._preferenceRevision += 1;
-        this.persistTitlePreferences(state.options.movieId, { translationId: translation.id });
-
+        if (translation.id === state.page.activeTranslationId) {
+            keep();
+            this.mountNativeBridge(container, state);
+            return true;
+        }
         container.querySelectorAll?.('[data-voiceover-option]').forEach(item => {
             item.classList.toggle('active', item.dataset.voiceoverOption === translation.id);
         });
-
-        const renderId = ++this._renderSequence;
-        const isCurrent = () => renderId === this._renderSequence
-            && container.__kodikNativeState === state
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
-
-        let nextPage;
-        try {
-            nextPage = state.isSerial
-                ? await this._loadSerialPageForSeason(translation.url, state.seasonNumber)
-                : await this._fetchKodikPage(translation.url);
-        } catch {
+        const refuse = message => {
+            this.mountNativeBridge(container, state);
+            window.Utils?.showToast?.(message, 'info');
             return false;
-        }
-        if (!isCurrent() || !nextPage) return false;
+        };
 
-        const episode = state.isSerial
-            ? (nextPage.episodes.find(ep => ep.number === state.episodeNumber) || nextPage.episodes[0])
-            : null;
-        const targetUrl = episode ? episode.url : nextPage.pageUrl;
+        let page;
+        try {
+            page = await this._loadSerialPageForSeason(translation.url, state.page.activeSeason);
+        } catch {
+            if (!isCurrent()) return false;
+            return refuse(this.text('dub_failed', 'Озвучка «{dub}» не открылась.', { dub: translation.name }));
+        }
+        if (!isCurrent()) return false;
+
+        const episode = state.isSeries ? page?.episodes.find(ep => ep.number === state.episodeNumber) : null;
+        if (state.isSeries && !episode) {
+            return refuse(this.text('dub_without_episode', 'В озвучке «{dub}» этой серии нет.', { dub: translation.name }));
+        }
+        const targetUrl = episode ? episode.url : page.pageUrl;
         const streams = await this._resolveStreams(targetUrl);
         if (!isCurrent()) return false;
 
+        keep();
         if (streams.length === 0) {
             return this._mountIframeFallback(container, targetUrl, state.options);
         }
 
-        state.page = nextPage;
+        state.page = page;
         state.targetEmbedUrl = targetUrl;
-        state.streams = streams;
-        state.stream = this.pickStream(streams);
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
+        this.takeStreams(container, state, streams);
+        this.changeStream(container, state, state.stream);
         return true;
     }
 
-    pickStream(streams) {
-        if (!Array.isArray(streams) || streams.length === 0) return null;
-        return streams.find(s => s.height === this._preferredHeight) || streams[0];
+    dubsOf(state) {
+        return state.page.translations.map(({ id, name }) => ({ id, name, isActive: id === state.page.activeTranslationId }));
     }
 
     /** @private */
@@ -464,6 +436,7 @@ class KodikParser extends BaseParserService {
     buildMountOptions(container, state) {
         return {
             ...state.options,
+            pageVideo: state.isSeries ? 'series' : 'film',
             [KODIK_RESOLVED_OPTION]: true,
             onSourceFallback: info => {
                 this.unmountNativeBridge(container);
@@ -479,199 +452,6 @@ class KodikParser extends BaseParserService {
             ...options,
             [KODIK_RESOLVED_OPTION]: true
         });
-    }
-
-    /** @private */
-    mountNativeBridge(container, state) {
-        this.unmountNativeBridge(container);
-        const doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
-        if (!doc) return;
-        container.__kodikNativeState = state;
-
-        const video = container.querySelector?.('video');
-        if (video) {
-            if (state.isSerial) video.dataset.canonicalEpisodeNav = 'true';
-            else delete video.dataset.canonicalEpisodeNav;
-            video.dataset.progressOwner = 'canonical';
-        }
-
-        const hasDubs = state.page.translations.length > 1;
-        const hasQualities = state.streams.length > 1;
-        if (!hasDubs && !hasQualities) return;
-
-        const bridge = doc.createElement('div');
-        bridge.className = 'player-surface__bridge';
-        bridge.hidden = true;
-        bridge.setAttribute('aria-hidden', 'true');
-        bridge.dataset.kodikBridge = 'true';
-
-        if (hasDubs) {
-            const list = doc.createElement('div');
-            list.dataset.playerVoiceoverSource = this.id;
-            state.page.translations.forEach(translation => {
-                const item = doc.createElement('div');
-                item.dataset.voiceoverOption = translation.id;
-                item.textContent = translation.name;
-                if (translation.id === state.page.activeTranslationId) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    void this.switchNativeDub(container, translation.id);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-        }
-
-        if (hasQualities) {
-            const list = doc.createElement('div');
-            list.dataset.playerQualitySource = this.id;
-            state.streams.forEach(stream => {
-                const item = doc.createElement('div');
-                item.dataset.qualityOption = String(stream.height);
-                item.textContent = `${stream.height}p`;
-                if (stream === state.stream) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    this.switchNativeQuality(container, stream.height);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-        }
-
-        container.appendChild(bridge);
-    }
-
-    /** @private */
-    unmountNativeBridge(container) {
-        if (!container) return;
-        container.querySelectorAll?.('[data-kodik-bridge]').forEach(node => node.remove());
-        delete container.__kodikNativeState;
-    }
-
-    /** @private */
-    _watchNativeStalls(container, state, video, isCurrent, { started = false } = {}) {
-        video._movieExtensionStopStallWatch?.();
-        video._movieExtensionStopStallWatch = null;
-        video._kodikStopStallWatch?.();
-        video._kodikStopStallWatch = window.HlsPlaybackFactory?.watchStalls?.(video, () => {
-            const lower = state.streams[state.streams.indexOf(state.stream) + 1];
-            if (this._preferredHeight || !lower || !isCurrent()) return false;
-            state.stream = lower;
-            state.mountSources = this.buildMountSources(state);
-            this.swapNativeStream(container, state);
-            this.mountNativeBridge(container, state);
-            return true;
-        }, {
-            started,
-            onStuck: () => {
-                if (!isCurrent()) return;
-                this._handleStreamFailure({
-                    container,
-                    video,
-                    failedSource: state.mountSources?.[0],
-                    sources: state.mountSources,
-                    options: state.mountOptions,
-                    reason: 'playback-stalled'
-                });
-            }
-        }) || null;
-    }
-
-    /** @private */
-    swapNativeStream(container, state, { startAt = null, play = null } = {}) {
-        const video = container.querySelector?.('video');
-        if (!video || !state.stream || container.__kodikNativeState !== state
-            || (state.options.isRequestCurrent && !state.options.isRequestCurrent())) return false;
-
-        const resumeAt = startAt != null ? Math.max(0, Number(startAt) || 0) : (Number(video.currentTime) || 0);
-        const wasPlaying = play != null ? Boolean(play) : (!video.paused && !video.ended);
-        const url = state.stream.url;
-        const swapToken = {};
-        video._kodikSwapToken = swapToken;
-
-        if (video._kodikRestoreMetadata) {
-            video.removeEventListener('loadedmetadata', video._kodikRestoreMetadata);
-            video._kodikRestoreMetadata = null;
-        }
-        try { video._movieExtensionHls?.destroy?.(); } catch { /* ignore */ }
-        video._movieExtensionHls = null;
-        video._movieExtensionStreamFailed = false;
-
-        const isCurrent = () => container.__kodikNativeState === state
-            && container.querySelector?.('video') === video
-            && video._kodikSwapToken === swapToken
-            && state.stream?.url === url
-            && !video._movieExtensionStreamFailed
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
-        if (!isCurrent()) return false;
-
-        const factory = typeof window !== 'undefined' ? window.HlsPlaybackFactory : null;
-        const fail = reason => this._handleStreamFailure({
-            container,
-            video,
-            failedSource: state.mountSources[0],
-            sources: state.mountSources,
-            options: state.mountOptions,
-            reason
-        });
-
-        const hls = factory?.create(video, url, {
-            networkProfile: 'remote',
-            onSourceExpired: state.mountOptions?.onSourceExpired,
-            isCurrent,
-            beforeLoad: instance => {
-                video._movieExtensionHls = instance;
-                container._hlsInstance = instance;
-            },
-            onFatal: ({ reason }) => isCurrent() && fail(reason)
-        });
-        if (!hls || !isCurrent()) {
-            if (!hls && isCurrent()) fail('unsupported');
-            return false;
-        }
-        video._movieExtensionHls = hls;
-        container._hlsInstance = hls;
-
-        this._watchNativeStalls(container, state, video, isCurrent, { started: startAt == null && resumeAt > 0 && wasPlaying });
-
-        const restore = () => {
-            video.removeEventListener('loadedmetadata', restore);
-            if (video._kodikRestoreMetadata === restore) video._kodikRestoreMetadata = null;
-            if (!isCurrent()) return;
-            if (resumeAt > 0) {
-                try { video.currentTime = resumeAt; } catch { /* ignore */ }
-            }
-            if (wasPlaying) {
-                try { Promise.resolve(video.play?.()).catch(() => {}); } catch { /* ignore */ }
-            }
-        };
-        video._kodikRestoreMetadata = restore;
-        video.addEventListener('loadedmetadata', restore, { once: true });
-        return true;
-    }
-
-    // ─── Preferences ──────────────────────────────────────────────────
-
-    loadTitlePreferences(movieId) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs) return;
-        const revision = this._preferenceRevision;
-        Promise.resolve(prefs.load?.(movieId)).then(stored => {
-            if (revision !== this._preferenceRevision || !stored || !prefs.remembers?.(stored)) return;
-            if (Number.isFinite(Number(stored.qualityHeight)) && Number(stored.qualityHeight) > 0) {
-                this._preferredHeight = Number(stored.qualityHeight);
-            }
-            if (stored.translationId) {
-                this._preferredTranslation = String(stored.translationId);
-            }
-        }).catch(() => {});
-    }
-
-    persistTitlePreferences(movieId, patch) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs?.patch) return;
-        Promise.resolve(prefs.patch(movieId, patch)).catch(() => {});
     }
 
     // ─── Network & Parsing Helpers ────────────────────────────────────
@@ -719,14 +499,38 @@ class KodikParser extends BaseParserService {
         }
     }
 
-    /** @private */
+    /** The page of a season, or null when Kodik lists its seasons and this one is not among them. @private */
     async _loadSerialPageForSeason(pageUrl, seasonNumber) {
         const initial = await this._fetchKodikPage(pageUrl);
         if (!initial || !Number.isFinite(seasonNumber) || seasonNumber <= 0) return initial;
-        if (initial.activeSeason === seasonNumber) return initial;
+        if (initial.activeSeason === seasonNumber || initial.seasons.length === 0) return initial;
         const targetSeason = initial.seasons.find(s => s.number === seasonNumber);
-        if (!targetSeason?.url || targetSeason.url === initial.pageUrl) return initial;
-        return this._fetchKodikPage(targetSeason.url);
+        return targetSeason ? this._fetchKodikPage(targetSeason.url) : null;
+    }
+
+    /** A source's page for a season. The link Kodik gave for this very season is taken as it is. @private */
+    async _entryPage(entry, seasonNumber) {
+        if (!entry.isSerial) return this._fetchKodikPage(entry.url);
+        return await this._loadSerialPageForSeason(entry.url, seasonNumber)
+            || (entry.seasonNumber === seasonNumber ? this._fetchKodikPage(entry.url) : null);
+    }
+
+    /**
+     * The same film or season in the dub the viewer chose. A dub without this episode (they come
+     * out later) leaves the page as it is.
+     * @param {Object} page
+     * @param {number|null} episodeNumber - null for a film
+     * @private
+     */
+    async _pageInChosenDub(page, episodeNumber) {
+        const chosen = page.translations.find(item => item.id === this._preferredTranslation);
+        if (!chosen || chosen.id === page.activeTranslationId) return page;
+        try {
+            const dubbed = await this._loadSerialPageForSeason(chosen.url, page.activeSeason);
+            return episodeNumber == null || dubbed?.episodes.some(ep => ep.number === episodeNumber) ? dubbed : page;
+        } catch {
+            return page;
+        }
     }
 
     /** @private */
@@ -862,12 +666,6 @@ class KodikParser extends BaseParserService {
             });
 
         return { pageUrl, translations, activeTranslationId, seasons, activeSeason, episodes };
-    }
-
-    static escapeHtml(value) {
-        return String(value ?? '').replace(/[&<>"']/g, ch => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[ch]));
     }
 }
 

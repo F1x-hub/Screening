@@ -3,8 +3,10 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
+const { loadI18n } = require('./helpers/i18n.cjs');
 const playbackSelection = require('../src/shared/services/player/PlaybackSelection.js');
-const { isSeriesMedia, resolveWatchTarget } = playbackSelection;
+const { PlaybackController } = require('../src/shared/services/player/PlaybackController.js');
+const { ProgressService } = require('../src/shared/services/ProgressService.js');
 
 function createHarness(language = 'ru') {
     const dom = new JSDOM('<div class="movie-actions-container"></div><div class="movie-detail-info-container"><div class="movie-detail-title-body"></div></div><div class="player-resume-hint" hidden><span class="player-resume-hint__text"></span></div>');
@@ -16,15 +18,13 @@ function createHarness(language = 'ru') {
     let pending = null;
     const context = vm.createContext({
         window: dom.window, document: dom.window.document, console: { ...console, error: () => {} },
-        ...playbackSelection, EpisodeRelease: playbackSelection,
+        ...playbackSelection, EpisodeRelease: playbackSelection, ProgressService,
         chrome: { storage: { onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) } } },
         setTimeout: fn => { pending = fn; return 1; },
-        clearTimeout: () => { pending = null; }
+        clearTimeout: () => { pending = null; },
+        Utils: require('../src/shared/utils/Utils.js')
     });
-    vm.runInContext(fs.readFileSync('src/shared/i18n/locales.js', 'utf8').replace('export const locales', 'const locales') + '\nglobalThis.testLocales = locales;', context);
-    context.i18n = { get(key) {
-        return key.split('.').reduce((value, part) => value?.[part], context.testLocales[language]) || key;
-    } };
+    context.i18n = loadI18n(language);
     vm.runInContext(fs.readFileSync('src/pages/movie-details/MetaRenderer.js', 'utf8'), context);
     for (const file of readMovieDetailsFiles()) vm.runInContext(file.source.replace(/^import .*;\r?$/gm, ''), context);
     const manager = Object.create(context.window.MovieDetailsManager.prototype);
@@ -55,7 +55,7 @@ async function run() {
     assert.equal(doc.querySelector('.hero-continue-button'), null);
     const note = doc.querySelector('.hero-watch-note');
     assert.equal(button.querySelector('.watch-movie-label').textContent, 'Продолжить');
-    assert.equal(note.textContent, 'E1 «<Title>» · осталось 2 мин', 'the line under the button; one season needs no season number');
+    assert.equal(note.textContent, 'E1 «<Title>» · осталось 2\u00a0мин', 'the line under the button; one season needs no season number');
     assert.equal(button.getAttribute('aria-label'), 'Продолжить просмотр E1');
     assert.equal(restart.hidden, true, 'ten seconds in, there is nothing to start over');
     assert(doc.querySelector('.hero-next-episode-content').textContent.includes('E4'));
@@ -114,6 +114,25 @@ async function run() {
     hydrate.episodeHistoryService = { getHistory: async () => ({}) };
     await hydrate._hydrateSeasonsProgressAndHistory(hydrate.selectedMovie, null);
     assert.equal(hydrate.currentProgressRecord.timestamp, 12, 'resume hydrates even without a seasons list');
+
+    // The place this browser has is in the first frame, for a guest as well; the cloud is asked afterwards.
+    const first = createHarness().manager;
+    const localReads = [];
+    first.progressService = { getProgress: async (id, options) => { localReads.push(options?.localOnly); return { season: 1, episode: 2, timestamp: 77, completed: false }; } };
+    first.episodeHistoryService = { getHistory: async () => ({ '1:1': { completed: true } }) };
+    first.currentProgressRecord = first.currentWatchTarget = first.currentEpisodeHistory = null;
+    await first.readKeptState('42');
+    assert.deepEqual(localReads, [true]);
+    assert.equal(first.currentProgressRecord, null, 'nothing is known before the film is drawn');
+    first.applyKeptPlace({ kinopoiskId: 99, isSeries: true });
+    assert.equal(first.currentProgressRecord, null, 'the place belongs to another film');
+    first.applyKeptPlace(first.selectedMovie);
+    assert.match(first.getHeroWatchState().note, /^E2 «Two»/);
+    assert.equal(first.currentEpisodeHistory['1:1'].completed, true);
+    first.currentProgressRecord = null;
+    first.applyKeptPlace(first.selectedMovie);
+    assert.equal(first.currentProgressRecord, null, 'read once: a place taken off since does not come back');
+
     const race = createHarness().manager;
     let resolveOldProgress;
     race.progressService = { getProgress: () => new Promise(resolve => { resolveOldProgress = resolve; }) };
@@ -180,7 +199,8 @@ async function runFilmAndRestart() {
     for (const progress of [
         { timestamp: 30, duration: 7200 },
         { timestamp: 7170, duration: 7200 },
-        { timestamp: 4350, duration: 7200, completed: true },
+        { timestamp: 6500, duration: 7200, completed: true },
+        { timestamp: 4350, completed: true },
         null
     ]) {
         film.currentProgressRecord = progress;
@@ -190,6 +210,14 @@ async function runFilmAndRestart() {
         assert.equal(restart.hidden, true);
     }
     assert.equal(film.formatResumeTime(754), '12:34');
+    // `completed` stays with a film for ever: watched again, it is continued like any other.
+    film.currentProgressRecord = { timestamp: 4350, duration: 7200, completed: true };
+    assert.equal(film.getHeroWatchState().label, 'Продолжить');
+    // A source that does not tell the length: the film's own one decides.
+    film.currentProgressRecord = { timestamp: 7170 };
+    assert.equal(film.getHeroWatchState().label, 'Продолжить');
+    film.selectedMovie.movieLength = 120;
+    assert.equal(film.getHeroWatchState().label, 'Смотреть', '30 seconds before the end is finished');
 
     // «С начала» for a film: the watch flow runs with a restart waiting for the frame.
     film.currentProgressRecord = { timestamp: 4350, duration: 7200 };
@@ -232,5 +260,80 @@ async function runFilmAndRestart() {
     assert.equal(hint.hidden, true);
 }
 
+/** A press starts what the button names, from the place it names, whatever was chosen before. */
+async function runWatchPress() {
+    const film = { kinopoiskId: 7, name: 'Film', type: 'movie' };
+    const series = { kinopoiskId: 42, name: 'Series', isSeries: true, type: 'tv-series', seasons: [{ number: 1, episodes: [
+        { episodeNumber: 1, name: 'One' }, { episodeNumber: 2, name: 'Two' }, { episodeNumber: 3, name: 'Three' }] }] };
+    const open = (movie, progress) => {
+        const { manager } = createHarness();
+        const started = [];
+        const progressService = { getProgress: async () => progress, saveProgress: async () => {} };
+        const controller = new PlaybackController({ progressService });
+        Object.assign(manager, {
+            selectedMovie: movie, currentProgressRecord: progress, progressService, playbackController: controller,
+            proPlayerEnabled: false, playerRegistry: {}, currentSources: [{ url: 'https://source.test/1' }],
+            seasonsBrowserCache: new Map(), hasMountedPlayerFor: () => false,
+            getPlayerModal: () => ({ isMinimized: () => false, isShown: () => true }), getLastSource: async () => null,
+            changeVideoSource: async () => { started.push(controller.getSelection()); return true; }
+        });
+        manager.elements = {
+            videoContainer: { innerHTML: '', querySelectorAll: () => [], querySelector: () => null },
+            videoPlayerModal: { style: { display: 'block' } },
+            sourceButtonsContainer: { querySelectorAll: () => [], querySelector: () => ({ getAttribute: () => 'parser:kinogo' }) }
+        };
+        for (const name of ['openPlayerWindow', 'updatePlayerHeaderTitle', 'updatePlayerNavigationControls', 'populateSourceSelector',
+            'updateActiveSourceButton', 'togglePlayPause', 'setupPlayerMessageListener']) manager[name] = () => {};
+        const place = () => { const { seasonNumber, episodeNumber, initialTimestamp } = started.at(-1); return [seasonNumber, episodeNumber, initialTimestamp]; };
+        return { manager, controller, started, place };
+    };
+
+    const stopped = open(film, { timestamp: 4350, duration: 7200 });
+    await stopped.manager.handleWatchClick();
+    assert.deepEqual(stopped.place(), [null, null, 4350], '«Продолжить» of a film started it from the beginning');
+    assert.equal(stopped.manager.pendingPlaybackRestart, null);
+    stopped.manager.handleWatchFromStart();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(stopped.place(), [null, null, 0], '«С начала»');
+    assert.equal(stopped.manager.pendingPlaybackRestart.kinopoiskId, '7');
+
+    const watched = open(film, { timestamp: 7150, duration: 7200, completed: true });
+    await watched.manager.handleWatchClick();
+    assert.deepEqual(watched.place(), [null, null, 0]);
+    assert.equal(watched.manager.pendingPlaybackRestart.kinopoiskId, '7', 'the source would go back to the credits by itself');
+
+    // The episode opened before the player was closed used to win over the button.
+    const back = open(series, { season: '1 сезон', episode: '2 серия', timestamp: 600, duration: 2400 });
+    back.controller.setSelection({ kinopoiskId: 42, mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 3, source: 'SEASONS_TAB' });
+    back.controller.setActiveProvider('kinogo');
+    back.controller.close();
+    await back.manager.handleWatchClick();
+    assert.deepEqual(back.place(), [1, 2, 600]);
+    // And an episode picked after closing opened an empty player: it starts a new one.
+    back.controller.close();
+    await back.manager.playSelection({ kinopoiskId: 42, mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 3, source: 'SEASONS_TAB', initialTimestamp: 0 });
+    assert.deepEqual(back.place(), [1, 3, 0]);
+    assert.equal(back.started.length, 2);
+
+    // Picked in the open window while the position is still being read.
+    const picked = open(series, null);
+    let answer;
+    picked.manager.progressService.getProgress = () => new Promise(resolve => { answer = resolve; });
+    const press = picked.manager.handleWatchClick();
+    picked.controller.setSelection({ kinopoiskId: 42, mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 3, source: 'PLAYER_PROVIDER_PICKER' });
+    answer({ season: '1 сезон', episode: '1 серия', timestamp: 90, duration: 2400 });
+    await press;
+    assert.deepEqual(picked.place(), [1, 3, 0]);
+
+    // The programme of «Эфир» keeps its episode and reads no position.
+    const live = open(series, null);
+    live.manager.broadcastEpisode = { seasonNumber: 1, episodeNumber: 2 };
+    live.controller.setBroadcastSelection({ kinopoiskId: 42, mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 2 });
+    live.manager.progressService.getProgress = async () => { throw new Error('a broadcast reads no position'); };
+    await live.manager.handleWatchClick();
+    assert.deepEqual(live.place(), [1, 2, 0]);
+    console.log('MovieDetails watch press: starts what the button names');
+}
+
 module.exports = { createHarness };
-if (require.main === module) run().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) run().then(runWatchPress).catch(error => { console.error(error); process.exitCode = 1; });

@@ -28,7 +28,7 @@ const fixture = '<div class="settings-main"><div class="settings-pane active"></
     '<div class="movie-details-page-container"><div class="movie-card-component fade-in"></div>' +
     '<div class="rating-card-entering rating-card-visible"></div></div>' +
     '<main class="page-shell random-page"></main><div class="app-loader__indicator"></div>' +
-    '<div class="report-widget-drawer"></div><div class="utils-toast motion-toast"></div><button class="btn btn-primary">Focus</button>' +
+    '<dialog class="modal" id="probeDialog"><button type="button">Close</button></dialog><div class="utils-toast motion-toast"></div><button class="btn btn-primary">Focus</button>' +
     '<div class="games-modal-overlay"><div id="gameProbe" style="animation: probe-game 2s linear infinite"></div></div>';
 
 async function mount(page, css, theme, reducedMotion) {
@@ -66,7 +66,7 @@ async function main() {
                 assert.equal(normal.duration.trim(), '180ms');
                 await mount(page, css, theme, 'reduce');
                 const reduced = await page.evaluate(() => Object.fromEntries([
-                    '.movie-card-component', '.rating-card-entering', '.app-loader__indicator', '.utils-toast', '.report-widget-drawer'
+                    '.movie-card-component', '.rating-card-entering', '.app-loader__indicator', '.utils-toast', '#probeDialog'
                 ].map(selector => {
                     const style = getComputedStyle(document.querySelector(selector));
                     return [selector, { animation: style.animationName, transition: style.transitionDuration, scroll: style.scrollBehavior }];
@@ -87,18 +87,18 @@ async function main() {
         await mount(page, settingsCss, 'dark-theme', 'no-preference');
         assert.equal(await page.locator('.settings-pane').evaluate(node => getComputedStyle(node).animationName), 'paneFadeIn');
         assert.equal(await page.locator('.utils-toast').evaluate(node => getComputedStyle(node).animationName), 'ui-toast-enter');
-        const drawer = page.locator('.report-widget-drawer');
-        assert(await drawer.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) > 0), 'drawer transform transition exists');
-        await drawer.evaluate(node => node.classList.add('open'));
-        await page.waitForFunction(() => document.querySelector('.report-widget-drawer').getBoundingClientRect().left >= -1);
-        const closing = await drawer.evaluate(node => {
-            node.classList.remove('open');
+        const dialog = page.locator('#probeDialog');
+        assert(await dialog.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) > 0), 'a window comes up with a transition');
+        await dialog.evaluate(node => node.showModal());
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('#probeDialog')).opacity === '1');
+        const closing = await dialog.evaluate(node => {
+            node.close();
             const style = getComputedStyle(node);
-            return { visibility: style.visibility, pointerEvents: style.pointerEvents };
+            return { display: style.display, pointerEvents: style.pointerEvents };
         });
-        assert.equal(closing.visibility, 'visible', 'drawer stays rendered during exit');
-        assert.equal(closing.pointerEvents, 'none', 'drawer interaction closes immediately');
-        await page.waitForFunction(() => getComputedStyle(document.querySelector('.report-widget-drawer')).visibility === 'hidden');
+        assert.equal(closing.display, 'block', 'a window stays rendered during its exit');
+        assert.equal(closing.pointerEvents, 'none', 'and takes no presses');
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('#probeDialog')).display === 'none');
 
         // Settings uses the shared toast (Utils.js is on the page).
         await page.addScriptTag({ content: read('src/shared/utils/Utils.js') });
@@ -109,11 +109,11 @@ async function main() {
         });
         await page.evaluate(() => window.toastTimers.shift().callback());
         assert.equal(await page.evaluate(() => window.toastTimers[0].ms), 120, 'toast removal matches its real transition duration');
-        assert(await page.locator('.utils-toast').count() > 0, 'toast remains mounted for its visual exit');
+        assert.equal(await page.locator('.toast-stack .utils-toast').count(), 1, 'toast remains mounted for its visual exit');
         await page.evaluate(() => window.toastTimers.shift().callback());
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await page.evaluate(() => { Utils.showToast('Reduced', 'success'); window.toastTimers.shift().callback(); });
-        assert.equal(await page.locator('.utils-toast').count(), 0, 'the reduced-motion toast is removed immediately');
+        assert.equal(await page.locator('.toast-stack').count(), 0, 'the reduced-motion toast is removed immediately');
         assert.equal(await page.evaluate(() => window.toastTimers.length), 0, 'reduce does not schedule a removal wait');
 
         for (const order of [0, 1]) {

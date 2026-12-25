@@ -157,10 +157,7 @@ assert(!popupSource.includes("movie?.genres?.slice(0, 2).join(', ')"), 'Popup do
 console.log('✅ Popup genre rendering avoids [object Object]');
 
 const movieCacheSource = fs.readFileSync(path.resolve('src/shared/services/MovieCacheService.js'), 'utf8');
-assert(movieCacheSource.includes("!lastDoc && firestoreSortField === 'lastRatingUpdatedAt'"), 'Ratings query checks missing timestamps on the first page');
-assert(!movieCacheSource.includes("!hasMore && firestoreSortField === 'lastRatingUpdatedAt'"), 'Ratings query does not defer missing timestamp fallback to the last page');
 assert(movieCacheSource.includes('kp_movie_${id}'), 'Batch movie cache reads legacy localStorage metadata');
-console.log('✅ Ratings query keeps legacy aggregate documents visible during pagination');
 
 const MovieCacheService = (await import('../src/shared/services/MovieCacheService.js')).default;
 const metadataService = Object.create(MovieCacheService.prototype);
@@ -228,20 +225,12 @@ globalThis.localStorage = {
         })
         : null
 };
-const movieCacheService = new MovieCacheService({
-    db: {
-        collection: () => ({
-            where: () => ({
-                get: async () => ({ docs: [], forEach: () => {} })
-            })
-        })
-    }
-});
-const legacyLocalStorageMovies = await movieCacheService.getBatchCachedMovies([5287148]);
+const movieCacheService = new MovieCacheService({ readFields: async () => new Map([['5287148', null]]) });
+const legacyLocalStorageMovies = await movieCacheService.getFilmCards([5287148]);
 assert.strictEqual(
     legacyLocalStorageMovies['5287148']?.name,
     'На краю Оук-стрит',
-    'Batch movie cache recovers title from legacy localStorage when Firestore is unavailable'
+    'A film the database does not know keeps its title from the legacy localStorage'
 );
 if (previousFirebase === undefined) delete globalThis.firebase;
 else globalThis.firebase = previousFirebase;
@@ -273,52 +262,6 @@ assert(ratingsPageSource.includes('window.MovieCacheService?.mergeMovieMetadata'
 const functionsSource = fs.readFileSync(path.resolve('functions/index.js'), 'utf8');
 assert(functionsSource.includes('.where("movieId", "in", movieIdCandidates)'), 'Cloud aggregate includes legacy string movie IDs');
 console.log('✅ Cloud aggregate repairs both numeric and string movie ID records');
-
-const ratingsCacheSource = fs.readFileSync(path.resolve('src/shared/services/RatingsCacheService.js'), 'utf8');
-assert(ratingsCacheSource.includes('repairCachedRatings'), 'Ratings cache repairs legacy cards without movie metadata');
-assert(ratingsCacheSource.includes('normalizeMovieId'), 'Ratings cache normalizes movie IDs before map lookups');
-
-const RatingsCacheService = (await import('../src/shared/services/RatingsCacheService.js')).default;
-const cachedMovieForRepair = {
-    kinopoiskId: 5287148,
-    name: 'На краю Оук-стрит'
-};
-const ratingForRepair = {
-    movieId: '5287148',
-    userId: 'user_for_repair'
-};
-const ratingsCacheService = new RatingsCacheService({
-    getMovieCacheService: () => ({
-        getBatchCachedMovies: async () => ({ cached: cachedMovieForRepair })
-    }),
-    getKinopoiskService: () => ({
-        getMovieById: async () => null
-    }),
-    getUserService: () => ({
-        getUserProfilesByIds: async () => [],
-        getUserProfile: async () => null
-    }),
-    getCurrentUser: () => null
-});
-
-await ratingsCacheService.enrichRatingsWithMovieData([ratingForRepair]);
-assert.strictEqual(
-    ratingForRepair.movie?.name,
-    'На краю Оук-стрит',
-    'String rating movieId must resolve a numeric cached movie ID'
-);
-console.log('✅ Ratings popup resolves movie metadata when rating and cache IDs use different types');
-
-ratingsCacheService.cacheRatings = async () => {};
-const repairedCachedRatings = await ratingsCacheService.repairCachedRatings({
-    ratings: [{ movieId: '5287148', userId: 'user_for_repair' }]
-}, 1);
-assert.strictEqual(
-    repairedCachedRatings[0].movie?.name,
-    'На краю Оук-стрит',
-    'Valid legacy popup cache must hydrate missing movie metadata before render'
-);
-console.log('✅ Legacy popup cache self-heals missing movie metadata');
 
 
 console.log('\n🎉 ALL VERIFICATION TESTS PASSED SUCCESSFULLY!');

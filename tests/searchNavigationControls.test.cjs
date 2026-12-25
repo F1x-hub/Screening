@@ -53,7 +53,7 @@ const context = vm.createContext({
         history: { replaceState(state, title, url) { this.url = url; } }
     },
     chrome: { runtime: { getURL: value => value } },
-    firebaseManager: { waitForAuthReady: async () => {}, isAuthenticated: () => true, getCurrentUser: () => ({ uid: 'test' }) },
+    firebaseManager: { savedUserId: async () => null, getVisitor: async () => ({ uid: 'test' }), isAuthenticated: () => true, getCurrentUser: () => ({ uid: 'test' }) },
     localStorage: { getItem: () => savedFilters },
     i18n: { get: key => ({ 'search.filters_btn': 'Фильтры', 'random.genres.drama': 'Драма', 'random.countries.us': 'США' })[key] || key, locales: { ru: { random: { genres: { drama: 'Драма' }, countries: { us: 'США' } } } } },
     Utils: { showToast() {} }
@@ -68,6 +68,7 @@ context.FilterChoice = {
     enhanceSummary() {}
 };
 context.RangeControl = { enhance: () => ({ syncFromNative() {} }) };
+context.MovieCardActions = class { bind() {} };
 context.window.firebaseManager = context.firebaseManager;
 const searchSource = fs.readFileSync('src/pages/search/search.js', 'utf8');
 vm.runInContext(searchSource.replace(/^import .*;\r?\n/gm, '') + '\nthis.SearchManager = SearchManager;', context);
@@ -81,9 +82,10 @@ async function checkRoutes() {
         context.window.history.url = null;
         const manager = Object.create(context.SearchManager.prototype);
         manager.elements = { searchInput: new Element(), yearFromFilter: new Element(), yearToFilter: new Element(), genreCheckboxes: new Element(), countryCheckboxes: new Element() };
-        manager.searchGeneration = 0;
-        manager.showInitialLoading = () => {};
-        manager.hideInitialLoading = () => {};
+        Object.assign(manager, { searchGeneration: 0, shownMovies: [] });
+        const shown = [];
+        manager.showSearchLoading = () => shown.push('loading');
+        manager.showStart = () => shown.push('start');
         manager.createCheckboxItem = (id, value) => {
             const item = new Element();
             item.setAttribute('data-filter-id', id);
@@ -101,6 +103,7 @@ async function checkRoutes() {
         };
         await manager.initializeUI();
         assert.equal(searched, /[?&]q(uery)?=/.test(route));
+        assert.deepEqual(shown, searched ? ['loading'] : context.window.location.redirect ? [] : ['start']);
         if (!route) assert.equal(manager.elements.yearToFilter.value, '2010');
         // Search has no film view of its own: a legacy ?sourceUrl= link drops the
         // parameter and lands on the plain search page (or runs the query it carried).
@@ -114,6 +117,52 @@ async function checkRoutes() {
         if (route.startsWith('?type')) assert.equal(context.window.location.redirect, 'src/pages/catalog/catalog.html?category=films');
         if (route.startsWith('?movieId') || route.startsWith('?type')) assert.equal(manager.elements.genreCheckboxes.children.length, 0);
     }
+}
+
+// Search needs an account: a guest's words stay in the field and the search goes on after the sign-in.
+async function checkGuestAndFailures() {
+    const { getVisitor } = context.firebaseManager;
+    context.window.location.search = '?query=Alien';
+    const manager = Object.create(context.SearchManager.prototype);
+    Object.assign(manager, { searchGeneration: 0, shownMovies: [], showSearchLoading() {}, showStart() {}, initializeFilters() {}, loadFilterState() {}, updateFiltersCount() {} });
+    manager.elements = { searchInput: new Element() };
+    const cards = [];
+    manager.page = { showSignIn: (key, onSignedIn) => cards.push({ key, onSignedIn }), showError: error => cards.push({ error }) };
+    const searched = [];
+    manager.searchMovies = async () => { searched.push(manager.currentQuery); };
+
+    context.firebaseManager.getVisitor = async () => null;
+    await manager.initializeUI();
+    assert.equal(cards.at(-1).key, 'search.guest_query');
+    assert.equal(manager.elements.searchInput.value, 'Alien');
+    assert.deepEqual(searched, []);
+
+    // Enter in a guest's field asks to sign in at once, and the changed words are the ones searched for.
+    let windows = 0;
+    context.window.navigation = { showAuthModal: () => { windows++; } };
+    manager.hideSearchHistory = () => {};
+    manager.elements.searchInput.value = 'Blade Runner';
+    await manager.performSearch();
+    assert.equal(windows, 1);
+    context.firebaseManager.getVisitor = async () => ({ uid: 'test' });
+    await cards.at(-1).onSignedIn();
+    assert.deepEqual(searched, ['Blade Runner']);
+    delete context.window.navigation;
+
+    // A sign-in that did not come back in time is a failure, not a guest.
+    const unavailable = Object.assign(new Error('late'), { code: 'unavailable' });
+    context.firebaseManager.getVisitor = async () => { throw unavailable; };
+    const { error } = console;
+    console.error = () => {};
+    await manager.initializeUI();
+    console.error = error;
+    assert.equal(cards.at(-1).error, unavailable);
+
+    context.firebaseManager.getVisitor = async () => null;
+    context.window.location.search = '';
+    await manager.initializeUI();
+    assert.equal(cards.at(-1).key, 'search.guest');
+    context.firebaseManager.getVisitor = getVisitor;
 }
 
 function checkSearchControls() {
@@ -209,6 +258,7 @@ function checkFilmViewRemoved(html) {
 
 (async () => {
     await checkRoutes();
+    await checkGuestAndFailures();
     checkSearchControls();
     checkNavigationControls();
     const html = fs.readFileSync('src/pages/search/search.html', 'utf8');

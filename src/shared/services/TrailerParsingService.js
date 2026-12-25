@@ -55,7 +55,7 @@ class TrailerParsingService {
             // We traverse up to find the common container (likely the table or tr)
             // <a href="/film/409600/video/134194/" class="all">Трейлер (дублированный)</a>
             
-            let title = 'Трейлер';
+            let title = '';
             const linkRegex = new RegExp(`/${section}/${movieId}/video/${trailerId}/`);
             const titleLink = Array.from(doc.querySelectorAll('a.all')).find(a => a.href.includes(linkRegex.source) || a.href.includes(`/${trailerId}/`));
              
@@ -107,7 +107,7 @@ class TrailerParsingService {
                 const textContent = trailerRow.textContent;
                 const timeMatch = textContent.match(/(\d+)\s*мин/);
                 if (timeMatch) {
-                    duration = `${timeMatch[1]} мин`;
+                    duration = window.i18n?.get('movie_details.episode_runtime', { minutes: timeMatch[1] }) || '';
                 }
             }
 

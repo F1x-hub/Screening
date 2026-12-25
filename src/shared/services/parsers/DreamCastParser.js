@@ -154,9 +154,8 @@ class DreamCastParser extends BaseParserService {
             : episodes[0];
 
         if (!episode) {
-            container.innerHTML = `<div class="video-placeholder"><span>Серия ${DreamCastParser.escapeHtml(requestedEp)} недоступна на Dream Cast</span></div>`;
             delete container.__dreamcastNativeState;
-            return false;
+            return this.showMissingEpisode(container, options);
         }
 
         const state = {
@@ -172,7 +171,7 @@ class DreamCastParser extends BaseParserService {
         const rendered = await super.renderPlayer(container, state.mountSources, state.mountOptions);
         if (!rendered || !isCurrent()) return false;
 
-        this.markNativeVideo(container, state);
+        container.__dreamcastNativeState = state;
         return true;
     }
 
@@ -194,13 +193,10 @@ class DreamCastParser extends BaseParserService {
         state.mountSources = this.buildMountSources(state);
         state.mountOptions = this.buildMountOptions(container, state);
 
-        const swapped = this.swapNativeStream(container, state, {
+        return this.swapNativeStream(container, state, {
             startAt: Number(selection.initialTimestamp) || 0,
             play: true
         });
-        if (!swapped) return false;
-        this.markNativeVideo(container, state);
-        return true;
     }
 
     /** @private */
@@ -217,23 +213,13 @@ class DreamCastParser extends BaseParserService {
     buildMountOptions(container, state) {
         return {
             ...state.options,
+            pageVideo: state.isSeries ? 'series' : 'film',
             [DREAMCAST_RESOLVED_OPTION]: true,
             onSourceFallback: info => {
                 delete container.__dreamcastNativeState;
                 state.options.onSourceFallback?.(info);
             }
         };
-    }
-
-    /** @private */
-    markNativeVideo(container, state) {
-        container.__dreamcastNativeState = state;
-        const video = container.querySelector?.('video');
-        if (video) {
-            if (state.isSeries) video.dataset.canonicalEpisodeNav = 'true';
-            else delete video.dataset.canonicalEpisodeNav;
-            video.dataset.progressOwner = 'canonical';
-        }
     }
 
     /** @private */
@@ -492,12 +478,6 @@ class DreamCastParser extends BaseParserService {
             });
         });
         return episodes.sort((a, b) => a.episodeNumber - b.episodeNumber);
-    }
-
-    static escapeHtml(value) {
-        return String(value ?? '').replace(/[&<>"']/g, ch => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[ch]));
     }
 }
 

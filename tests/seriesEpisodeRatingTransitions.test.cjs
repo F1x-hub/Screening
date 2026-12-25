@@ -108,9 +108,7 @@ function createHarness() {
             seriesEpisodeRatingService: {
                 clearEpisodeRatingsCache: (userId, movieId) => cacheClears.push(`${userId}_${movieId}`)
             },
-            getMovieCacheService: () => null,
-            getRatingsCacheService: () => null,
-            getWatchlistService: () => ({ isInWatchlist: async () => false })
+            getMovieCacheService: () => null
         }
     };
     const service = new RatingService({ db });
@@ -121,7 +119,6 @@ function createHarness() {
     };
     service.resolveMovieDataForRating = async (_movieId, movieData) => movieData;
     service.invalidateRatingsCache = async () => {};
-    service.invalidateAverageRatingsCache = async () => {};
     return { db, service, cacheClears };
 }
 
@@ -167,7 +164,6 @@ async function run() {
     }
     {
         const { db, service } = createHarness();
-        service.invalidateRatingTextCaches = async () => {};
         db.seed('ratings', 'alice_77', { userId: 'alice', movieId: 77, rating: 8,
             ratingSource: 'episodes', episodeAverage: 8.4, episodesRatedCount: 12 });
         const result = await service.updateRatingText('alice', 'alice_77', { comment: 'text only' });

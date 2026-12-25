@@ -12,10 +12,10 @@
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="bookmarks.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -41,7 +41,7 @@
                     <label class="field-box bm-search">
                         <span class="bm-i" data-bm-icon="SEARCH"></span>
                         <input id="bmSearch" type="search" autocomplete="off" placeholder="Найти по названию"
-                               data-i18n="[placeholder]bookmarks.search.placeholder" aria-label="Найти в закладках">
+                               data-i18n="[placeholder,aria-label]bookmarks.search.placeholder" aria-label="Найти по названию">
                     </label>
                     <button type="button" class="btn" id="bmRandomBtn" hidden>
                         <span class="bm-i" data-bm-icon="DICE"></span><span data-i18n="bookmarks.random">Что посмотреть?</span>
@@ -95,8 +95,8 @@
                                 <option value="mine" data-i18n="bookmarks.sort.mine">По моей оценке</option>
                             </select>
                             <div class="segmented" role="group" aria-label="Вид" data-i18n="[aria-label]bookmarks.view.label">
-                                <button type="button" data-view="grid" aria-pressed="true" title="Постеры" aria-label="Постеры" data-i18n="[aria-label]bookmarks.view.grid"><span class="bm-i" data-bm-icon="GRID"></span></button>
-                                <button type="button" data-view="list" aria-pressed="false" title="Список" aria-label="Список" data-i18n="[aria-label]bookmarks.view.list"><span class="bm-i" data-bm-icon="LIST"></span></button>
+                                <button type="button" data-view="grid" aria-pressed="true" title="Постеры" aria-label="Постеры" data-i18n="[title,aria-label]bookmarks.view.grid"><span class="bm-i" data-bm-icon="GRID"></span></button>
+                                <button type="button" data-view="list" aria-pressed="false" title="Список" aria-label="Список" data-i18n="[title,aria-label]bookmarks.view.list"><span class="bm-i" data-bm-icon="LIST"></span></button>
                             </div>
                             <button type="button" class="btn btn-sm" id="bmSelectBtn"><span class="bm-i" data-bm-icon="WATCHED"></span><span data-i18n="bookmarks.select.start">Выбрать</span></button>
                         </div>
@@ -107,7 +107,7 @@
                         <label class="field-box field-box--sm bm-search">
                             <span class="bm-i" data-bm-icon="SEARCH"></span>
                             <input id="bmCollSearch" type="search" autocomplete="off" placeholder="Найти коллекцию"
-                                   data-i18n="[placeholder]bookmarks.collections.search" aria-label="Найти коллекцию">
+                                   data-i18n="[placeholder,aria-label]bookmarks.collections.search" aria-label="Найти коллекцию">
                         </label>
                         <div class="bm-toolbar-end">
                             <label class="sr-only" for="bmCollSort" data-i18n="bookmarks.collections.sort_label">Порядок коллекций</label>
@@ -131,7 +131,7 @@
             <button type="button" class="page-back" data-bm-action="close-collection"><span class="bm-i" data-bm-icon="ARROW_LEFT"></span><span data-i18n="bookmarks.title">Закладки</span></button>
             <header class="page-header">
                 <div class="page-header__body">
-                    <h1 class="bm-clamp2" id="bmCollTitle"></h1>
+                    <h1 class="bm-clamp2" id="bmCollTitle" tabindex="-1"></h1>
                     <p class="page-header__sub" id="bmCollSummary"></p>
                 </div>
                 <div class="page-header__actions">
@@ -191,6 +191,5 @@
     <script src="../../shared/components/ConfirmDialog.js"></script>
     <script defer src="../../shared/components/SortControl.js"></script>
     <script type="module" src="bookmarks.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

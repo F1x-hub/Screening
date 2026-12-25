@@ -171,11 +171,6 @@ function getSummaryOrder(summary) {
         : Object.keys(summary?.counts || {}).filter((type) => Number(summary.counts[type]) > 0);
 }
 
-function getTranslated(key, fallback) {
-    const translated = globalThis.i18n?.get?.(key);
-    return translated && translated !== key ? translated : fallback;
-}
-
 class CommentReactionBar {
     /**
      * @param {Object} options
@@ -192,12 +187,10 @@ class CommentReactionBar {
         const reactionLabel = globalThis.i18n?.get?.('movie_details.reactions') || 'Reactions';
         if (readOnly) {
             const tallyTypes = getVisibleReactionTypes(types, normalizedSummary.counts, [], getSummaryOrder(summary));
-            const ownLabel = getTranslated('movie_details.own_review_reactions', 'Reactions to your review');
             return `
                 <div class="comment-reaction-bar" data-comment-reactions="true" data-reactions-readonly="true"
                     data-rating-id="${safeRatingId}" data-movie-id="${safeMovieId}"${tallyTypes.length ? '' : ' hidden'}>
-                    <span class="comment-reaction-caption" aria-hidden="true">${reactionBarEscapeHtml(reactionLabel)}</span>
-                    <div class="comment-reaction-list" data-comment-reaction-selected-list role="list" aria-label="${reactionBarEscapeHtml(ownLabel)}">
+                    <div class="comment-reaction-list" data-comment-reaction-selected-list role="list" aria-label="${reactionBarEscapeHtml(reactionLabel)}">
                         ${tallyTypes.map((type) => renderReactionTally(type, normalizedSummary.counts[type])).join('')}
                     </div>
                 </div>
@@ -210,7 +203,6 @@ class CommentReactionBar {
 
         return `
             <div class="comment-reaction-bar" data-comment-reactions="true" data-rating-id="${safeRatingId}" data-movie-id="${safeMovieId}">
-                <span class="comment-reaction-caption" aria-hidden="true">${reactionBarEscapeHtml(reactionLabel)}</span>
                 <div class="comment-reaction-controls">
                     <div class="comment-reaction-list" data-comment-reaction-selected-list role="group" aria-label="${reactionBarEscapeHtml(reactionLabel)}">
                         ${visibleTypes.map((type) => renderReactionButton(
@@ -225,7 +217,7 @@ class CommentReactionBar {
                         aria-label="${reactionBarEscapeHtml(addReactionLabel)}"
                         title="${reactionBarEscapeHtml(addReactionLabel)}"
                         aria-haspopup="true" aria-expanded="false" aria-controls="${pickerId}">
-                        <span aria-hidden="true">+</span>
+                        ${globalThis.Icons?.SMILE || '<span aria-hidden="true">+</span>'}
                     </button>
                     <div id="${pickerId}" class="comment-reaction-picker" data-comment-reaction-picker
                         role="group" aria-label="${reactionBarEscapeHtml(chooseReactionLabel)}" hidden>

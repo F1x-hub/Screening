@@ -11,14 +11,14 @@
 
 const TMDB_EMBED_PROVIDERS = Object.freeze({
     vidlink: Object.freeze({
-        name: 'VidLink (Оригинал)',
+        name: 'VidLink',
         host: 'vidlink.pro',
         allowedHosts: Object.freeze(['vidlink.pro']),
         movieUrl: id => `https://vidlink.pro/movie/${id}?autoplay=true&nextbutton=false&title=false`,
         tvUrl: (id, season, episode) => `https://vidlink.pro/tv/${id}/${season}/${episode}?autoplay=true&nextbutton=false&title=false`
     }),
     vidfast: Object.freeze({
-        name: 'VidFast (Оригинал)',
+        name: 'VidFast',
         host: 'vidfast.vc',
         allowedHosts: Object.freeze(['vidfast.vc', 'vidfast.pro', 'vidfast.in', 'vidfast.io', 'vidfast.me', 'vidfast.net', 'vidfast.pm', 'vidfast.xyz']),
         movieUrl: id => `https://vidfast.vc/movie/${id}?autoPlay=true&nextButton=false&title=false`,
@@ -37,6 +37,8 @@ class TmdbEmbedParser extends BaseParserService {
             baseUrl: `https://${provider.host}`
         });
         this._provider = provider;
+        // «(оригинал)», the original sound, is a word: it follows the language of the page.
+        Object.defineProperty(this, 'name', { get: () => this.text('source_original', `${provider.name} (оригинал)`, { source: provider.name }) });
     }
 
     static get IDS() {

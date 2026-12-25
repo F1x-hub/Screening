@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { locales } from '../src/shared/i18n/locales.js';
+import Utils from '../src/shared/utils/Utils.js';
 import {
     RandomWheelCanvas,
     buildPhysicsSpinPlan,
@@ -313,7 +314,7 @@ for (const fromPending of [false, true]) {
         computeSpinTargetAngle,
         sampleSpinCurve,
         secureRandom,
-        KinopoiskService: class {},
+        Utils, KinopoiskService: class {},
         i18n: { get: (key) => key.split('.').reduce((node, part) => node?.[part], locales.ru) ?? key },
         setTimeout,
         clearTimeout,

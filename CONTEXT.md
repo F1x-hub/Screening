@@ -42,8 +42,9 @@ are separate; see the [integration record](docs/aegis/plans/2026-10-23-torrent-p
 
 - **Папка для фильмов и сериалов** belongs in Settings → MediaPlayer. It selects
   the download destination, independently of the Suite installation folder and
-  cache. Show the current path and provide a native folder picker with explicit
-  save/cancel feedback. MediaPlayer owns and persists the effective setting.
+  cache. Show the current path and provide a native folder picker: the chosen folder applies
+  at once, and a refused one is named with the reason. MediaPlayer owns and persists the
+  effective setting.
 - A folder change applies to new torrent stores; existing downloads keep their
   recorded locations. Moving existing files is a separate explicit action.
 - Restarts and updates must retain the user's folder. Report unavailable disks

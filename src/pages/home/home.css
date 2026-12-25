@@ -35,8 +35,7 @@
 }
 
 .home-card-animate {
-    opacity: 0;
-    animation: homeFadeInUp var(--motion-duration-base) var(--motion-ease-out) forwards;
+    animation: homeFadeInUp var(--motion-duration-base) var(--motion-ease-out) both;
     will-change: transform, opacity;
 }
 
@@ -111,7 +110,6 @@
 }
 
 .home-hero__body {
-    position: relative;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -154,6 +152,23 @@
     -webkit-box-orient: vertical;
 }
 
+/* The link lies over the whole card: a press anywhere opens the film, like any other link. */
+.home-hero__title .featured-title::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+.home-hero__title .featured-title:focus-visible {
+    outline: none;
+}
+
+.home-hero__title .featured-title:focus-visible::after {
+    border-radius: var(--radius-xl);
+    outline: 2px solid var(--ui-media-content);
+    outline-offset: -4px;
+}
+
 .home-hero__title .featured-title:hover {
     text-decoration: underline;
     text-decoration-thickness: 2px;
@@ -179,6 +194,7 @@
 }
 
 .home-hero__actions {
+    position: relative; /* above the link of the card */
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-sm);
@@ -646,6 +662,10 @@
 }
 
 .home-community-empty {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
     padding: 24px 8px;
     color: var(--ui-color-content-muted);
     font-size: var(--font-size-md);

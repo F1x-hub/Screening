@@ -342,7 +342,7 @@ export class YearReviewStory {
             restart: () => this.show(0),
             release: () => this.release(page),
             toast: (message, type) => this.toast(message, type),
-            busy: (button, action) => this.withPending(button, action)
+            busy: (button, action) => Utils.whilePending(button, action)
         };
         return page.context;
     }
@@ -528,25 +528,8 @@ export class YearReviewStory {
         button.innerHTML = this.kit.icon(value ? 'PLAY' : 'PAUSE');
     }
 
-    /** The shared toast, moved into the dialog: the page's own layer lies under the stage. */
     toast(message, type = 'info', ...rest) {
         globalThis.Utils?.showToast?.(message, type, ...rest);
-        const toast = document.querySelector('.utils-toast');
-        if (toast && this.dialog) this.dialog.append(toast);
-    }
-
-    async withPending(button, action) {
-        if (button.disabled) return;
-        button.disabled = true;
-        button.classList.add('btn--pending');
-        button.setAttribute('aria-busy', 'true');
-        try {
-            await action();
-        } finally {
-            button.disabled = false;
-            button.classList.remove('btn--pending');
-            button.removeAttribute('aria-busy');
-        }
     }
 
     bind() {

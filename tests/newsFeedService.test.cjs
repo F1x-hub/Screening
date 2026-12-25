@@ -96,6 +96,15 @@ async function testReading() {
     await reopened.getBody(today.items.find(entry => entry.id === 'n1'));
     assert.equal(db.reads.length, 5, 'nothing is read before the next server run');
 
+    // What the browser keeps goes on screen before anything is read, up to the first day it lacks.
+    const { head, days } = await new NewsFeedService({ db: null, storage }).getKept(5);
+    assert.deepEqual(days.map(day => [day.day, day.items.map(entry => entry.id)]), [['2026-11-30', ['n2', 'n3', 'n1']], ['2026-11-29', ['n4']]]);
+    assert.equal(head.days.length, 2);
+    const partial = createStorage();
+    partial.values = new Map([...storage.values].filter(([key]) => !key.endsWith('2026-11-30_1')));
+    assert.deepEqual((await new NewsFeedService({ db: null, storage: partial }).getKept()).days, [], 'half of a day is not shown');
+    assert.deepEqual(await new NewsFeedService({ db: null, storage: createStorage() }).getKept(), { head: null, days: [] });
+
     // After the next run: the head again, and only the part whose revision changed.
     now = T0 + 11 * 60_000;
     const changed = feedDocs({ rev: 2 });

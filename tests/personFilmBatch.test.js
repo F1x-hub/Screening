@@ -189,15 +189,21 @@ const items = dto => Object.values(dto.filmography).flat();
     service._fetchWithRotation = async url => {
         urls.push(new URL(url));
         return { ok: true, json: async () => ({ docs: [
-            { id: 1, poster: { previewUrl: 'https://cdn.example/1/300x450', url: 'https://cdn.example/1/orig' }, year: 2009, type: 'movie', isSeries: false, rating: { kp: 8 }, votes: { kp: 12 } },
-            { id: 2, poster: { url: 'https://image.tmdb.org/t/p/w500null' }, type: 'tv-series', rating: { kp: 0 }, votes: {} },
+            {
+                id: 1, name: 'Луна 2112', alternativeName: 'Moon', genres: [{ name: 'фантастика' }], movieLength: 97, isSeries: false, type: 'movie', year: 2009,
+                poster: { previewUrl: 'https://cdn.example/1/300x450', url: 'https://cdn.example/1/orig' }, rating: { kp: 8 }, votes: { kp: 12 }
+            },
+            { id: 2, name: null, enName: 'Taken', poster: { url: 'https://image.tmdb.org/t/p/w500null' }, type: 'tv-series', rating: { kp: 0 }, votes: {} },
             { id: 3, type: 'anime' }
         ] }) };
     };
     assert.deepEqual(await service.getFilmCardsByIds([1, '2', 2, 'x', 3]), [
-        { kinopoiskId: 1, posterUrl: 'https://cdn.example/1/300x450', year: 2009, mediaType: 'movie', ratingKp: 8, votesKp: 12 },
-        { kinopoiskId: 2, posterUrl: null, year: null, mediaType: 'tv', ratingKp: null, votesKp: null },
-        { kinopoiskId: 3, posterUrl: null, year: null, mediaType: 'tv', ratingKp: null, votesKp: null }
+        {
+            kinopoiskId: 1, name: 'Луна 2112', alternativeName: 'Moon', genres: ['фантастика'], movieLength: 97,
+            posterUrl: 'https://cdn.example/1/300x450', year: 2009, mediaType: 'movie', ratingKp: 8, votesKp: 12
+        },
+        { kinopoiskId: 2, name: 'Taken', alternativeName: 'Taken', genres: [], movieLength: null, posterUrl: null, year: null, mediaType: 'tv', ratingKp: null, votesKp: null },
+        { kinopoiskId: 3, name: '', alternativeName: '', genres: [], movieLength: null, posterUrl: null, year: null, mediaType: 'tv', ratingKp: null, votesKp: null }
     ]);
     assert.deepEqual([urls[0].searchParams.getAll('id'), urls[0].searchParams.get('limit')], [['1', '2', '3'], '3']);
     assert.ok(urls[0].searchParams.getAll('selectFields').includes('poster'));

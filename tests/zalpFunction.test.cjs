@@ -207,6 +207,25 @@ const finish = (code, extra = {}) => {
     assert.equal(game(room).host, 'bob', 'the host hands the room over');
     await service.leave(bob, { gameId: room });
     assert.equal(game(room).status, 'closed');
+    // ---------------------------------------------------------------- a room whose host closed the tab
+    const { gameId: silent } = await service.create(ann, { visibility: 'public' });
+    await service.join(bob, { gameId: silent });
+    await service.join(cat, { gameId: silent });
+    for (let i = 0; i < 3; i++) { clock += 90000; await service.touch(bob, { gameId: silent }); }
+    assert.equal(game(silent).host, 'bob', 'after four silent minutes the room is the next player\'s');
+    assert.deepEqual(game(silent).players, ['bob', 'cat'], 'the silent host is out; a page that never reports (an older extension) stays');
+    const listed = db.read('zalpLobby/open').games.find((entry) => entry.code === silent);
+    assert.deepEqual([listed.hostName, listed.count, listed.touchedAtMs], ['BOB', 2, clock]);
+    await service.touch(ann, { gameId: silent });
+    assert.deepEqual(game(silent).players, ['bob', 'cat'], 'somebody outside changes nothing');
+    await service.touch(cat, { gameId: silent });
+    clock += 5 * 60000;
+    await service.join(ann, { gameId: silent });
+    await service.touch(ann, { gameId: silent });
+    assert.deepEqual(game(silent).players, ['ann'], 'a newcomer to an abandoned room gets it at once');
+    assert.equal(game(silent).host, 'ann');
+    await service.leave(ann, { gameId: silent });
+
     const { gameId: big } = await service.create(players[0], {});
     for (const p of players.slice(1, 8)) await service.join(p, { gameId: big });
     await rejects(service.join(players[8], { gameId: big }), 'GAME_FULL');

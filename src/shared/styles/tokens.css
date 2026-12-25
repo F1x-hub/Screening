@@ -20,7 +20,6 @@
     --motion-distance-enter: 6px;
     --motion-distance-pane: 4px;
     --motion-scale-enter: 0.985;
-    --motion-scale-press: 0.98;
 
     /* Compatibility for pages not yet migrated to separate motion tokens. */
     --ease-out: var(--motion-ease-out);
@@ -64,6 +63,7 @@
     --ui-media-border: rgba(255, 255, 255, 0.32);
     --ui-media-content: #ffffff;
     --ui-media-inverse: #ffffff;
+    --ui-media-inverse-hover: #d4d4d8;
     --ui-media-on-inverse: #09090b;
 
     /* Fixed dark broadcast content, like the movie image, independent of shell theme. */

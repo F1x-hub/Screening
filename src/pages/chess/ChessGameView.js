@@ -32,16 +32,7 @@ export const ICONS = {
     back: '<svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>'
 };
 
-export function initialOf(name) {
-    return String(name || '?').trim().charAt(0).toLocaleUpperCase() || '?';
-}
-
-export function avatarHtml(name, photo) {
-    const safe = typeof photo === 'string' && /^https:\/\//i.test(photo) ? photo : null;
-    return safe
-        ? `<span class="chess-avatar"><img src="${escapeHtml(safe)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
-        : `<span class="chess-avatar" aria-hidden="true">${escapeHtml(initialOf(name))}</span>`;
-}
+export const avatarHtml = (name, photo) => Utils.avatarHtml(name, photo, 'chess-avatar', ' loading="lazy"');
 
 /** 9:58, 1:02:00, or 0:09.4 under twenty seconds. */
 export function formatClock(ms) {

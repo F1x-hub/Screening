@@ -110,6 +110,13 @@ test('loading, failed, stale and successful empty snapshots have distinct states
         assert.equal(app.byId('Notice').hidden, false);
         assert.equal(app.byId('Name').textContent, 'Показ next');
         app.render({ items: [], channel: null });
+        assert.equal(app.byId('').hidden, true, 'nothing ahead: the standby screen says so');
+        app.window.Element.prototype.scrollIntoView = () => {};
+        app.window.document.getElementById('liveProgrammeButton').click();
+        assert.ok(!app.byId('').hidden && !app.byId('Panel').hidden, 'the button of the page opens it all the same');
+        app.byId('Collapse').click();
+        app.render({ items: [], channel: null });
+        assert.equal(app.byId('').hidden, false, 'opened once, it stays under the hand');
         assert.equal(app.byId('EmptyTitle').textContent, 'programme_empty');
         assert.equal(app.byId('Notice').hidden, true);
         assert.equal(app.byId('Poster').hidden, true);

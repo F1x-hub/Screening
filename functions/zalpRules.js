@@ -26,7 +26,8 @@
     const CRATE_POOL = Object.freeze(['cluster', 'homing', 'air', 'dyn', 'mine', 'tele']);
     const MAX_STREAM_CHARS = 120000;
     const EVENT_PATTERN = /^(?:w:[a-z]{2,10}|f:[1-5]|c:-?\d{1,6}:-?\d{1,6})$/;
-    const RUN_PATTERN = /^[0-9a-z]{1,2}x[0-9a-z]{1,4}$/;
+    // 33 is «x» in base 36 as well: a jump to the left is the mask «x», and a key held for 33 ticks is «4xx».
+    const RUN_PATTERN = /^([12]?x|[1-3]?[0-9a-wyz])x([0-9a-z]{1,4})$/;
 
     /** Team index for every seat. `random` returns [0, 1). */
     function splitTeams(count, random) {
@@ -98,6 +99,11 @@
         return { t: 'c', x: Number(a) / 10, y: Number(b) / 10 };
     }
 
+    function decodeRun(token) {
+        const [, mask, count] = RUN_PATTERN.exec(token) || [];
+        return { mask: parseInt(mask, 36), count: parseInt(count, 36) };
+    }
+
     /** Ticks in a stream chunk, or -1 when the chunk is malformed. */
     function chunkTicks(data) {
         if (typeof data !== 'string' || data.length > 200000) return -1;
@@ -110,11 +116,9 @@
                 if (e.t === 'w' && !WEAPON_IDS.includes(e.id)) return -1;
                 continue;
             }
-            if (!RUN_PATTERN.test(token)) return -1;
-            const [mask, count] = token.split('x');
-            const m = parseInt(mask, 36), c = parseInt(count, 36);
-            if (m > 127 || c < 1) return -1;
-            ticks += c;
+            const { mask, count } = decodeRun(token);
+            if (!(mask <= 127 && count >= 1)) return -1;
+            ticks += count;
         }
         return ticks;
     }
@@ -155,8 +159,7 @@
             for (const token of data.split('.')) {
                 if (!token) continue;
                 if (token[0] === '!') { this.pending.push(decodeEvent(token.slice(1))); continue; }
-                const [mask, count] = token.split('x');
-                const run = { start: this.total, count: parseInt(count, 36), mask: parseInt(mask, 36), events: this.pending };
+                const run = { start: this.total, ...decodeRun(token), events: this.pending };
                 this.pending = [];
                 this.runs.push(run);
                 this.total += run.count;

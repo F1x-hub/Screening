@@ -779,7 +779,7 @@ class PersonDetailsService {
         const knownFor = verifiedCandidates.slice(0, this.MAX_KNOWN_FOR);
 
         // Derive professions list
-        const professions = this._deriveProfessions(filmography, knownForDepartment);
+        const professions = this._deriveProfessions(filmography, knownForDepartment, raw.gender);
 
         // Identity verification status
         const isContextVerified = Boolean(
@@ -1484,11 +1484,11 @@ class PersonDetailsService {
      * Derive distinct localized Russian professions from filmography categories.
      * @private
      */
-    _deriveProfessions(filmography, knownForDepartment) {
+    _deriveProfessions(filmography, knownForDepartment, gender) {
         const order = ['directing', 'acting', 'writing', 'production', 'music', 'other'];
         const labelMap = {
             directing: 'Режиссёр',
-            acting: 'Актёр',
+            acting: gender === 1 ? 'Актриса' : 'Актёр',
             writing: 'Сценарист',
             production: 'Продюсер',
             music: 'Композитор',
@@ -1499,11 +1499,11 @@ class PersonDetailsService {
         // Put knownForDepartment first if matched
         if (knownForDepartment) {
             const dept = knownForDepartment.toLowerCase();
-            if (dept === 'directing' && filmography.directing.length > 0) result.push('Режиссёр');
-            else if (dept === 'acting' && (filmography.acting.length > 0 || filmography.self?.length > 0)) result.push('Актёр');
-            else if (dept === 'writing' && filmography.writing.length > 0) result.push('Сценарист');
-            else if (dept === 'production' && filmography.production.length > 0) result.push('Продюсер');
-            else if (dept === 'sound' && filmography.music.length > 0) result.push('Композитор');
+            if (dept === 'directing' && filmography.directing.length > 0) result.push(labelMap.directing);
+            else if (dept === 'acting' && (filmography.acting.length > 0 || filmography.self?.length > 0)) result.push(labelMap.acting);
+            else if (dept === 'writing' && filmography.writing.length > 0) result.push(labelMap.writing);
+            else if (dept === 'production' && filmography.production.length > 0) result.push(labelMap.production);
+            else if (dept === 'sound' && filmography.music.length > 0) result.push(labelMap.music);
         }
 
         for (const cat of order) {
@@ -1597,6 +1597,9 @@ class PersonDetailsService {
      * @private
      */
     async _writeCache(personKey, data) {
+        // A person without a single title is more often half an answer than the truth: the next visit asks again.
+        if (!Object.values(data?.filmography || {}).some(items => items?.length > 0)) return;
+
         const storageKey = `${this.CACHE_PREFIX}${personKey.replace(':', '_')}`;
         const entry = {
             data,

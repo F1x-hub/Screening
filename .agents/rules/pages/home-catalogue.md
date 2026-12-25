@@ -57,8 +57,18 @@
   Search pictures are drawn after the results, so the scraper may return no `posterUrl`; the
   picker then uses `st.kp.yandex.net` posters by KP ID (`posterFallbacks`).
 - Non-Russian payloads carry the Russian `searchTitle` for Kinopoisk searches and never wait for
-  Russian data. The personal tier waits for auth and never shows the guest CTA while a session is
-  being restored.
+  Russian data.
+- The personal parts (`home.js`, `person`: bookmarks, ratings, community list) are in the page's first
+  frame, from what this browser keeps (`HomeDataController.readPerson`), and come once more from the
+  database (`askPerson`), each on its own: a part that failed keeps what is shown, or offers
+  «Повторить» when nothing is kept. `showPerson(uid)` is the one way in: the saved account, then
+  Firebase's answer, then a sign-in or a sign-out in any tab. A guest's invitation has its place held
+  (`reserveGuestInvitation`) and shows only after that answer. Changes of other pages come through
+  `chrome.storage.onChanged` (`followStorage`), and every draw is idempotent.
+- The first frame waits for those storage reads, so they are small records only. Whole film copies
+  are read after it: `findArtwork` keeps the frames of «Продолжить просмотр» in
+  `profile_cache_home_art_{uid}`, and «Потому что вы оценили» keeps its row in
+  `profile_cache_because_{uid}` for a day, for the same three newest films rated 8 or higher.
 - Layout, top to bottom: the hero (`renderHero`: the first five `featured` cards, films or series, one shown at a
   time, picked in «Топ недели»; only `featured` cards carry `backdrop` and `description`), the
   personal tier, «Потому что вы оценили», «Популярное» (the four discovery grids are tab panels;
@@ -70,39 +80,34 @@
   Kinopoisk has none), the viewer's own on the right under the ⋮ (`MovieCard.setUserRating`) and
   the airing label in the lower left. The ⋮ menu appears only where the page loads
   `MovieCardActions.js` and `FavoriteService.js` (Home, the catalogue, the studio page). Cards are drawn without
-  bookmarks and mostly without a Kinopoisk ID, so `syncOnOpen` reads both when a menu opens;
-  do not read bookmarks for a whole grid.
+  bookmarks and mostly without a Kinopoisk ID; an opening menu reads both, so do not read
+  bookmarks for a whole grid.
 - Hero cards stay `.featured-card`, so `MovieRatingsEnrichmentService.updateFeaturedRatings` fills
   them; card navigation treats a click anywhere inside one as «open», so «Смотреть» and «Буду
   смотреть» are handled in a capture listener on the stage that stops the event. Both resolve the
   KP ID on demand (`resolveHomeMovie`): «Смотреть» opens `movieId=…&autoplay=true` (the
-  `resolveTmdbId` route drops `autoplay`), «Буду смотреть» writes through `FavoriteService`.
-  It reads the bookmark first: an existing one only changes status (`updateStatus`, which keeps
-  notes and the heart) and a second press restores that status; `addToFavorites` is only for a
-  film with no bookmark, because its merge write blanks notes and seasons.
+  `resolveTmdbId` route drops `autoplay`), «Буду смотреть» is the quick action `toggle-watchlist`
+  of `MovieCardActions` (`getHeroActions`), so it behaves and undoes as in every film menu.
 - The hero's «Буду смотреть» never keeps its state in the DOM: the hero is redrawn on a
   language change and outlives a sign-out. `syncHeroWatchlist` paints it from the user's
   plan-to-watch list (after a render, an auth or bookmark-revision event, and when a card gets
   its `data-movie-id`), using the card's ID or the locally verified mapping
-  (`findKnownHomeMovieId`, no search). A press writes by the bookmark as it is now; what it
-  changed lives in `heroWatchlistUndo` (`uid:movieId`). Removing deletes the bookmark, so one
-  with a note or a heart that this page did not create goes through `ConfirmDialog`.
+  (`findKnownHomeMovieId`, no search), and leaves a card with a press on its way alone.
 - Hero actions call `resolveHomeMovie` with `reportFailure`: an unfinished search is not «not
   found». «Смотреть» without an ID opens the `resolveTmdbId` route (retry, same-name picker).
 - `renderDiscoveryError` writes its message into all four tab panels and hides `#home-hero`
   (`setHeroVisible`); `renderHero` and the hero placeholder show it again.
 - A hero card is kept across refreshes by `heroSignature`, which adds the backdrop and the
   description length to `discoverySignature`: a card cached by an older version lacks both.
-  Genre numbers are named in the interface language by
-  `RecommendationService.genreNames(ids, language)`; a bookmark always stores the Russian names.
+  Genre numbers become Kinopoisk's names (`TMDBService.genreNames`), which a bookmark stores and
+  `Utils.genreNames` shows in the interface language.
 - A hidden «Популярное» panel's posters are lazy, so pointing at or focusing its tab switches
   the first eight to eager; do not preload all three hidden panels on load.
-- Home saves the tab, the hero index and the scroll position in `history.state.homeView`
-  (`scrollRestoration` is manual) and restores them on load: extension pages are not kept in
-  the back/forward cache. The user's own input before the restore cancels the scroll.
+- Home keeps the tab, the hero index and the scroll position for «Назад» as every list page does
+  (`agent.md`, «Back»).
 - The New Year season is bound to Home by class names, and a rename breaks each silently:
   `seasonal/newyear/fx.js` flies Santa under `.home-hero` (the band is the hero's seasonal
-  98px bottom margin in `seasonal-newyear.css`; less cuts the sleigh off) and cuts snow piles
+  98px bottom margin in `seasonal-newyear.css`, and the team is sized to it) and cuts snow piles
   at the edge of a sideways-scrolling `.home-row`; `frost.js` skips `.featured-card`, or the
   hero's loading placeholder gets frost that vanishes when the film arrives; and the season's
   solid-card rule is undone for `.home-row .movie-card-component.mc-variant-search`, whose
@@ -110,8 +115,10 @@
   сообщества», the invitation and empty strips) because they carry `data-snow-surface`; a new
   panel needs it too.
 - «Продолжить просмотр» cards are wide: `backdropUrl` and `movieLength` come from the film's copy in
-  the local movie cache (`addWatchingArtwork`, no request), and the progress bar shows only when a
-  length is known (`watchProgress.duration`, or a film's runtime).
+  the local movie cache (no request), a frame that does not load gives way to the poster, and the
+  progress bar shows only when a length is known (`watchProgress.duration`, or a film's runtime).
 - The catalogue (`src/pages/catalog/`) is TMDB-only until a click and never resolves KP IDs for a
-  whole page; old `search.html?type=...` links redirect to `catalog.html?category=...`.
-  It loads `RecommendationService.js` only for the genre names on the cards (`genreNamesFor`).
+  whole page; old `search.html?type=...` links redirect to `catalog.html?category=...`. It does not load
+  `home.css`: its cards enter by the card's own `fade-in`, whose `backwards` fill keeps a card that waits
+  for its turn out of sight. Its countries are `CATALOG_COUNTRIES`, sent to TMDB as
+  `with_origin_country`; a code only a link names is added to the list.

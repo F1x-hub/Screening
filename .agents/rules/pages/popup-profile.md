@@ -4,15 +4,23 @@
 > are in `.agents/rules/agent.md`.
 
 - Popup: a 400×520 action frame plus a side-panel variant. It uses the shared buttons, fields, menus,
-  dialogs and empty states; `popup.css` holds only the layout and the rating card. One bar at the bottom
-  (`showStatus`: error, notice, success) carries every message. The feed's observer root is
-  `#feedContent`; cache reads use `throwOnError` so an outage is not an empty feed, and
-  `RatingsCacheService` results marked `isSuperseded` are ignored. At most two automatic page
-  loads happen in a row until the user scrolls, and failed pagination waits for a retry.
-- `RatingsCacheService.js` loads only on a few pages (popup, home, ratings, profile, settings,
-  admin); `getRatingsCacheService()` throws elsewhere. `RatingService` rates titles on every page,
-  so it checks `getLoadedRatingsCacheService()` and otherwise clears the same `recent_ratings_*`
-  and average-ratings keys itself (`clearRatingsCacheStorage`); keep the two key lists in step.
+  dialogs and empty states; `popup.css` holds only the layout and the rating card. The answer to an
+  action is a toast; the bar at the bottom (`showStatus`: error, notice) is for what stays, a lost
+  connection. The feed's observer root is
+  `#feedContent`; the feed is read with `throwOnError`, so an outage is not an empty feed. At most two
+  automatic page loads happen in a row until the user scrolls, and failed pagination waits for a retry.
+  An account this browser let in before (`getCachedProfile`) sees its list before the approval check
+  ends (`openAccount`).
+- A card of the popup is made once and filled again (`fillCard`), and the whole of it is one link. A
+  rating is edited in the shared dialog and shown at once (`showRating` returns the undo); a list that
+  was asked for before a change of one's own is dropped (`feedRevision`), and the first page is read
+  again behind it (`rereadFirstPage`).
+- `RatingsCacheService` (popup only; `getRatingsCacheService()` throws elsewhere) keeps the first page of
+  the feed in `recent_ratings_cache` and one's own in `recent_ratings_cache_<uid>`: the popup opens with
+  it and reads the fresh one behind. Films come as cards (`getFilmCards` with `avgRating` and
+  `ratingsCount`), never whole. A result marked `isSuperseded` is ignored. Every change of a rating, on
+  any page, ends in `RatingService.invalidateRatingsCache(uid)`, which drops these lists; the copy of the
+  Ratings page (`ratings_cache_{uid}`) stays, because that page always reads the fresh list behind it.
 - Admin reports: a `reports` document is written by any visitor, guests included. Escape every
   field, show its picture only from `https`, link its page only for `chrome-extension:` or
   `https:`. `firebaseManager.deleteReport` deletes a Storage file only at
@@ -20,13 +28,18 @@
 - Profile layout: header, tabs, panels, fields, chips, modals and empty states are the shared
   classes; `profile.css` holds the cover, the avatar with its frame, charts, calendar, map, film
   panel and cropper. State is read from ARIA (`aria-expanded`, `aria-pressed`, `aria-selected`),
-  not from `is-active` classes. The rank frame is wider than the photo, so the identity row keeps
-  room for it on its left; it is centred by offsets, so an animation of it never uses `translate`.
+  not from `is-active` classes. The cover is `hidden` without a `bannerURL`, and `.profile-cover[hidden] +`
+  makes the head one row; its place is decided at once, the picture follows (`showCover`). The rank frame
+  is wider than the photo by 0.27 of its size on every side, so the identity row keeps room for it
+  (`--profile-indent`); it is centred by offsets, so an animation of it never uses `translate`.
+  Parts filled later hold their real height: `.profile-activity.is-loading` counts the calendar's from
+  its columns.
   The picker in «Достижения» shows a copy of the header's photo (`AchievementsView.copyPhoto`).
 - Profile: viewer-only data such as continue watching never shows on another user's profile.
   `ProfileInsightsView` renders the overview calendar (`ProfileActivityCalendar`) and taste match
   from the ratings snapshot and one movie batch; reactions and marathons are read only when
-  «Статистика» first opens. Hours watched are kept in the cached statistics. Counted texts use
+  «Статистика» first opens. The match stands above everything else, so it is found (`findMatch`) before
+  the profile is shown, for a kept profile from this browser's copies alone (`onlyKept`). Hours watched are kept in the cached statistics. Counted texts use
   `tn()` with `_one/_few/_many/_other` keys. A favourite person's number is the titles rated 8+
   with them (`liked`); lower ones (`other`) show in the panel but never count. Genres are counted on the page; `users.topGenres`
   is a legacy field that nothing reads. `ProfileTastePanel` owns the genre and decade charts and their
@@ -44,12 +57,12 @@
   `.insight-genres__row`, so selectors that mean genres must be scoped to `.insight-taste`. The title search filters `getRecentRatings` by
   `onlyMovieIds` from `findRatings`; the page passes `knownMovies`, so searching reads nothing.
   Local profile caches hold rendered fields only (no e-mail or admin flags), are bounded and are
-  cleared on sign-out (every `profile_cache_*` key is removed). `ProfileService.loadUserRatings` keeps a
-  user's ratings in `profile_cache_ratings_<uid>` and later reads only `updatedAt` or `contentUpdatedAt`
-  (a review edit) at or after the newest seen, both indexed with `userId`, plus a server-side count;
-  any mismatch means the full read. Every write to a rating must set one of those two fields.
-  Profile and Achievements pass `localMaxAgeMs` to `getBatchCachedMovies`, which then serves compact
-  `slim_movie_<id>` copies (no credits, facts, frames; only actors and directors in `persons`) for 12 h;
-  a page that needs a dropped field must not use that option. Uploads use versioned names, and the old object is deleted only after the
+  cleared on sign-out (every `profile_cache_*` key is removed). Ratings come through
+  `RatingService.loadUserRatings` and films through `getLibraryFilms` (both in `firestore-data.md`), never whole. The kept profile is drawn at
+  any age while the fresh one is read (`showKept`), with «Достижения» too when that tab is open; without an
+  answer it stays under a retry banner. A press on the kept profile is written for `owner()`, the saved
+  account, through `writeOwnProfile`; of several quick changes of the pinned films only the last is
+  saved (`changePinned`).
+  Uploads use versioned names, and the old object is deleted only after the
   document points to the new one. A GIF becomes an animated WebP in the browser
   (`src/shared/utils/animatedWebp.js`, no encoder library) only when that is smaller.

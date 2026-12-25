@@ -56,6 +56,20 @@ function drag(window, target, dx, dy, extra) {
     return click;
 }
 
+// A pressed tab that the edge of its row cuts comes into view; the click that ends a drag moves nothing.
+{
+    const window = setup('<div class="tabs row"><button>One</button><button><span>Two</span></button></div><p>Text</p>');
+    sizeOf(window.document.querySelector('.tabs'), { width: 300, scrollWidth: 900 });
+    const shown = [];
+    window.Element.prototype.scrollIntoView = function scrollIntoView(options) { shown.push([this.textContent, options.inline, options.container]); };
+    const label = window.document.querySelector('span');
+    label.click();
+    assert.deepStrictEqual(shown, [['Two', 'nearest', 'nearest']], 'the pressed tab is brought into view in its own row');
+    window.document.querySelector('p').click();
+    drag(window, label, -120, 4);
+    assert.strictEqual(shown.length, 1, 'a click elsewhere and the end of a drag leave the row alone');
+}
+
 // A horizontal row of posters scrolls left when dragged left, and the poster is not opened.
 {
     const window = setup('<div class="row"><a class="poster" href="#film"><img alt=""></a></div>');

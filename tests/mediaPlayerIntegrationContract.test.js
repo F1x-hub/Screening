@@ -33,13 +33,9 @@ assert.match(html, /id="torrentDownloadLibrary"/);
 assert.match(html, /id="torrentDownloadList"/);
 const torrentDom = new JSDOM(html);
 const torrentPanel = torrentDom.window.document.querySelector('#torrentSourcePanel');
-const playbackStatus = torrentDom.window.document.querySelector('#torrentPlaybackStatus');
-assert.equal(torrentDom.window.document.querySelectorAll('#torrentPlaybackStatus').length, 1);
-assert.equal(playbackStatus?.parentElement, torrentPanel, 'Playback status must live inside the Torrent workspace');
 assert.equal(torrentPanel?.parentElement?.id, 'playerStage', 'The releases open over the picture, inside the player stage');
 assert.ok(torrentPanel?.querySelector('[role="tablist"] [data-torrent-tab="downloads"]'), 'Releases and downloads are tabs of one panel');
 assert.equal(torrentDom.window.document.querySelector('#torrentWorkspaceBtn'), null, 'The torrent button itself toggles the panel');
-assert.doesNotMatch(html, /<\/section>\s*<div class="torrent-playback-status"/);
 assert.match(movieDetails, /mediaplayer:torrent/);
 assert.match(movieDetails, /openTorrentPicker/);
 assert.match(movieDetails, /revokeTorrentPlaybackSession/);
@@ -67,8 +63,7 @@ assert.match(serviceSource, /async resumeDownload\(downloadId\)/);
 assert.match(serviceSource, /async deleteDownload\(downloadId\)/);
 assert.doesNotMatch(serviceSource, /locator\s*:/, 'The extension client must not construct torrent locators');
 const settingsHtml = read('src/pages/settings/settings.html');
-const settingsCss = read('src/pages/settings/settings.css');
-const settingsSource = read('src/pages/settings/settings.js');
+const mediaPlayerPane = read('src/pages/settings/MediaPlayerPane.js');
 assert.match(settingsHtml, /shared\/services\/MediaPlayerService\.js/);
 assert.match(settingsHtml, /id="torrentRetentionDays"/);
 assert.match(settingsHtml, /data-target="mediaplayer"/);
@@ -80,28 +75,19 @@ assert.match(settingsHtml, /id="jackettIndexersList"/);
 assert.match(settingsHtml, /id="jackettIndexersRefreshBtn"/);
 assert.match(settingsHtml, /id="jackettIndexerAddBtn"/);
 assert.match(settingsHtml, /id="jackettIndexersStatus"/);
-assert.match(settingsSource, /data-indexer-configure-id/);
-assert.match(settingsSource, /data-indexer-delete-id/);
-assert.match(settingsSource, /showJackettIndexerConfigDialog/);
-assert.match(settingsSource, /showJackettIndexerAddDialog/);
-assert.match(settingsSource, /jackett-available-language-filter/);
-assert.match(settingsSource, /jackett-available-category-filter/);
-assert.match(settingsSource, /jackett-available-type-filter/);
-assert.match(
-    settingsSource,
-    /const JACKETT_CATEGORY_FILTER_VALUES = Object\.freeze\(\[\s*'Audio',\s*'Books',\s*'Console',\s*'Movies',\s*'Other',\s*'PC',\s*'TV',\s*'XXX'\s*\]\);/
-);
-assert.doesNotMatch(settingsSource, /collectFilterValues\(indexer => indexer\.categories\)/);
-assert.match(settingsSource, /categories\.some/);
-assert.match(settingsSource, /Показано: \$\{filtered\.length\} из \$\{catalog\.length\}/);
-assert.match(
-    settingsCss,
-    /\.mediaplayer-setup-panel\[hidden\]\s*\{[\s\S]*?display:\s*none\s*!important;/,
-    'The MediaPlayer setup panel must stay hidden while the integration is disabled'
-);
+assert.match(settingsHtml, /data-needs-mediaplayer hidden/, 'what the service keeps is shown only while it is connected');
+assert.match(read('src/pages/settings/settings.js'), /bindMediaPlayerPane\(\{ state \}\)/);
+assert.match(mediaPlayerPane, /const JACKETT_CATEGORIES = \['Audio', 'Books', 'Console', 'Movies', 'Other', 'PC', 'TV', 'XXX'\];/);
+assert.doesNotMatch(mediaPlayerPane, /storage\.(?:local|sync)|localStorage/, 'the download folder never reaches the browser storage');
 assert.match(serviceSource, /selectInstallFolder/);
 assert.match(serviceSource, /verifyInstallation/);
-assert.match(serviceSource, /unknown_action:/);
+const locales = createRequire(import.meta.url)('./helpers/i18n.cjs').loadI18n('ru').locales;
+const failureCodes = [...serviceSource.matchAll(/new MediaPlayerServiceError\('(\w+)'/g)].map(match => match[1])
+    .concat('unknown', 'unknown_action', 'unauthorized', 'pairing_rejected', 'service_unavailable', 'service_timeout', 'folder_selection_cancelled');
+for (const language of ['ru', 'en']) {
+    const known = { ...locales[language].settings.mediaplayer_storage.errors, ...locales[language].media_service };
+    assert.deepEqual([...new Set(failureCodes)].filter(code => !known[code]), [], `every failure of MediaPlayer has its words in "${language}"`);
+}
 assert.match(movieDetails, /this\.mediaPlayerReady && this\.isTorrentAvailable\(\)/);
 assert.match(serviceSource, /async getSettings\(\{ signal \} = \{\}\)/);
 assert.match(serviceSource, /async updateSettings\(changes = \{\}/);
@@ -126,12 +112,10 @@ const hlsFactory = read('src/shared/services/player/HlsPlaybackFactory.js');
 assert.match(hlsFactory, /Events\.ERROR/);
 assert.match(hlsFactory, /startLoad\(-1\)/);
 assert.match(movieDetails, /HlsPlaybackFactory\?\.create\(video, url, \{\s*policy: isTorrentStream \? 'persistent' : 'bounded'/);
-assert.match(movieDetails, /до полной загрузки/);
 const mountStart = movieDetails.indexOf('async mountTorrentPlaybackSession');
-const mountEnd = movieDetails.indexOf('\n    ensureTorrentPlaybackStatusMarkup', mountStart);
+const mountEnd = movieDetails.indexOf('\n    getTorrentWorkspaceState', mountStart);
 assert.doesNotMatch(movieDetails.slice(mountStart, mountEnd), /closeTorrentPicker\(\)/);
 assert.match(movieDetails, /getTorrentWorkspaceState/);
-assert.match(movieDetails, /torrentHasPlaybackSnapshot/);
 assert.doesNotMatch(movieDetails, /torrentVisibleSourceLimit/, 'The panel list scrolls instead of paging');
 
 const requests = [];

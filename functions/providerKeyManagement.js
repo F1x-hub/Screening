@@ -11,6 +11,9 @@ const KEY_COLLECTION = "systemApiKeys";
 const AUDIT_COLLECTION = "systemApiKeyAuditLogs";
 const SUPPORTED_PROVIDERS = new Set(["kinopoisk", "tmdb", "deepseek"]);
 const ALLOWED_STATUS = new Set(["active", "disabled", "invalid", "quota_exhausted"]);
+// A revoked key keeps its record, hidden from the list: a provider with no records at all
+// would fall back to its legacy secret.
+const REVOKED_STATUS = "revoked";
 
 function createManagementError(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -112,17 +115,21 @@ function createProviderKeyManagementService({
     });
   }
 
-  async function getKey(keyId) {
+  async function getKey(keyId, { includeRevoked = false } = {}) {
     if (typeof keyId !== "string" || !keyId) throw createManagementError("INVALID_KEY_ID", "Key ID is invalid");
     const snapshot = await getDoc(keyId).get();
-    if (!snapshot.exists) throw createManagementError("KEY_NOT_FOUND", "Provider key was not found", 404);
-    return { ref: getDoc(keyId), snapshot, data: snapshot.data() || {} };
+    const data = snapshot.data() || {};
+    if (!snapshot.exists || (data.status === REVOKED_STATUS && !includeRevoked)) {
+      throw createManagementError("KEY_NOT_FOUND", "Provider key was not found", 404);
+    }
+    return { ref: getDoc(keyId), snapshot, data };
   }
 
   async function listProviderKeys() {
     const snapshot = await db.collection(KEY_COLLECTION).get();
     return snapshot.docs
       .map((doc) => createSafeKeyDto(doc.id, doc.data()))
+      .filter((key) => key.status !== REVOKED_STATUS)
       .sort((left, right) => String(right.createdAt || "").localeCompare(String(left.createdAt || "")));
   }
 
@@ -134,9 +141,8 @@ function createProviderKeyManagementService({
     const fingerprint = createCredentialFingerprint(normalizedSecret);
     const duplicateSnapshot = await db.collection(KEY_COLLECTION)
       .where("fingerprint", "==", fingerprint)
-      .limit(1)
       .get();
-    if (!duplicateSnapshot.empty) throw createManagementError("DUPLICATE_KEY", "This provider key is already registered", 409);
+    if (duplicateSnapshot.docs.some((doc) => doc.data().status !== REVOKED_STATUS)) throw createManagementError("DUPLICATE_KEY", "This provider key is already registered", 409);
 
     const keyId = createOpaqueKeyId(randomUUID);
     const adapter = getAdapter(normalizedProvider);
@@ -231,18 +237,24 @@ function createProviderKeyManagementService({
   }
 
   async function revokeProviderKey({ keyId, actorUid }) {
-    const key = await getKey(keyId);
+    const key = await getKey(keyId, { includeRevoked: true });
+    if (key.data.status === REVOKED_STATUS) return createSafeKeyDto(keyId, key.data);
     const timestamp = now();
-    await key.ref.update({ status: "disabled", updatedAt: timestamp, revokedAt: timestamp, revokedBy: actorUid || null });
+    await key.ref.update({ status: "disabled", updatedAt: timestamp });
     try {
-      await vault.disableVersion(key.data.secretVersionName);
       await vault.destroyVersion(key.data.secretVersionName);
-      await audit({ actorUid, keyId, provider: key.data.provider, action: "revoke", result: "success" });
-      return createSafeKeyDto(keyId, { ...key.data, status: "disabled", updatedAt: timestamp, revokedAt: timestamp, revokedBy: actorUid || null });
-    } catch {
+    } catch (error) {
+      console.error(
+        `[providerKeyManagement] Revoke failed: keyId=${keyId} ` +
+        `code=${error?.code || "none"} message=${error?.message || "unknown error"}`
+      );
       await audit({ actorUid, keyId, provider: key.data.provider, action: "revoke", result: "failed", errorCode: "SECRET_REVOKE_FAILED" });
       throw createManagementError("SECRET_REVOKE_FAILED", "Provider key was disabled but could not be fully revoked", 500);
     }
+    const revoked = { status: REVOKED_STATUS, updatedAt: timestamp, revokedAt: timestamp, revokedBy: actorUid || null };
+    await key.ref.update(revoked);
+    await audit({ actorUid, keyId, provider: key.data.provider, action: "revoke", result: "success" });
+    return createSafeKeyDto(keyId, { ...key.data, ...revoked });
   }
 
   async function getProviderKeyQuota({ keyId, actorUid }) {

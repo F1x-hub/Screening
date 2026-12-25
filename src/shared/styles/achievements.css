@@ -102,6 +102,7 @@
 
 /* Another user's frame is only looked at: the arrows leave their places empty. */
 .ach-frame-picker__nav[hidden] {
+    display: inline-flex !important;
     visibility: hidden;
 }
 
@@ -171,7 +172,8 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-top: 8px;
+    min-height: 32px;
+    margin-top: 2px;
     font-size: var(--font-size-sm);
     cursor: var(--cursor-pointer, pointer);
 }
@@ -569,7 +571,7 @@
 }
 
 .ach-dialog__nav[hidden] {
-    display: inline-flex;
+    display: inline-flex !important;
     visibility: hidden;
 }
 

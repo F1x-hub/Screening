@@ -3,9 +3,12 @@
  * tested in Node (`tests/bookmarksModel.test.mjs`).
  *
  * An item is one title on the page:
- *   { id, movieId, title, original, year, kind: 'movie'|'series', genre, poster, kp, imdb,
+ *   { id, movieId, title, original, year, kind: 'movie'|'series', genre, poster, backdrop, kp, imdb,
  *     length, status, isFavorite, myRating, updatedAt, createdAt, inBookmarks }
+ * A film card is what the page keeps of a film: see `filmCard`.
  */
+
+import { intl } from '../../shared/utils/intl.js';
 
 export const PAGE_SIZE = 48;
 export const CONTINUE_LIMIT = 4;
@@ -43,42 +46,65 @@ function positive(value) {
     return Number.isFinite(number) && number > 0 ? number : 0;
 }
 
-/** Film or series from the stored type, the cached film or its seasons. */
-export function kindOf(bookmark = {}, movie = {}) {
-    const type = String(bookmark?.type || movie?.type || bookmark?.movieType || '').toLowerCase();
-    if (SERIES_TYPES.has(type)) return 'series';
-    if (type === 'cartoon' && (movie?.isSeries || movie?.seasonsInfo?.length)) return 'series';
-    if (movie?.isSeries === true || movie?.serial === true) return 'series';
-    if (Array.isArray(bookmark?.seasonsInfo) && bookmark.seasonsInfo.length > 0) return 'series';
-    return 'movie';
+const isPicture = url => (typeof url === 'string' ? url : '');
+
+/** The name a bookmark keeps of its film, '' when it has none. */
+export function titleOf(bookmark) {
+    return bookmark?.movieTitleRu || bookmark?.movieTitle || bookmark?.name || '';
+}
+
+/**
+ * What the page shows of a film document or a Kinopoisk answer, only the fields it has.
+ * `safe` answers the address of a picture that may be shown, '' for any other.
+ */
+export function filmCard(film, safe = isPicture) {
+    const picture = (...urls) => urls.map(safe).find(Boolean);
+    const card = {
+        name: film.name || film.nameRu || film.alternativeName || film.enName,
+        alternativeName: film.alternativeName || film.originalName || film.enName,
+        enName: film.enName,
+        year: Number(film.year || film.releaseYear),
+        type: film.type || (film.mediaType === 'tv' && 'tv-series'),
+        isSeries: film.isSeries || film.serial,
+        genres: (film.genres || []).map(genre => genre?.name || genre).filter(genre => typeof genre === 'string'),
+        posterUrl: picture(film.posterUrl, film.poster?.url, film.poster, film.posterPreviewUrl, film.poster?.previewUrl),
+        backdropUrl: picture(film.backdrop?.url, film.backdropUrl, film.backdrop),
+        movieLength: Number(film.movieLength || film.runtime || film.duration),
+        kpRating: positive(film.kpRating) || positive(film.ratingKp) || positive(film.rating),
+        imdbRating: positive(film.imdbRating) || positive(film.ratingImdb) || positive(film.rating?.imdb)
+    };
+    return Object.fromEntries(Object.entries(card).filter(([, value]) => (Array.isArray(value) ? value.length : value)));
+}
+
+/** Film or series from the stored type, the film card or the seasons in the bookmark. */
+export function kindOf(bookmark = {}, card = {}) {
+    const type = String(bookmark?.type || card?.type || bookmark?.movieType || '').toLowerCase();
+    return SERIES_TYPES.has(type) || card?.isSeries === true || bookmark?.seasonsInfo?.length > 0 ? 'series' : 'movie';
 }
 
 /**
  * One page item from a bookmark (or null for a film of a collection that has none) and
- * the cached film data. `rating` is the user's own score or 0.
+ * the film's card. `rating` is the user's own score or 0. Without a name `title` is ''.
  */
-export function toItem(movieId, bookmark = null, movie = null, rating = 0) {
-    const id = String(movieId);
-    const cached = movie || {};
+export function toItem(movieId, bookmark = null, card = null, rating = 0, safe = isPicture) {
+    const film = card || {};
     const b = bookmark || {};
     const { status, isFavorite } = normalizeStatus(bookmark);
-    const title = b.movieTitleRu || b.movieTitle || b.name || cached.name || cached.nameRu || '';
-    const originals = [b.movieTitleOriginal, b.originalName, cached.alternativeName, cached.originalName, cached.enName, b.movieTitle]
-        .filter(value => value && value !== title);
-    const genres = Array.isArray(b.genres) && b.genres.length ? b.genres : (cached.genres || []);
-    const genre = genres.map(entry => (typeof entry === 'string' ? entry : entry?.name)).find(Boolean) || '';
+    const names = Utils.filmTitles({ ...b, ...film });
+    const genres = b.genres?.length ? b.genres : film.genres || [];
     return {
-        id,
+        id: String(movieId),
         movieId: Number(movieId),
-        title: title || id,
-        original: originals[0] || '',
-        year: Number(b.releaseYear || b.year || cached.year || cached.releaseYear) || null,
-        kind: kindOf(b, cached),
-        genre,
-        poster: b.posterPath || b.posterUrl || cached.posterUrl || cached.poster?.url || (typeof cached.poster === 'string' ? cached.poster : '') || '',
-        kp: positive(cached.kpRating ?? cached.ratingKp ?? cached.rating) || positive(b.kpRating),
-        imdb: positive(cached.imdbRating ?? cached.ratingImdb ?? cached.rating?.imdb) || positive(b.imdbRating),
-        length: Number(cached.movieLength || cached.runtime || cached.duration) || 0,
+        title: names.title,
+        original: names.other,
+        year: Number(b.releaseYear || b.year || film.year) || null,
+        kind: kindOf(b, film),
+        genre: genres.map(entry => (typeof entry === 'string' ? entry : entry?.name)).find(Boolean) || '',
+        poster: safe(b.posterPath) || safe(b.posterUrl) || film.posterUrl || '',
+        backdrop: film.backdropUrl || '',
+        kp: film.kpRating || positive(b.kpRating),
+        imdb: film.imdbRating || positive(b.imdbRating),
+        length: film.movieLength || 0,
         status,
         isFavorite,
         myRating: Number(rating) || 0,
@@ -159,26 +185,39 @@ export function collectionsOf(collections, movieId) {
     return (collections || []).filter(collection => inCollection(collection, movieId));
 }
 
+/** The order an opened «В коллекцию» list keeps (ids): the film's collections first, then recent. */
+export function pickerOrder(collections, movieId = null) {
+    return sortCollections(collections, 'recent')
+        .sort((a, b) => Number(inCollection(b, movieId)) - Number(inCollection(a, movieId)))
+        .map(collection => collection.id);
+}
+
 /**
- * The «В коллекцию» list: matching the query, the film's collections first, then recent.
+ * The collections it lists for the query; one made since it opened comes first.
  * `canCreate` when the query names no existing collection.
  */
-export function pickerList(collections, movieId, query = '') {
+export function pickerList(collections, query = '', order = []) {
     const q = searchKey(query);
-    const list = sortCollections(collections, 'recent', query)
-        .sort((a, b) => Number(inCollection(b, movieId)) - Number(inCollection(a, movieId)));
+    const list = sortCollections(collections, 'recent', query).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     const canCreate = Boolean(q) && !(collections || []).some(collection => searchKey(collection.name) === q);
     return { list, canCreate };
 }
 
-/** Minutes left and the share watched of a progress record with a known length. */
-export function progressShare(progress) {
-    const duration = Number(progress?.duration) || 0;
+/**
+ * How far a record got: the share watched, the minutes left, and whether it is in the credits
+ * (ProgressService.isWatchedThrough). A film whose record has no length has the catalogue's.
+ */
+export function progressShare(progress, item = null) {
+    const isFilm = item?.kind === 'movie';
+    const duration = Number(progress?.duration) || (isFilm ? (Number(item.length) || 0) * 60 : 0);
+    if (ProgressService.isWatchedThrough(progress, duration)) return { pct: 100, leftMin: 0, finished: true };
     const timestamp = Number(progress?.timestamp) || 0;
-    if (duration <= 0) return { pct: progress?.completed ? 100 : 0, leftMin: 0 };
-    const pct = progress?.completed ? 100 : Math.min(100, Math.max(0, Math.round((timestamp / duration) * 100)));
-    const leftMin = progress?.completed ? 0 : Math.max(0, Math.ceil((duration - timestamp) / 60));
-    return { pct, leftMin };
+    if (!progress || duration <= 0 || (isFilm && timestamp <= 0)) return { pct: 0, leftMin: 0, finished: false };
+    return {
+        pct: Math.min(100, Math.max(0, Math.round((timestamp / duration) * 100))),
+        leftMin: Math.max(0, Math.ceil((duration - timestamp) / 60)),
+        finished: false
+    };
 }
 
 /** Number of episodes TMDB gives for a season of a title, from the calendar events. */
@@ -198,7 +237,7 @@ export function seasonEpisodeCount(events, movieId, season) {
  * `{ events, missedEpisodes, nextEvent }` or null when the calendar is not available.
  * Variants: `episode` (a series in progress), `movie` (a film with progress), `fresh`
  * (nothing watched yet) and `done` (the season is finished and the next episode is known,
- * no play button). A finished season with no known next episode leaves the block.
+ * no play button). A finished film, and a finished season with no known next episode, leave the block.
  */
 export function continueCards(items, progressById = {}, calendar = null, { now = new Date(), limit = CONTINUE_LIMIT } = {}) {
     const watching = items.filter(item => item.inBookmarks && item.status === 'watching');
@@ -221,18 +260,17 @@ export function continueCard(item, progress, calendar, now = new Date()) {
         ? safeCall(() => calendar.missedEpisodes(events, item.movieId, progress, { now }), { count: 0, events: [] })
         : { count: 0, events: [] };
     const next = events ? safeCall(() => calendar.nextEvent(events, item.movieId, { now }), null) : null;
-    const share = progressShare(progress);
+    const share = progressShare(progress, item);
     const base = { item, progress, newCount: missed?.count || 0, next, ...share };
 
     if (item.kind === 'movie') {
-        const started = Boolean(progress && (progress.timestamp > 0 || progress.completed));
-        return { ...base, variant: started ? 'movie' : 'fresh', play: true };
+        return share.finished ? null : { ...base, variant: progress?.timestamp > 0 ? 'movie' : 'fresh', play: true };
     }
     if (!progress || !progress.episode) {
         return { ...base, variant: 'fresh', play: true, seasonEpisodes: seasonEpisodeCount(events, item.movieId, 1) };
     }
     const seasonEpisodes = seasonEpisodeCount(events, item.movieId, progress.season);
-    const seasonDone = Boolean(events) && progress.completed === true
+    const seasonDone = Boolean(events) && share.finished
         && seasonEpisodes > 0 && Number(progress.episode) >= seasonEpisodes;
     if (seasonDone && !base.newCount) {
         return next ? { ...base, variant: 'done', play: false, pct: 100, seasonEpisodes } : null;
@@ -244,7 +282,6 @@ function safeCall(fn, fallback) {
     try { return fn() ?? fallback; } catch { return fallback; }
 }
 
-/** Whole days from today to an event's `airDate` ("YYYY-MM-DD"), or null. */
 /**
  * The episode «Продолжить» opens (`&season=&episode=` on the film page), or null for a film.
  * No progress: S1E1. A finished episode: the next one (the next season's first when the
@@ -257,11 +294,12 @@ export function playTarget(card) {
     const episode = Number(progress?.episode) || 0;
     if (!progress || !episode) return { season: 1, episode: 1 };
     const seasonNumber = season || 1;
-    if (!progress.completed) return { season: seasonNumber, episode };
+    if (!progressShare(progress).finished) return { season: seasonNumber, episode };
     if (card.seasonEpisodes > 0 && episode >= card.seasonEpisodes) return { season: seasonNumber + 1, episode: 1 };
     return { season: seasonNumber, episode: episode + 1 };
 }
 
+/** Whole days from today to an event's `airDate` ("YYYY-MM-DD"), or null. */
 export function daysUntil(airDate, now = new Date()) {
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(airDate || ''));
     if (!match) return null;
@@ -286,7 +324,7 @@ export function totalNewEpisodes(items, progressById, calendar, now = new Date()
 /** Russian-style plural category for a count (`one`, `few`, `many`), English `one`/`other`. */
 export function pluralCategory(count, locale = 'ru') {
     try {
-        return new Intl.PluralRules(locale).select(Math.abs(Number(count) || 0));
+        return intl('PluralRules', locale).select(Math.abs(Number(count) || 0));
     } catch {
         return Number(count) === 1 ? 'one' : 'other';
     }
@@ -304,17 +342,4 @@ export function pickRandom(items, { kind = 'all', exclude = null, random = Math.
     const pool = others.length ? others : all;
     if (!pool.length) return null;
     return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
-}
-
-/** Every id of `ids` that is not yet a key of `known`, once. */
-export function missingIds(ids, known) {
-    const seen = new Set();
-    const out = [];
-    for (const raw of ids || []) {
-        const id = String(raw);
-        if (!id || seen.has(id) || known.has(id)) continue;
-        seen.add(id);
-        out.push(id);
-    }
-    return out;
 }

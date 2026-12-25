@@ -3,7 +3,7 @@
  * calendar works with pointer and keyboard, the score filter sits beside the
  * list it filters, and the statistics tab reads its data only when opened.
  */
-const { test, expect: baseExpect, emulator, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
+const { test, expect: baseExpect, emulator, movedBy, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
 const { SECTIONS } = require('../lib/catalog.cjs');
 const config = require('../lib/config.cjs');
 
@@ -365,6 +365,12 @@ test('another profile starts with the taste match and has no links to the viewer
     await expect(page.locator('#joinDateText')).toHaveText('Участник с октября 2025');
     await waitForStillness(page);
     await page.screenshot({ path: testInfo.outputPath('other.png'), fullPage: true });
+    // Opened again, the kept profile comes with its match and nothing under it moves.
+    await page.goto(extension.url(`${PROFILE}?userId=${OTHER_UID}`));
+    await expect(page.locator('.profile-match__value')).toHaveText('100%');
+    await waitForStillness(page, 800);
+    const moved = await movedBy(page);
+    expect(moved.score, JSON.stringify(moved.jumps.slice(0, 4))).toBeLessThanOrEqual(0.02);
 });
 
 test('a profile without ratings shows one next step', async ({ page, extension }, testInfo) => {

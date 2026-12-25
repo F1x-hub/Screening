@@ -32,6 +32,19 @@ async function installTmdb(context) {
     });
 }
 
+/** Reads of named fields use Firestore's REST address, which the SDK's emulator setting does not move. */
+async function installFirestoreRest(context) {
+    await context.route(/^https:\/\/firestore\.googleapis\.com\/v1\//, async route => {
+        try {
+            const response = await route.fetch({ url: route.request().url().replace('https://firestore.googleapis.com', FIRESTORE_ORIGIN) });
+            await route.fulfill({ response, headers: JSON_HEADERS });
+        } catch (error) {
+            // A read still on its way when a test ends: its page is gone together with the browser.
+            if (!/disposed|closed/i.test(error.message)) throw error;
+        }
+    });
+}
+
 /**
  * Live mode: the film's card. The Kinopoisk proxy accepts only a production
  * sign-in, so a card is a fixed record; finding and playing the film stay real.
@@ -110,4 +123,4 @@ const emulator = {
     }
 };
 
-module.exports = { installTmdb, installFilmCards, emulator };
+module.exports = { installTmdb, installFirestoreRest, installFilmCards, emulator };

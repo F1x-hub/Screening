@@ -29,10 +29,10 @@ class MovieDetailsRelatedTitlesMethods {
         const idAttr = navId ? ` id="${navId}"` : '';
         return `
                     <div class="md-rail-nav"${idAttr} data-rail-nav="${railId}" hidden>
-                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-rail" data-direction="prev" aria-controls="${railId}" aria-label="Предыдущие">
+                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--prev" data-action="scroll-rail" data-direction="prev" aria-controls="${railId}" aria-label="${i18n.get('movie_details.rail_previous')}">
                             <svg data-icon="CHEVRON_LEFT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12.5 5L7.5 10L12.5 15"/></svg>
                         </button>
-                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--next" data-action="scroll-rail" data-direction="next" aria-controls="${railId}" aria-label="Следующие">
+                        <button type="button" class="icon-btn icon-btn--outline movie-carousel-btn movie-carousel-btn--next" data-action="scroll-rail" data-direction="next" aria-controls="${railId}" aria-label="${i18n.get('movie_details.rail_next')}">
                             <svg data-icon="CHEVRON_RIGHT" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7.5 5L12.5 10L7.5 15"/></svg>
                         </button>
                     </div>`;
@@ -156,11 +156,11 @@ class MovieDetailsRelatedTitlesMethods {
         return text;
     }
 
-    /** A score as people write it: 8, 7.5. */
+    /** A score as people write it: 8, 7,5. */
     formatPersonalScore(value) {
         const score = Number(value);
         if (!Number.isFinite(score) || score <= 0) return '';
-        return Number.isInteger(score) ? String(score) : score.toFixed(1);
+        return Utils.formatDecimal(score, { least: 0 });
     }
 
     // ------------------------------------------------------------------
@@ -196,7 +196,7 @@ class MovieDetailsRelatedTitlesMethods {
     /** One line in place of a rail: what happened and, when it helps, a retry button. */
     renderRailStatus(message, { action = '', label = '' } = {}) {
         const button = action
-            ? `<button type="button" class="btn btn-secondary md-rail-status-btn" data-action="${action}">${this.escapeHtml(label)}</button>`
+            ? `<button type="button" class="btn btn-secondary md-rail-status-btn" data-action="${action}" data-retry>${this.escapeHtml(label)}</button>`
             : '';
         return `<div class="md-rail-status" role="status"><span class="md-rail-status-text">${this.escapeHtml(message)}</span>${button}</div>`;
     }
@@ -227,11 +227,12 @@ class MovieDetailsRelatedTitlesMethods {
     }
 
     /**
-     * The signed-in viewer's bookmarks and scores for these Kinopoisk IDs, read in one
-     * batch each. Null when nobody is signed in. A failed read leaves its part empty:
+     * The signed-in viewer's bookmarks and scores for these Kinopoisk IDs, as this browser keeps
+     * them, or read when it keeps none; what the database corrects later goes to the cards by
+     * changePersonalMark(). Null when nobody is signed in. A failed read leaves its part empty:
      * a mark is drawn only from data that was actually read.
      * @param {Array<number|string>} ids
-     * @returns {Promise<{bookmarks: Object, marks: Map<string, {rating: number, status: string, watched: boolean, plan: boolean}>}|null>}
+     * @returns {Promise<{bookmarks: Object, marks: Map<string, Object>}|null>} the marks are of `personalMarkOf`
      */
     async readPersonalMarks(ids) {
         const fbMgr = this.getRelatedFirebaseManager();
@@ -244,29 +245,45 @@ class MovieDetailsRelatedTitlesMethods {
         const favoriteService = fbMgr?.getFavoriteService?.() || null;
         const ratingService = fbMgr?.getRatingService?.() || null;
         const [bookmarksRead, ratingsRead] = await Promise.allSettled([
-            typeof favoriteService?.getBookmarksBatch === 'function' ? favoriteService.getBookmarksBatch(user.uid, movieIds) : {},
-            typeof ratingService?.getUserRatingsForMovies === 'function' ? ratingService.getUserRatingsForMovies(user.uid, movieIds) : new Map()
+            typeof favoriteService?.getBookmarksBatch === 'function' ? favoriteService.getBookmarksBatch(user.uid, movieIds, {
+                onRead: read => movieIds.forEach(id => this.changePersonalMark(id, { status: read[id]?.status }))
+            }) : {},
+            typeof ratingService?.getScores === 'function' ? ratingService.getScores(user.uid) : new Map()
         ]);
         if (bookmarksRead.status === 'rejected') console.warn('[MovieDetails] Bookmarks batch for related titles failed:', bookmarksRead.reason);
         if (ratingsRead.status === 'rejected') console.warn('[MovieDetails] Ratings batch for related titles failed:', ratingsRead.reason);
         const bookmarks = bookmarksRead.status === 'fulfilled' && bookmarksRead.value ? bookmarksRead.value : {};
-        const ratings = ratingsRead.status === 'fulfilled' && ratingsRead.value instanceof Map ? ratingsRead.value : new Map();
+        const scores = ratingsRead.status === 'fulfilled' ? ratingsRead.value : new Map();
         result.bookmarks = bookmarks;
 
         movieIds.forEach(id => {
-            const bookmark = bookmarks[id] || bookmarks[String(id)] || null;
-            // The legacy «favorite» status is «watched» with a heart.
-            const status = bookmark?.status === 'favorite' ? 'watched' : (bookmark?.status || '');
-            const rating = Number(ratings.get(String(id))?.rating) || 0;
-            if (!status && rating <= 0) return;
-            result.marks.set(String(id), {
-                rating: rating > 0 ? rating : 0,
-                status,
-                watched: status === 'watched' || rating > 0,
-                plan: status === 'plan_to_watch'
-            });
+            const mark = this.personalMarkOf((bookmarks[id] || bookmarks[String(id)])?.status, scores.get(String(id)));
+            if (mark) result.marks.set(String(id), mark);
         });
         return result;
+    }
+
+    /** What a stored status and score say of a title, or null when there is neither. */
+    personalMarkOf(storedStatus, storedRating) {
+        // The legacy «favorite» status is «watched» with a heart.
+        const status = storedStatus === 'favorite' ? 'watched' : (storedStatus || '');
+        const rating = Math.max(0, Number(storedRating) || 0);
+        if (!status && !rating) return null;
+        return { rating, status, watched: status === 'watched' || rating > 0, plan: status === 'plan_to_watch' };
+    }
+
+    /** A title marked (`{ status }`) or scored (`{ rating }`) on this page: its cards in both rails follow. */
+    changePersonalMark(movieId, change) {
+        const id = String(movieId);
+        for (const [marks, apply] of [
+            [this.historyMarks?.marks, () => this.applyHistoryMarks()],
+            [this.similarMarks, () => this.applySimilarMark(id)]
+        ]) {
+            if (!marks?.has(id)) continue;
+            const { status, rating } = { ...marks.get(id), ...change };
+            marks.set(id, this.personalMarkOf(status, rating));
+            apply();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -298,9 +315,7 @@ class MovieDetailsRelatedTitlesMethods {
     /** A Kinopoisk relation in the history's shape. */
     normalizeHistoryRelation(relation) {
         const identity = this.getRelatedContentIdentity(relation, { allowGenericKinopoiskId: true });
-        const name = (i18n?.currentLocale === 'en' && relation?.enName)
-            ? relation.enName
-            : (relation?.name || relation?.alternativeName || relation?.enName || relation?.title || '');
+        const name = Utils.filmTitles(relation).title;
         const year = relation?.year || (Array.isArray(relation?.releaseYears) && relation.releaseYears.length > 0 ? relation.releaseYears[0].start : '') || '';
         return {
             kinopoiskId: identity.kinopoiskId,
@@ -323,7 +338,7 @@ class MovieDetailsRelatedTitlesMethods {
         return {
             kinopoiskId,
             tmdbId: Number(part?.tmdbId) > 0 ? Number(part.tmdbId) : null,
-            title: part?.title || part?.originalTitle || this.relatedText('movie_card.unknown_movie', 'Без названия'),
+            title: Utils.filmTitles(part).title || this.relatedText('movie_card.unknown_movie', 'Без названия'),
             posterUrl: part?.posterUrl || '',
             year,
             releaseDate: part?.releaseDate || '',
@@ -337,7 +352,7 @@ class MovieDetailsRelatedTitlesMethods {
 
     /** The page's own title in the history's shape. */
     normalizeHistoryCurrent(movie) {
-        const name = (i18n?.currentLocale === 'en' && movie?.alternativeName) ? movie.alternativeName : (movie?.name || movie?.alternativeName || '');
+        const name = Utils.filmTitles(movie).title;
         return {
             kinopoiskId: Number(movie?.kinopoiskId) > 0 ? Number(movie.kinopoiskId) : null,
             tmdbId: Number(movie?.tmdbId) > 0 ? Number(movie.tmdbId) : null,
@@ -457,7 +472,7 @@ class MovieDetailsRelatedTitlesMethods {
         // Kinopoisk posters can be rescued by the sequel scrape; TMDB ones fall back at once.
         const fallback = item.source === 'relation' ? 'sequel-poster' : 'franchise-poster';
         const poster = item.posterUrl
-            ? `<img src="${this.escapeHtml(item.posterUrl)}" alt="${this.escapeHtml(item.title)}" class="md-rail-img" loading="lazy" decoding="async" data-fallback="${fallback}"${fallback === 'sequel-poster' ? ` data-sequel-id="${kpId || ''}" data-year="${this.escapeHtml(item.year || '')}"` : ''}>`
+            ? `<img src="${this.escapeHtml(Utils.pictureAt(item.posterUrl, 170))}" alt="${this.escapeHtml(item.title)}" class="md-rail-img" loading="lazy" decoding="async" data-fallback="${fallback}"${fallback === 'sequel-poster' ? ` data-sequel-id="${kpId || ''}" data-year="${this.escapeHtml(item.year || '')}"` : ''}>`
             : this.renderRailPosterPlaceholder();
         return `
                     <${tag} class="${classes.join(' ')}" ${attributes}>
@@ -500,9 +515,13 @@ class MovieDetailsRelatedTitlesMethods {
             count = items.length;
         }
 
-        const title = collection
-            ? this.relatedText('movie_details.history.title', '{name} — вся история', { name: collection.name })
-            : this.relatedText('movie_details.history.title_related', 'Связанные фильмы и сериалы');
+        // TMDB is asked for the collection in Russian: the English page goes without its name.
+        const isNamed = i18n?.currentLocale !== 'en' || !/\p{Script=Cyrillic}/u.test(collection?.name);
+        const title = !collection
+            ? this.relatedText('movie_details.history.title_related', 'Связанные фильмы и сериалы')
+            : isNamed
+                ? this.relatedText('movie_details.history.title', '{name} — вся история', { name: collection.name })
+                : this.relatedText('movie_details.history.title_unnamed', 'Вся история');
         const label = this.relatedText('movie_details.history.label', 'Франшиза и связанное');
         // Patches compare data-history-key, not live markup: the image reveal and the
         // rail buttons change attributes after mount.
@@ -570,7 +589,7 @@ class MovieDetailsRelatedTitlesMethods {
                 this.setRailSectionCollapsed(current, false);
             }
         } else if (next) {
-            const anchor = parent.querySelector('#movieRecommendationsSection, .md-section-divider, #userRatingsSection');
+            const anchor = parent.querySelector('#movieRecommendationsSection, #userRatingsSection');
             if (anchor) anchor.before(next);
             else parent.appendChild(next);
             this.revealRailSection(next);
@@ -819,6 +838,16 @@ class MovieDetailsRelatedTitlesMethods {
         this.applyHideWatchedSimilar();
     }
 
+    /** The poster of a card in «Похожие» and its place under «Скрыть просмотренные», after a change of its mark. */
+    applySimilarMark(id) {
+        const card = document.querySelector(`#movieRecommendationsCarousel [data-movie-id="${id}"]`);
+        if (!card) return;
+        const mark = this.similarMarks.get(id);
+        MovieCard.setPersonalMark(card, this.getSimilarPersonalMark(mark));
+        card.dataset.personalWatched = String(Boolean(mark?.watched));
+        this.applyHideWatchedSimilar();
+    }
+
     /** The poster label of «Похожие»: «Ваша 8» for a scored title, «В планах» for the watchlist. */
     getSimilarPersonalMark(mark) {
         const score = this.formatPersonalScore(mark?.rating);
@@ -854,6 +883,7 @@ class MovieDetailsRelatedTitlesMethods {
             if (this.recommendationsObserver) {
                 this.recommendationsObserver.disconnect();
             }
+            // One screen ahead: Kinopoisk's page takes a second or more, and the cards are to be there by then.
             this.recommendationsObserver = new IntersectionObserver((entries) => {
                 const entry = entries[0];
                 if (entry && entry.isIntersecting) {
@@ -861,7 +891,7 @@ class MovieDetailsRelatedTitlesMethods {
                     this.recommendationsObserver = null;
                     scheduleLoad();
                 }
-            }, { rootMargin: '300px' });
+            }, { rootMargin: '100% 0px' });
             this.recommendationsObserver.observe(sectionEl);
         } else {
             scheduleLoad();
@@ -888,26 +918,6 @@ class MovieDetailsRelatedTitlesMethods {
         if (state.movieId === movieId && state.status === 'loading') return;
 
         let filteredRecs = state.movieId === movieId && state.status === 'ready' ? state.data : null;
-        const recommendationUiTraceStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now();
-        let recommendationLongTaskCount = 0;
-        let recommendationLongTaskTotalMs = 0;
-        let recommendationLongTaskObserver = null;
-        try {
-            if (typeof PerformanceObserver !== 'undefined') {
-                recommendationLongTaskObserver = new PerformanceObserver((list) => {
-                    list.getEntries().forEach(entry => {
-                        recommendationLongTaskCount += 1;
-                        recommendationLongTaskTotalMs += Number(entry.duration) || 0;
-                    });
-                });
-                recommendationLongTaskObserver.observe({ type: 'longtask', buffered: false });
-            }
-        } catch {
-            recommendationLongTaskObserver = null;
-        }
-
         try {
             const fbMgr = this.getRelatedFirebaseManager();
             if (!filteredRecs) {
@@ -979,11 +989,12 @@ class MovieDetailsRelatedTitlesMethods {
                     personal = null;
                 }
                 const bookmarksMap = personal?.bookmarks || {};
+                this.similarMarks = new Map(personal && filteredRecs.map(rec => {
+                    const id = String(Number(rec.kinopoiskId));
+                    return [id, personal.marks.get(id) || null];
+                }));
                 carouselEl.replaceChildren();
 
-                const renderStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
-                    ? performance.now()
-                    : Date.now();
                 const cardFragment = document.createDocumentFragment();
                 const deferredPosterImages = [];
                 const initialPosterCount = Math.min(4, filteredRecs.length);
@@ -996,7 +1007,7 @@ class MovieDetailsRelatedTitlesMethods {
                     const isWatch = bookmark?.status === 'watching';
                     const isPlan = bookmark?.status === 'plan_to_watch';
                     const isDone = bookmark?.status === 'watched' || bookmark?.status === 'favorite';
-                    const mark = personal?.marks.get(String(kpId)) || null;
+                    const mark = this.similarMarks.get(String(kpId));
 
                     const card = MovieCard.create({
                         movie: {
@@ -1006,7 +1017,7 @@ class MovieDetailsRelatedTitlesMethods {
                             alternativeName: rec.alternativeName,
                             posterUrl: rec.posterUrl,
                             year: rec.year,
-                            genres: rec.genres || RecommendationService.genreNames(rec.genreIds),
+                            genres: rec.genres || TMDBService.genreNames(rec.genreIds),
                             mediaType: rec.mediaType,
                             kpRating: rec.kpRating || rec.ratingKp,
                             imdbRating: rec.imdbRating,
@@ -1019,13 +1030,6 @@ class MovieDetailsRelatedTitlesMethods {
                         isWatched: isDone
                     }, {
                         variant: 'search',
-                        showThreeDotMenu: true,
-                        showFavorite: true,
-                        showWatching: true,
-                        showWatched: true,
-                        showWatchlist: true,
-                        showAddToCollection: true,
-                        availableCollections: this.availableCollections,
                         lazyPoster: true,
                         deferPoster,
                         ratingBadges: 'kp',
@@ -1036,92 +1040,15 @@ class MovieDetailsRelatedTitlesMethods {
                     cardFragment.appendChild(card);
 
                     const posterImage = card.querySelector('.mc-poster');
-                    if (posterImage) {
-                        if (posterImage.dataset.deferredPosterUrl) {
-                            deferredPosterImages.push(posterImage);
-                        }
-                        let posterMetricsLogged = false;
-                        const logPosterMetrics = () => {
-                            if (posterMetricsLogged) return;
-                            // Deferred cards initially contain the tiny app icon;
-                            // only measure the real poster after it is activated.
-                            if (posterImage.dataset.deferredPosterUrl) return;
-                            posterMetricsLogged = true;
-                            const renderedWidth = posterImage.clientWidth || 0;
-                            const renderedHeight = posterImage.clientHeight || 0;
-                            const naturalWidth = posterImage.naturalWidth || 0;
-                            const naturalHeight = posterImage.naturalHeight || 0;
-                            const resourceEntry = typeof performance !== 'undefined'
-                                && typeof performance.getEntriesByName === 'function'
-                                ? performance.getEntriesByName(posterImage.currentSrc || posterImage.src).at(-1)
-                                : null;
-                            console.info('[RecommendationImageTrace]', {
-                                kinopoiskId: kpId,
-                                recommendationSource: rec.recommendationSource || 'unknown',
-                                posterUrl: rec.posterUrl || null,
-                                naturalWidth,
-                                naturalHeight,
-                                renderedWidth,
-                                renderedHeight,
-                                widthScale: renderedWidth > 0 ? Number((naturalWidth / renderedWidth).toFixed(2)) : null,
-                                heightScale: renderedHeight > 0 ? Number((naturalHeight / renderedHeight).toFixed(2)) : null,
-                                resourceDurationMs: resourceEntry?.duration ? Number(resourceEntry.duration.toFixed(2)) : null,
-                                transferSize: resourceEntry?.transferSize || null,
-                                encodedBodySize: resourceEntry?.encodedBodySize || null,
-                                decodedBodySize: resourceEntry?.decodedBodySize || null
-                            });
-                        };
-
-                        posterImage.addEventListener('load', logPosterMetrics, { once: true });
-                        posterImage.addEventListener('error', () => {
-                            console.warn('[RecommendationImageTrace] poster-load-failed', {
-                                kinopoiskId: kpId,
-                                posterUrl: rec.posterUrl || null
-                            });
-                        }, { once: true });
-                        if (posterImage.complete) setTimeout(logPosterMetrics, 0);
-                    }
+                    if (posterImage?.dataset.deferredPosterUrl) deferredPosterImages.push(posterImage);
                 });
 
-                const appendStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
-                    ? performance.now()
-                    : Date.now();
                 carouselEl.appendChild(cardFragment);
-                const appendMs = (typeof performance !== 'undefined' && typeof performance.now === 'function'
-                    ? performance.now()
-                    : Date.now()) - appendStartedAt;
 
                 // The switch matters only to a signed-in viewer with marks to read.
                 const toggle = document.getElementById('movieSimilarHideWatched');
                 if (toggle) toggle.hidden = !personal;
                 this.applyHideWatchedSimilar();
-
-                // This read intentionally happens once, after the batch append,
-                // so layout is not forced for every individual recommendation.
-                const layoutStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
-                    ? performance.now()
-                    : Date.now();
-                const hasOverflow = carouselEl.scrollWidth > carouselEl.clientWidth + 10;
-                const layoutMs = (typeof performance !== 'undefined' && typeof performance.now === 'function'
-                    ? performance.now()
-                    : Date.now()) - layoutStartedAt;
-
-                console.info('[RecommendationRenderTrace]', {
-                    stage: 'cards-mounted',
-                    movieId,
-                    cardCount: filteredRecs.length,
-                    initialPosterCount,
-                    deferredPosterCount: deferredPosterImages.length,
-                    availableCollectionsCount: Array.isArray(this.availableCollections) ? this.availableCollections.length : 0,
-                    buildMs: Number((appendStartedAt - renderStartedAt).toFixed(2)),
-                    appendMs: Number(appendMs.toFixed(2)),
-                    layoutMs: Number(layoutMs.toFixed(2)),
-                    totalMs: Number(((typeof performance !== 'undefined' && typeof performance.now === 'function'
-                        ? performance.now()
-                        : Date.now()) - renderStartedAt).toFixed(2)),
-                    domNodeCount: carouselEl.querySelectorAll('*').length,
-                    hasOverflow
-                });
 
                 const activateDeferredPoster = (posterImage) => {
                     const sourceUrl = posterImage?.dataset?.deferredPosterUrl;
@@ -1161,18 +1088,6 @@ class MovieDetailsRelatedTitlesMethods {
             state.status = 'failed';
             console.warn('[MovieDetails] Failed to load recommendations asynchronously:', err);
             this.showSimilarError();
-        } finally {
-            recommendationLongTaskObserver?.disconnect();
-            const traceNow = typeof performance !== 'undefined' && typeof performance.now === 'function'
-                ? performance.now()
-                : Date.now();
-            console.info('[RecommendationRenderTrace]', {
-                stage: 'complete',
-                movieId,
-                totalMs: Number((traceNow - recommendationUiTraceStartedAt).toFixed(2)),
-                longTaskCount: recommendationLongTaskCount,
-                longTaskTotalMs: Number(recommendationLongTaskTotalMs.toFixed(2))
-            });
         }
     }
 
@@ -1183,24 +1098,12 @@ class MovieDetailsRelatedTitlesMethods {
      * @returns {{ label: string, class: string }}
      */
     getMediaTypeBadge(movie) {
-        const type = (movie && movie.type) ? String(movie.type).toLowerCase() : '';
-        if (type === 'tv-series' || type === 'mini-series' || type === 'tv') {
-            return { label: 'Сериал', class: 'series' };
-        }
-        if (type === 'animated-series' || type === 'cartoon-series') {
-            return { label: 'Мультсериал', class: 'cartoon-series' };
-        }
-        if (type === 'anime') {
-            return { label: 'Аниме', class: 'anime' };
-        }
-        if (type === 'cartoon') {
-            return { label: 'Мультфильм', class: 'cartoon' };
-        }
-        if (type === 'documentary') {
-            return { label: 'Документальный', class: 'documentary' };
-        }
-        // default: film
-        return { label: 'Фильм', class: 'film' };
+        const kind = {
+            'tv-series': 'series', 'mini-series': 'series', tv: 'series',
+            'animated-series': 'cartoon_series', 'cartoon-series': 'cartoon_series',
+            anime: 'anime', cartoon: 'cartoon', documentary: 'documentary'
+        }[String(movie?.type || '').toLowerCase()] || 'film';
+        return { label: i18n.get(`movie_details.media_type.${kind}`), class: kind.replace('_', '-') };
     }
 
     /**

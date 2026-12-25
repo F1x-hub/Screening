@@ -7,48 +7,56 @@ const { MovieDetailsModalStack } = require('../src/pages/movie-details/ModalStac
 const source = fs.readFileSync(path.join(__dirname, '../src/pages/movie-details/PlayerDiagnosticsPanel.js'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('QoE summary shows measured zeros, rebuffer and TTFF percentiles; unknown and legacy reports show no data', async () => {
-    const h = harness({ report: async () => ({ counters: [],
+const metricsSource = fs.readFileSync(path.join(__dirname, '../src/shared/services/player/PlayerMetrics.js'), 'utf8');
+/** The rows of the report as people read them: the source, then its numbers. */
+const table = panel => [...panel.summary.querySelectorAll('tbody tr')].map(row => [...row.children].map(cell => cell.textContent));
+
+test('the report is one row per source in plain words; what was not measured is a dash', async () => {
+    const h = harness({ report: async () => ({
+        counters: [{ providerId: 'collaps', type: 'resolveOk', reason: 'unknown', count: 1 },
+            { providerId: 'animego', type: 'resolveOk', reason: 'unknown', count: 3 }, { providerId: 'animego', type: 'fallback', reason: 'playback-stalled', count: 1 },
+            { providerId: 'animego', type: 'searchFail', reason: 'markup', count: 2 }],
         qoe: [{ providerId: 'animego', sessions: 2, stallCount: 0, rebufferMsTotal: 0, rebufferMsMax: 0, url: 'SECRET' },
             { providerId: 'torrent', sessions: 1, stallCount: 2, rebufferMsTotal: 900, rebufferMsMax: 600 },
             { providerId: 'https://SECRET', sessions: 5 }],
-        ttff: [{ providerId: 'animego', quality: 'exact', count: 2, measuredCount: 2, meanMs: 800, maxMs: 900, p50Ms: 1000, p95Ms: 1000 },
+        ttff: [{ providerId: 'animego', quality: 'approximate', count: 1, meanMs: 5000 },
+            { providerId: 'animego', quality: 'exact', count: 2, measuredCount: 2, meanMs: 800, maxMs: 900, p50Ms: 1000, p95Ms: 1000 },
             { providerId: 'kinogo', quality: 'unknown', count: 1, measuredCount: 99, p50Ms: 1, p95Ms: 1 },
-            { providerId: 'seasonvar', quality: 'exact', count: 3, meanMs: 100, maxMs: 200 }] }) });
+            { providerId: 'torrent', quality: 'approximate', count: 3, meanMs: 1400, maxMs: 2000 }] }) }, { sourceName: id => ({ animego: 'AnimeGo' })[id] });
     await h.panel.open();
-    const text = h.panel.summary.textContent;
-    assert.match(text, /animego — Остановок для буферизации: 0/);
-    assert.match(text, /torrent — Всего буферизация: 900 мс/);
-    assert.match(text, /torrent — Самая долгая буферизация: 600 мс/);
-    assert.match(text, /animego \(exact\) — TTFF p50 \/ p95: 1000 мс \/ 1000 мс/);
-    assert.match(text, /kinogo \(unknown\) — TTFF p50 \/ p95: Нет данных/);
-    assert.match(text, /seasonvar \(exact\) — TTFF p50 \/ p95: Нет данных/);
+    assert.deepEqual(table(h.panel), [
+        ['AnimeGo', '3', '2', '1', '0.8 с', '0'],
+        ['collaps', '1', '0', '0', '—', '—'],
+        ['Торрент', '0', '0', '0', '≈ 1.4 с', '2 · 0.9 с'],
+        ['kinogo', '0', '0', '0', '—', '—']
+    ]);
+    assert.match(h.panel.summary.textContent, /«—» значит, что измерить не удалось/);
     await h.panel.copy(); assert.ok(!h.copied().includes('SECRET'));
-    assert.equal(JSON.parse(h.copied()).ttff[1].p95Ms, null);
+    assert.equal(JSON.parse(h.copied()).ttff[2].p95Ms, null);
     h.window.eval(fs.readFileSync(path.join(__dirname, '../src/shared/i18n/locales.js'), 'utf8').replace('export const locales', 'window.testLocales'));
-    h.window.PlayerLocale = { t: (key, _params, fallback) => h.window.testLocales.en.player[key] || fallback };
+    h.window.PlayerLocale = { t: (key, params, fallback) => (h.window.testLocales.en.player[key] || fallback).replace('{count}', params.count) };
     h.panel.localize();
-    assert.match(h.panel.summary.textContent, /Buffering stalls: 0/);
-    assert.match(h.panel.summary.textContent, /TTFF p50 \/ p95: No data/);
+    h.panel.status.textContent = ''; // «Скопировано.» was said before the change of language.
+    assert.doesNotMatch(h.panel.dialog.textContent.replace(/[«»]/g, ''), /[а-яё]/i, 'an open window follows the language');
     h.panel.destroy(); h.dom.window.close();
     const empty = harness(); await empty.panel.open();
-    assert.match(empty.panel.summary.textContent, /Остановок для буферизации: Нет данных/);
-    assert.match(empty.panel.summary.textContent, /TTFF p50 \/ p95: Нет данных/);
+    assert.equal(empty.panel.summary.textContent, 'Пока пусто. Числа появятся после первого просмотра.');
     empty.panel.destroy(); empty.dom.window.close();
 });
-function harness(metrics = {}) {
+function harness(metrics = {}, options = {}) {
     const dom = new JSDOM('<header id="host"><button id="minimizeVideoBtn">Minimize</button></header><div class="source-toolbar"></div><div id="player"></div>', {
         url: 'chrome-extension://test/movie-details.html', runScripts: 'outside-only', pretendToBeVisual: true
     });
     const { window } = dom;
     window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event('close')); };
-    window.PlayerMetrics = { report: async () => ({ counters: [], ttff: [] }), reset: async () => true, ...metrics };
+    window.eval(metricsSource);
+    window.PlayerMetrics = { ...window.PlayerMetrics, report: async () => ({ counters: [], ttff: [] }), reset: async () => true, ...metrics };
     let copied;
     Object.defineProperty(window.navigator, 'clipboard', { value: { writeText: async value => { copied = value; } } });
     window.eval(source);
     const panel = new window.PlayerDiagnosticsPanel({ host: window.document.getElementById('host'),
-        before: window.document.getElementById('minimizeVideoBtn'), playerHost: window.document.getElementById('player') });
+        before: window.document.getElementById('minimizeVideoBtn'), playerHost: window.document.getElementById('player'), ...options });
     return { dom, window, panel, copied: () => copied };
 }
 test('opens once, restores focus on close and Escape, removes UI on destroy', async () => {
@@ -58,7 +66,8 @@ test('opens once, restores focus on close and Escape, removes UI on destroy', as
     panel.button.click(); await tick();
     assert.equal(panel.dialog.open, true);
     assert.equal(window.document.activeElement.dataset.action, 'close');
-    panel.dialog.dispatchEvent(new window.Event('cancel', { cancelable: true }));
+    assert.equal(panel.dialog.getAttribute('closedby'), 'any', 'Escape and a press outside close it');
+    panel.closeButton.click();
     assert.equal(panel.dialog.open, false);
     assert.equal(window.document.activeElement, panel.button);
     await panel.open();
@@ -85,8 +94,8 @@ test('header fallback and native gear action stay exclusive across player recrea
         player.innerHTML = '<button class="player-settings-button">Settings</button><div role="menu"></div>';
         const menu = player.querySelector('[role="menu"]');
         const options = { label: 'Диагностика', onOpen: () => window.dispatchEvent(new window.Event('movie-player-diagnostics')) };
-        window.PlayerSettingsMenu.appendDiagnostics(menu, options);
-        window.PlayerSettingsMenu.appendDiagnostics(menu, options);
+        window.PlayerSettingsMenu.appendAction(menu, 'diagnostics', options);
+        window.PlayerSettingsMenu.appendAction(menu, 'diagnostics', options);
         await tick();
         assert.equal(panel.button.hidden, true);
         assert.equal(menu.querySelectorAll('[data-action="diagnostics"]').length, 1);
@@ -123,17 +132,13 @@ test('native diagnostics owns Tab and Escape above the actual page modal stack',
     h.panel.copyButton.dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.equal(trappedBackground, 0);
     assert.equal(closedPlayer, 0);
-    h.panel.dialog.dispatchEvent(new h.window.Event('cancel', { cancelable: true }));
-    assert.equal(h.panel.dialog.open, false);
-    assert.equal(h.window.document.activeElement, h.panel.button);
     detach(); h.dom.window.close();
 });
 
 test('copy exports only closed metrics fields, no arbitrary text or markup', async () => {
     const h = harness({ report: async () => ({ title: 'SECRET', url: 'https://SECRET', counters: [{ providerId: 'animego', type: 'resolveOk', reason: 'unknown', count: 2, uid: 'SECRET' }, { providerId: 'SECRET', type: 'fallback', reason: 'unknown', count: 1 }], ttff: [{ providerId: 'unknown', quality: 'unknown', count: 1, meanMs: 0, title: '<img src=x>' }] }) });
     await h.panel.open();
-    assert.match(h.panel.summary.textContent, /Ответов о готовности источника: 2/);
-    assert.match(h.panel.summary.textContent, /Измерение недоступно; это не ошибка воспроизведения/);
+    assert.deepEqual(table(h.panel)[0].slice(0, 2), ['animego', '2']);
     assert.equal(h.panel.output.closest('details').open, false, 'technical JSON is secondary to the readable report');
     h.panel.copyButton.click(); await tick();
     assert.ok(h.copied());

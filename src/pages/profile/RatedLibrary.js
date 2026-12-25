@@ -2,13 +2,13 @@
  * A user's rated library as the profile shows it: the ratings (one per title, newest first),
  * the movie documents behind them and the title index. ProfileInsightsView reads it for the
  * profile, YearReviewLauncher for the year in review opened on any other page, so both go
- * through the same caches: `profile_cache_ratings_<uid>` (ProfileService.loadUserRatings) and
- * the compact `slim_movie_<id>` copies that `getBatchCachedMovies` serves with `localMaxAgeMs`.
+ * through the same caches: `profile_cache_ratings_<uid>` (RatingService.loadUserRatings) and
+ * the compact `slim_movie_<id>` copies of `MovieCacheService.getLibraryFilms`.
  */
 
 /**
  * Movie metadata comes from shared Firestore documents that any approved user may edit, so
- * image URLs are limited to the schemes MovieCard.safeImageUrl allows.
+ * image URLs are limited to the web, inline pictures and the extension's own files.
  */
 export function safeImageUrl(url) {
     const value = typeof url === 'string' ? url.trim() : '';
@@ -20,14 +20,14 @@ export function safeImageUrl(url) {
 
 /**
  * Movie documents of the rated titles, keyed by movie ID.
- * @param {object} profileService - ProfileService (its movieCacheService and local copy age)
+ * @param {object} profileService - ProfileService (its movieCacheService)
  * @param {Array<object>} ratings
  * @returns {Promise<object>}
  */
 export async function loadRatedMovies(profileService, ratings) {
     const movieIds = [...new Set(ratings.map(rating => rating.movieId).filter(Boolean).map(String))];
     if (!movieIds.length) return {};
-    return profileService.movieCacheService.getBatchCachedMovies(movieIds, { localMaxAgeMs: profileService.constructor.MOVIE_LOCAL_MAX_AGE_MS });
+    return profileService.movieCacheService.getLibraryFilms(movieIds, { withCommunity: true });
 }
 
 /**
@@ -47,7 +47,7 @@ export function buildTitleIndex(ratings, movies, { safeImageUrl: safeUrl = safeI
         if (!movieId) continue;
         const movie = movies[movieId] || movies[Number(movieId)] || {};
         index.set(movieId, {
-            title: movie.name || movie.alternativeName || rating.movieTitle || unknownTitle,
+            title: Utils.filmTitles(movie).title || rating.movieTitle || unknownTitle,
             posterUrl: safeUrl(movie.posterUrl || movie.posterPath || rating.posterPath || ''),
             year: movie.year || null
         });

@@ -243,7 +243,7 @@ async function main() {
 
         // The opt-out removes everything the season added.
         const off = await page.evaluate(async () => {
-            window.SeasonalThemeService.setEnabled(false);
+            await chrome.storage.local.set({ seasonalDecorEnabled: false });
             await new Promise(resolve => setTimeout(resolve, 100));
             const state = {
                 cls: document.documentElement.classList.contains('season-newyear'),
@@ -252,7 +252,7 @@ async function main() {
                 decor: !!document.getElementById('seasonalDecor'),
                 sign: !document.getElementById('season-marquee').hidden
             };
-            window.SeasonalThemeService.setEnabled(true);
+            await chrome.storage.local.set({ seasonalDecorEnabled: true });
             return state;
         });
         assert.deepEqual(off, { cls: false, sky: false, piles: false, decor: false, sign: false });
@@ -272,13 +272,19 @@ async function main() {
         });
         assert.deepEqual(frozen, { same: true, resumed: true });
 
-        // A theme switch rebuilds the sky without leaving a second one behind.
+        // A theme switch gives the sky and the snow new colors and leaves the layers where they are.
         const themed = await page.evaluate(async () => {
+            const sky = document.querySelector('.ny-sky'), snow = document.querySelector('.ny-fx'), pile = document.querySelector('.ny-piles canvas');
+            const [skyBefore, pileBefore] = [sky.firstChild.toDataURL(), pile.toDataURL()];
             document.documentElement.classList.add('light-theme');
             await new Promise(resolve => setTimeout(resolve, 600));
-            return { skies: document.querySelectorAll('.ny-sky').length, piles: document.querySelectorAll('.ny-piles').length };
+            return {
+                kept: sky.isConnected && snow.isConnected && document.querySelectorAll('.ny-sky, .ny-piles').length === 2,
+                sky: sky.firstChild.toDataURL() !== skyBefore,
+                pile: pile.toDataURL() !== pileBefore
+            };
         });
-        assert.deepEqual(themed, { skies: 1, piles: 1 });
+        assert.deepEqual(themed, { kept: true, sky: true, pile: true });
         const signColors = await page.evaluate(() => ({
             title: getComputedStyle(document.querySelector('.ny-marquee__title')).color,
             message: getComputedStyle(document.querySelector('.ny-marquee__message')).color
@@ -375,22 +381,22 @@ async function main() {
         }));
         assert.deepEqual(motion, { title: 'none', flaps: [], shades: [] });
         const state = await page.evaluate(async () => {
-            const canvas = document.querySelector('.ny-tree__live');
-            const snow = document.querySelector('#seasonalDecor .ny-fx');
-            const first = canvas.toDataURL() + snow.toDataURL();
+            const picture = () => ['.ny-tree__live', '.ny-sky__aurora', '.ny-marquee__aurora canvas', '.ny-piles canvas']
+                .map(selector => document.querySelector(selector).toDataURL()).join();
+            const first = picture();
             await new Promise(resolve => setTimeout(resolve, 900));
             const gift = document.querySelector('.ny-gift');
             // A click without a pointer (detail 0) is what Enter and Space produce.
             gift.click();
             await new Promise(resolve => setTimeout(resolve, 300));
             return {
-                still: first === canvas.toDataURL() + snow.toDataURL(),
-                santa: getComputedStyle(document.querySelector('.ny-sky__santa')).visibility,
+                still: first === picture(),
+                falling: !!document.querySelector('.ny-fx, .ny-flight'),
                 opened: document.querySelector('.ny-reveal').classList.contains('is-shown'),
                 focusInCard: document.activeElement === document.querySelector('.ny-reveal__card')
             };
         });
-        assert.deepEqual(state, { still: true, santa: 'hidden', opened: true, focusInCard: true });
+        assert.deepEqual(state, { still: true, falling: false, opened: true, focusInCard: true });
         await shot(page, 'reduced-motion');
         await page.keyboard.press('Escape');
         const closed = await page.evaluate(() => ({
@@ -657,6 +663,23 @@ async function main() {
         assert.deepEqual(live, { painted: true, still: true, snow: false, piles: false });
         await shot(page, 'page-live');
 
+        // The sky is a worker's: snow falls on a page that draws no frames of its own.
+        await page.goto(url('src/pages/search/search.html'));
+        await page.waitForSelector('.ny-fx');
+        await page.waitForTimeout(2000);
+        const rest = await page.evaluate(async () => {
+            const snow = document.querySelector('.ny-fx');
+            const first = snow.toDataURL();
+            const native = window.requestAnimationFrame;
+            let frames = 0;
+            window.requestAnimationFrame = callback => { frames += 1; return native(callback); };
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            window.requestAnimationFrame = native;
+            return { falling: first !== snow.toDataURL(), frames };
+        });
+        assert.ok(rest.falling, 'the snow falls');
+        assert.ok(rest.frames <= 3, `the season must not run a loop on the page (${rest.frames} frames in a second)`);
+
         // Random's big icon is the season's logo, at the size of the icon, and claps too.
         await page.goto(url('src/pages/random/random.html'));
         await page.waitForSelector('.placeholder-icon-animated .season-logo__heap', { timeout: 8000 });
@@ -774,10 +797,10 @@ async function main() {
 
         // The opt-out takes the strip away too, and turning decor on brings back the strip.
         const optedOut = await page.evaluate(async () => {
-            window.SeasonalThemeService.setEnabled(false);
+            await chrome.storage.local.set({ seasonalDecorEnabled: false });
             await new Promise(resolve => setTimeout(resolve, 100));
             const state = { strip: !!document.querySelector('.ny-strip'), host: !document.getElementById('season-marquee').hidden };
-            window.SeasonalThemeService.setEnabled(true);
+            await chrome.storage.local.set({ seasonalDecorEnabled: true });
             return state;
         });
         assert.deepEqual(optedOut, { strip: false, host: false });

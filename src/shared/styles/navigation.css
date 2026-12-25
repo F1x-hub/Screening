@@ -38,6 +38,8 @@
     justify-self: start;
     display: flex;
     align-items: center;
+    margin: -5px;
+    padding: 5px;
     color: var(--ui-color-content);
     text-decoration: none;
     transition: transform var(--motion-duration-menu) var(--ease-out), opacity var(--motion-duration-menu);
@@ -46,10 +48,6 @@
 .nav-logo:hover {
     opacity: 0.9;
     transform: scale(1.03);
-}
-
-.nav-logo:active {
-    transform: scale(0.97);
 }
 
 .nav-logo-image {
@@ -410,53 +408,13 @@ button.nav-dropdown-item {
 }
 
 /* Theme: the choice is right in the menu. Settings has the same three with previews. */
-.nav-theme {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 2px;
+.segmented.nav-theme {
+    width: auto;
     margin: 4px;
-    padding: 3px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface-muted);
 }
 
-.nav-theme__option {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 32px;
-    border-radius: var(--radius-sm);
-    color: var(--theme-text-secondary);
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.nav-theme__option input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.nav-theme__option:hover {
-    color: var(--theme-text-primary);
-}
-
-.nav-theme__option:has(input:checked) {
-    background: var(--ui-color-inverse);
-    color: var(--ui-color-on-inverse);
-}
-
-.nav-theme__option .nav-dropdown-icon {
+.nav-theme .nav-dropdown-icon {
     color: inherit;
-}
-
-.nav-theme__option:has(input:focus-visible) {
-    outline: 2px solid var(--theme-text-primary);
-    outline-offset: 2px;
 }
 
 .nav-dropdown-divider {
@@ -510,9 +468,8 @@ button.nav-dropdown-item {
     background: none;
     border: none;
     color: var(--theme-text-primary);
-    font-size: var(--font-size-xl);
     cursor: var(--cursor-pointer, pointer);
-    padding: 6px;
+    padding: 0;
     border-radius: var(--radius-md);
     transition: var(--transition);
 }
@@ -550,8 +507,13 @@ button.nav-dropdown-item {
         justify-content: flex-start;
     }
     
+    /* The icon ends where the page does. */
     .nav-mobile-toggle {
-        display: block;
+        display: grid;
+        place-items: center;
+        width: var(--ui-control-height-icon);
+        height: var(--ui-control-height-icon);
+        margin-right: -8px;
     }
     
     .nav-user {
@@ -757,65 +719,35 @@ button.nav-dropdown-item {
     color: var(--theme-text-secondary);
 }
 
+/* The speaker mutes: a hit area of its own, drawn back over the row's gaps. */
 #volumeIcon {
     display: inline-flex;
-}
-
-/* Two classes: the light theme's `.light-theme input` would otherwise paint the track white. */
-.nav-radio-volume .nav-radio-slider {
-    flex: 1;
-    min-width: 0;
-    height: 4px;
-    margin: 0;
-    appearance: none;
-    border-radius: var(--radius-pill);
-    background: rgba(var(--theme-ink-rgb), 0.18);
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin: -8px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
     cursor: var(--cursor-pointer, pointer);
 }
 
-/* The knob is a rounded square, like every knob in the product. */
-.nav-radio-slider::-webkit-slider-thumb {
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: var(--theme-text-primary);
+#volumeIcon svg {
+    width: 16px;
+    height: 16px;
+}
+
+#volumeIcon:hover {
+    color: var(--theme-text-primary);
 }
 
 /* Station choice under the player: two segments in one rounded-square frame. */
 .nav-radio-sources {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 2px;
     margin-top: 12px;
-    padding: 3px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface-muted);
-}
-
-.nav-radio-source {
-    height: 32px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--theme-text-secondary);
-    font: inherit;
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.nav-radio-source:hover {
-    color: var(--theme-text-primary);
-}
-
-.nav-radio-source[aria-pressed="true"] {
-    background: var(--theme-text-primary);
-    color: var(--theme-bg-primary);
 }
 
 /* ===== Right side groups: thin lines between search, «Моё», radio and games, and the account ===== */
@@ -1035,8 +967,7 @@ button.nav-dropdown-item {
 .nav-link:focus-visible,
 .nav-dropdown-item:focus-visible,
 .nav-radio-btn:focus-visible,
-.nav-radio-source:focus-visible,
-.nav-radio-slider:focus-visible,
+#volumeIcon:focus-visible,
 .nav-logo:focus-visible,
 .nav-search-toggle:focus-visible,
 .nav-icon-btn:focus-visible,
@@ -1054,41 +985,90 @@ button.nav-dropdown-item {
 
 /* ===== Year in review card (YearReviewInvite.js): a frame of film in the bottom-left corner,
    in the theme's reversed colours like the profile banner. The holes are the page showing
-   through; they run while the pointer is on the card. ===== */
+   through; they run while the pointer is on the card. Folded, it is a small frame that fits the
+   margin of the page from 1366px on, and the card opens from it under the pointer. ===== */
 .year-invite {
     --year-invite-ink: var(--theme-bg-primary);
     --year-invite-paper: var(--ui-color-content);
     --year-invite-pitch: 18px;
     position: fixed;
-    left: 20px;
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    left: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     z-index: var(--z-popover);
+    color: var(--year-invite-ink);
+    transition: opacity var(--motion-duration-base) var(--motion-ease-out), display var(--motion-duration-base) allow-discrete;
+}
+
+.year-invite[hidden] {
+    opacity: 0;
+}
+
+/* Full screen belongs to the game or the film. */
+:root:fullscreen .year-invite {
+    display: none;
+}
+
+.year-invite__card,
+.year-invite__small {
+    background: var(--year-invite-paper);
+    overflow: hidden;
+}
+
+.year-invite__card {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
     width: min(300px, calc(100vw - 32px));
     border-radius: var(--radius-lg);
-    background: var(--year-invite-paper);
-    color: var(--year-invite-ink);
     box-shadow: var(--elevation-3);
-    overflow: hidden;
-    opacity: 1;
-    transform: none;
-    transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out), box-shadow var(--motion-duration-base) var(--ease-out);
+    transform-origin: 0 100%;
+    transition: opacity var(--motion-duration-slow) var(--motion-ease-out), transform var(--motion-duration-slow) var(--motion-ease-out);
 }
 
 @starting-style {
-    .year-invite {
+    .year-invite:not(.is-folded) .year-invite__card {
         opacity: 0;
         transform: translateY(24px);
     }
 }
 
-.year-invite:hover {
-    transform: translateY(-3px);
+.year-invite__small {
+    display: block;
+    width: 56px;
+    border-radius: var(--radius-md);
+    box-shadow: var(--elevation-2);
+    font-size: var(--font-size-xl);
+    font-weight: 800;
+    line-height: 28px;
+    letter-spacing: -0.05em;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    cursor: var(--cursor-pointer, pointer);
+    visibility: hidden;
+    opacity: 0;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.year-invite.is-leaving {
-    opacity: 0;
-    transform: translateY(16px);
-    pointer-events: none;
+.year-invite.is-folded .year-invite__small {
+    visibility: visible;
+}
+
+/* A pointer on its way past the corner does not open the card. */
+.year-invite.is-folded:is(:hover, :focus-within) > * {
+    transition-delay: 80ms;
+}
+
+.year-invite.is-folded:not(:hover, :focus-within) {
+    & > .year-invite__small {
+        opacity: 1;
+    }
+
+    & > .year-invite__card {
+        opacity: 0;
+        transform: scale(0.94);
+        transition-duration: var(--motion-duration-fast);
+        pointer-events: none;
+    }
 }
 
 /* The card's ink stays: the page's link colours (`a:hover` in common.css) are for the
@@ -1124,6 +1104,16 @@ button.nav-dropdown-item {
     margin-left: -4px;
 }
 
+.year-invite__small .year-invite__strip {
+    height: 8px;
+    padding: 2px 0;
+}
+
+.year-invite__small .year-invite__strip > span {
+    gap: 4px;
+    margin-left: 2px;
+}
+
 .year-invite__strip i {
     flex: none;
     width: 10px;
@@ -1132,7 +1122,12 @@ button.nav-dropdown-item {
     background: var(--year-invite-ink);
 }
 
-.year-invite:hover .year-invite__strip > span {
+.year-invite__small i {
+    width: 4px;
+    height: 4px;
+}
+
+.year-invite__card:hover .year-invite__strip > span {
     animation: year-invite-film 700ms linear infinite;
 }
 
@@ -1191,29 +1186,24 @@ button.nav-dropdown-item {
     height: 14px;
 }
 
-.year-invite:hover .year-invite__action {
+.year-invite__card:hover .year-invite__action {
     transform: translateX(2px);
 }
 
-/* The story is loading after a click (`.btn--pending` from components.css on the action):
-   its spinner stands alone, and a second click waits for the first. */
-.year-invite__action.btn--pending svg {
-    visibility: hidden;
-}
-
+/* The story is loading after a click: a second one waits for the first. */
 .year-invite__open[aria-busy="true"] {
     pointer-events: none;
 }
 
 .year-invite__close {
     position: absolute;
-    top: 30px;
-    right: 10px;
+    top: 28px;
+    right: 8px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 28px;
-    height: 28px;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: none;
     border-radius: var(--radius-sm);
@@ -1234,18 +1224,8 @@ button.nav-dropdown-item {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .year-invite,
-    .year-invite__action {
-        transition: none;
-    }
-
-    .year-invite:hover,
-    .year-invite:hover .year-invite__action {
+    .year-invite__card:hover .year-invite__action {
         transform: none;
-    }
-
-    .year-invite:hover .year-invite__strip > span {
-        animation: none;
     }
 }
 
@@ -1262,7 +1242,6 @@ button.nav-dropdown-item {
     background: var(--ui-color-surface-card);
     color: var(--ui-color-content);
     box-shadow: var(--elevation-3);
-    animation: reaction-inbox-in 180ms ease-out;
 }
 
 .reaction-inbox__header {
@@ -1279,28 +1258,14 @@ button.nav-dropdown-item {
     font-weight: 600;
 }
 
-.reaction-inbox__close {
-    width: 32px;
-    height: 32px;
-    border: 0;
-    border-radius: var(--ui-control-radius);
-    background: transparent;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xl);
-    line-height: 1;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.reaction-inbox__close:hover {
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-content);
-}
-
 .reaction-inbox__list {
     display: grid;
     gap: 4px;
+    max-height: min(60dvh, 420px);
     margin: 0;
     padding: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     list-style: none;
 }
 
@@ -1309,31 +1274,26 @@ button.nav-dropdown-item {
     grid-template-columns: 32px 1fr auto;
     align-items: center;
     gap: 10px;
-    width: 100%;
     padding: 8px;
     border: 1px solid transparent;
     border-radius: var(--ui-control-radius);
-    background: transparent;
     color: inherit;
-    font: inherit;
     font-size: var(--font-size-sm);
-    text-align: left;
-    cursor: var(--cursor-pointer, pointer);
+    text-decoration: none;
 }
 
-.reaction-inbox__item:hover:not(:disabled) {
+.reaction-inbox__item[href]:hover {
     border-color: var(--ui-color-border);
     background: var(--ui-color-surface-muted);
 }
 
-.reaction-inbox__item:disabled {
-    cursor: var(--cursor-default, default);
+.reaction-inbox__item[href]:hover .reaction-inbox__avatar {
+    background: var(--ui-color-surface-card);
 }
 
-.reaction-inbox__close:focus-visible,
 .reaction-inbox__item:focus-visible {
     outline: 2px solid var(--ui-color-content);
-    outline-offset: 2px;
+    outline-offset: -2px;
 }
 
 .reaction-inbox__avatar {
@@ -1342,16 +1302,10 @@ button.nav-dropdown-item {
     justify-content: center;
     width: 32px;
     height: 32px;
-    overflow: hidden;
     border-radius: var(--radius-circle);
     background: var(--ui-color-surface-muted);
     color: var(--ui-color-content-muted);
     font-weight: 600;
-}
-
-.reaction-inbox__avatar img {
-    width: 100%;
-    height: 100%;
     object-fit: cover;
 }
 
@@ -1378,18 +1332,8 @@ button.nav-dropdown-item {
 }
 
 .reaction-inbox__more {
-    margin: 8px 0 0;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
-}
-
-@keyframes reaction-inbox-in {
-    from { opacity: 0; transform: translateY(-6px); }
-    to { opacity: 1; transform: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .reaction-inbox { animation: none; }
+    width: 100%;
+    margin-top: 4px;
 }
 
 /* Battleship news (BattleshipNotifier): a small stack in the bottom corner. */
@@ -1416,7 +1360,6 @@ button.nav-dropdown-item {
     color: var(--ui-color-content);
     box-shadow: var(--elevation-3);
     pointer-events: auto;
-    animation: battleship-notice-in 180ms ease-out;
 }
 
 .battleship-notice[data-kind="invite"],
@@ -1430,16 +1373,10 @@ button.nav-dropdown-item {
     justify-content: center;
     width: 36px;
     height: 36px;
-    overflow: hidden;
     border-radius: var(--radius-circle);
     background: var(--ui-color-surface-muted);
     color: var(--ui-color-content);
     font-weight: 600;
-}
-
-.battleship-notice__avatar img {
-    width: 100%;
-    height: 100%;
     object-fit: cover;
 }
 
@@ -1497,13 +1434,4 @@ button.nav-dropdown-item {
 .battleship-notice__close:focus-visible {
     outline: 2px solid var(--ui-color-content);
     outline-offset: 2px;
-}
-
-@keyframes battleship-notice-in {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .battleship-notice { animation: none; }
 }

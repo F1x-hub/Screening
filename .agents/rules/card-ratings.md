@@ -13,6 +13,15 @@
   without waiting for the others. `MovieRatingsEnrichmentService` cancels work for cards that
   leave the viewport, and its scheduler stays the only place that deduplicates physical
   requests. Leaving a page sends one `KINOPOISK_OFFSCREEN_CANCEL_SESSION`.
+- A title without a known Kinopoisk ID is searched on its own, at most `maxTitleSearches` (6) at a
+  time and the cards on screen first; a search longer than `titlePlaceMs` (1.5 s) gives up its place,
+  and no hidden page is loaded for a card that left meanwhile (`isWanted`). Never wait for a group
+  of titles: one that Kinopoisk does not know takes up to 10 s. A write of the cache merges the live
+  copy at that moment. `localStorage['movielist:debug-ratings'] = '1'` prints the tracing.
+- The viewer's own scores: a page calls `MovieCard.showOwnScores(...roots)` once (Home, Search,
+  Studio). It marks the cards inside, those drawn later and those that learn their `data-movie-id`
+  later, from the kept ratings first; the score stays in `data-user-rating`, so redrawn badges keep
+  it. A page with its own cards takes `RatingService.followScores`. Never ask scores film by film.
 - Provider ratings print one decimal (`MovieCard.formatProviderRating`) and keep their badge place
   in every state; a person's score is never shown as one. Only Movie Details calls
   `RatingsRefreshService`.

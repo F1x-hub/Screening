@@ -1,7 +1,9 @@
 // player-cleaner.js - Replaces third-party player UI with native video player
 (function() {
     'use strict';
-    const pt = (key, fallback, params = {}) => window.PlayerLocale?.t(key, params, fallback) || fallback;
+    // The locale module arrives a moment after the first texts are drawn.
+    const pt = (key, fallback, params = {}) => window.PlayerLocale?.t(key, params, fallback)
+        || fallback.replace(/\{(\w+)\}/g, (hole, name) => params[name] ?? hole);
     const playerLocaleReady = window.PlayerLocale
         ? window.PlayerLocale.init()
         : (typeof chrome !== 'undefined' && chrome.runtime?.getURL
@@ -39,6 +41,7 @@
         settings: '<svg data-icon="TUNE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 6H11M15 6H17M13 4V8M3 14H5M9 14H17M7 12V16"/></svg>',
         fullscreen: '<svg data-icon="FULLSCREEN" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7V5A2 2 0 0 1 5 3H7M13 3H15A2 2 0 0 1 17 5V7M17 13V15A2 2 0 0 1 15 17H13M7 17H5A2 2 0 0 1 3 15V13"/></svg>',
         episodes: '<svg data-icon="LIST" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M4 3.5A1.5 1.5 0 1 0 4 6.5A1.5 1.5 0 1 0 4 3.5ZM4 8.5A1.5 1.5 0 1 0 4 11.5A1.5 1.5 0 1 0 4 8.5ZM4 13.5A1.5 1.5 0 1 0 4 16.5A1.5 1.5 0 1 0 4 13.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H17M9 10H17M9 15H17"/></svg>',
+        close: '<svg data-icon="CLOSE" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>',
         // Sections of the settings panel.
         sectionQuality: '<svg data-icon="QUALITY" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 4.5H15.5A2 2 0 0 1 17.5 6.5V13.5A2 2 0 0 1 15.5 15.5H4.5A2 2 0 0 1 2.5 13.5V6.5A2 2 0 0 1 4.5 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 8V12M6 10H8.5M8.5 8V12M11.5 8V12H13A2 2 0 0 0 13 8Z"/></svg>',
         sectionVoiceover: '<svg data-icon="MICROPHONE" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 2.5H10A3 3 0 0 1 13 5.5V9.5A3 3 0 0 1 10 12.5H10A3 3 0 0 1 7 9.5V5.5A3 3 0 0 1 10 2.5Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.5L10 12.5C11.66 12.5 13 11.16 13 9.5L13 5.5C13 3.84 11.66 2.5 10 2.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4.5 9.5A5.5 5.5 0 0 0 15.5 9.5M10 15V17.5"/></svg>',
@@ -108,10 +111,24 @@
     let nextEpisodeControl = () => null;
     // Shows or hides the row's «Серии» once the host says whether this series has a list.
     let syncEpisodesButton = () => {};
-    /** The host page's episode list (E, «Серии»); a fullscreen player steps out first, the list is on the page. */
+    // The film page's word on full screen (PLAYER_PRESENTATION): it goes there itself with the
+    // whole stage, so its cards and lists stay over the picture and the next episode opens
+    // without leaving it. Null until it says anything: a frame elsewhere has only its own.
+    let hostFullscreen = null;
+    let refreshFullscreen = () => {};
+    const isFullscreen = () => hostFullscreen ?? Boolean(document.fullscreenElement);
+    // The film page's word on the viewer's volume, one for every source, and on this title's speed
+    // (PLAYER_LEVELS). Null until it says anything: a frame elsewhere keeps the volume in its own storage.
+    let hostLevels = null;
+    let applyHostLevels = () => {};
+    const tellHostLevels = change => {
+        if (hostLevels) Object.assign(hostLevels, change);
+        postToHost({ type: 'PLAYER_LEVELS_SET', ...change });
+    };
+    /** The host page's episode list (E, «Серии»). */
     function openHostEpisodes() {
         if (hostEpisodeNavigation?.picker !== true || broadcastState) return false;
-        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+        closePanel(activeWrapper);
         postToHost({ type: 'PLAYER_EPISODE_PICKER_TOGGLE' });
         return true;
     }
@@ -251,6 +268,12 @@
     const selectionKey = selection => selection
         ? `${selection.seasonNumber}:${selection.episodeNumber}`
         : null;
+
+    /** VidLink and VidFast have no episode menus: the frame's address names the episode, /tv/<id>/<season>/<episode>. */
+    const readAddressEpisode = () => {
+        const [, season, episode] = /^\/tv\/[^/]+\/(\d+)\/(\d+)\/?$/.exec(window.location.pathname) || [];
+        return Number(episode) > 0 ? { seasonNumber: Number(season), episodeNumber: Number(episode) } : null;
+    };
 
     const reportNativeProviderSelection = (reason = 'native-dom') => {
         if (nativeSelectionOperation) return;
@@ -1565,34 +1588,47 @@
         if (mini && !miniPresentationStyle) {
             miniPresentationStyle = document.createElement('style');
             miniPresentationStyle.textContent = '.mre-mini .player-control-dock, .mre-mini .player-center-action,'
-                + ' .mre-mini .player-skip, .mre-mini .player-settings-menu, .mre-mini .player-shortcut-help,'
-                + ' .mre-mini [class^="player-rating"] { display: none !important; }';
+                + ' .mre-mini .player-skip, .mre-mini .player-settings-menu, .mre-mini .player-shortcut-help'
+                + ' { display: none !important; }';
             (document.head || document.documentElement).appendChild(miniPresentationStyle);
         }
+        if (mini) closePanel(activeWrapper);
         document.documentElement.classList.toggle('mre-mini', mini);
+        if (typeof event.data.fullscreen !== 'boolean' || event.data.fullscreen === hostFullscreen) return;
+        hostFullscreen = event.data.fullscreen;
+        refreshFullscreen();
     });
+
+    /**
+     * Takes the player down and forgets its video. A frame is asked by RESET_PERMANENT_VIDEO; the page
+     * calls it for its own player, because a message would arrive after the next player was built and
+     * leave that one without its listeners.
+     */
+    function resetPlayer() {
+        teardownActiveWrapper();
+        setPermanentVideo(null);
+        selectionOperationGeneration += 1;
+        if (nativeSelectionReportTimer !== null) {
+            clearTimeout(nativeSelectionReportTimer);
+            nativeSelectionReportTimer = null;
+        }
+        pendingActiveEpisodeLabel = null;
+        structuredPlaybackState = null;
+        canonicalPickerRequested = false;
+        nativeSelectionOperation = null;
+        canonicalSelectionContext = null;
+        canonicalSelectionReady = false;
+        canonicalSelectionStabilizingUntil = 0;
+        canonicalSelectionConfirmed = false;
+        canonicalSelectionAppliedAt = 0;
+        canonicalSelectionReapplies = 0;
+        lastNativeSelectionKey = null;
+    }
 
     window.addEventListener('message', (event) => {
         if (!isTrustedHostMessage(event)) return;
         if (event.data?.type === 'RESET_PERMANENT_VIDEO') {
-            selectionOperationGeneration += 1;
-            if (nativeSelectionReportTimer !== null) {
-                clearTimeout(nativeSelectionReportTimer);
-                nativeSelectionReportTimer = null;
-            }
-            setPermanentVideo(null);
-            activeWrapper = null;
-            pendingActiveEpisodeLabel = null;
-            structuredPlaybackState = null;
-            canonicalPickerRequested = false;
-            nativeSelectionOperation = null;
-            canonicalSelectionContext = null;
-            canonicalSelectionReady = false;
-            canonicalSelectionStabilizingUntil = 0;
-            canonicalSelectionConfirmed = false;
-            canonicalSelectionAppliedAt = 0;
-            canonicalSelectionReapplies = 0;
-            lastNativeSelectionKey = null;
+            resetPlayer();
         } else if (event.data?.type === 'PLAYER_SOURCE_LIST') {
             hostSourceList = Array.isArray(event.data.sources)
                 ? event.data.sources
@@ -1612,6 +1648,12 @@
                 ? { enabled: event.data.enabled, series: event.data.series === true }
                 : null;
             refreshRememberSwitch();
+        } else if (event.data?.type === 'PLAYER_LEVELS') {
+            hostLevels = {
+                volume: event.data.volume, muted: event.data.muted === true,
+                rate: event.data.rate, rateLocked: event.data.rateLocked === true
+            };
+            applyHostLevels();
         } else if (event.data?.type === 'SEASONVAR_PLAYBACK_STATE') {
             structuredPlaybackState = event.data;
         } else if (event.data?.type === 'PLAYER_EPISODE_NAVIGATION_STATE') {
@@ -2020,12 +2062,34 @@
     }
 
     const PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', 'n', 's', 'e', '<', '>', '?']);
-    /** Letters by their key on the keyboard (event.code), so the Russian layout works too. */
+    /** By the key's place on the keyboard (event.code), so the Russian layout works too: it has no < and > at all. */
+    const SHIFTED_SHORTCUTS = { Comma: '<', Period: '>', Slash: '?' };
     const shortcutKeyOf = event => {
-        const letter = /^Key([A-Z])$/.exec(String(event?.code || ''))?.[1]?.toLowerCase();
+        const code = String(event?.code || '');
+        const letter = /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase();
         if (letter && PLAYER_SHORTCUT_KEYS.has(letter) && !event.shiftKey) return letter;
-        return String(event?.key || '').toLowerCase();
+        return (event?.shiftKey && SHIFTED_SHORTCUTS[code]) || String(event?.key || '').toLowerCase();
     };
+
+    // The panels inside the picture, one open at a time: the settings and the list of keys.
+    const PANEL_PARTS = '.player-settings-menu, .player-settings-button, .player-shortcut-help';
+    function openPanelOf(container) {
+        const keys = container?.querySelector?.('.player-shortcut-help');
+        if (keys && !keys.hidden) return keys;
+        const settings = container?.querySelector?.('.player-settings-menu');
+        return settings && settings.style.display !== 'none' ? settings : null;
+    }
+    /** Escape (`refocus`: a gear reached by Tab gets the focus back), a press beside the panel and the film page's word close it. */
+    function closePanel(container, { refocus = false } = {}) {
+        const panel = openPanelOf(container);
+        if (!panel) return false;
+        if (panel.matches('.player-shortcut-help')) panel.hidden = true;
+        else {
+            panel.style.display = 'none';
+            if (refocus) container.tabbedGear?.focus();
+        }
+        return true;
+    }
 
     // Clicks that belong to a control rather than to the picture.
     const PICTURE_CLICK_EXCLUDED = 'button, a, input, select, textarea, [role="button"], [role="slider"], [role="menu"], '
@@ -2036,10 +2100,13 @@
      * A click on the picture pauses or resumes, as in any player. A provider player
      * that does it itself (Ex-FS listens on its own video) has already toggled by the
      * time the click reaches the wrapper, so the state at the press decides whether
-     * anything is left to do: one click is always one toggle, never two.
+     * anything is left to do: one click is always one toggle, never two. A press beside
+     * an open panel closes it, and on the picture that is all it does.
      */
     function bindPictureToggle({ container, getVideo, scope }) {
         let pausedAtPress = null;
+        let besideAtPress = false;
+        const besidePanel = event => !event.target?.closest?.(PANEL_PARTS);
         // Only controls inside the player count: in the extension page the whole
         // player modal is a [role="dialog"] above the video.
         const onPicture = event => {
@@ -2049,6 +2116,7 @@
         };
         scope.listen(container, 'pointerdown', event => {
             pausedAtPress = onPicture(event) ? (getVideo()?.paused ?? null) : null;
+            besideAtPress = besidePanel(event);
         }, true);
         // Capture single-clicks on the picture before they reach the provider's own
         // <video> or document listeners (VidLink/Vidstack has a delayed click-to-pause
@@ -2056,8 +2124,11 @@
         scope.listen(container, 'click', event => {
             const pressed = pausedAtPress;
             pausedAtPress = null;
+            const closed = besideAtPress && besidePanel(event) && closePanel(container);
+            besideAtPress = false;
             if (event.detail !== 1 || pressed === null || !onPicture(event)) return;
             event.stopPropagation();
+            if (closed) return;
             // In a broadcast, viewers cannot toggle play/pause; the admin can.
             if (broadcastState) {
                 if (!broadcastState.admin) return;
@@ -2070,7 +2141,7 @@
         }, true);
     }
 
-    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute, nextEpisode, skipNow, toggleEpisodes }) {
+    function bindPlayerAccessibility({ container, getVideo, scope, slider, toggleFullscreen, toggleSubtitles, onSeek, onVolume, setVolume, getVolume, toggleMute, changeRate, nextEpisode, skipNow, toggleEpisodes, hasKey = () => true, isFilm = () => false }) {
         // Text fields, menus and dialogs keep their own keys. Player buttons do not
         // swallow shortcuts: arrows and letters always reach the player, and only a
         // keyboard-focused (Tab) control keeps Space/Enter as its own activation.
@@ -2079,6 +2150,7 @@
             const control = target?.closest?.('button,[role="button"]');
             try { return Boolean(control?.matches(':focus-visible')); } catch { return false; }
         };
+        const SEEK_KEYS = { j: -10, l: 10, arrowleft: -5, arrowright: 5 };
         // A torrent still being prepared spans the whole film, but keys stop where it can play.
         const seek = value => {
             if (!container.isConnected) return;
@@ -2086,11 +2158,34 @@
             const span = window.PlayerMediaControls.Timeline.describe(media);
             if (media && span.availableEnd > 0) media.currentTime = Math.max(0, Math.min(span.availableEnd, value));
         };
+        // The list of keys: «?» and the settings open it. Drawn anew each time, in the language of the moment and
+        // without the keys that do nothing in what plays now.
         const help = document.createElement('div');
-        help.className = 'player-shortcut-help'; help.hidden = true;
-        help.setAttribute('role', 'status'); help.setAttribute('aria-live', 'polite');
-        help.textContent = pt('shortcut_help', 'Пробел/K — пауза; J/L — ±10 с; ←/→ — ±5 с; ↑/↓ — громкость; F — полный экран; M — звук; C — субтитры; N — следующая серия; S — пропустить заставку; E — серии; </> — скорость; ? — подсказка.');
+        help.className = 'popover-surface player-shortcut-help'; help.hidden = true;
+        help.setAttribute('role', 'status');
         container.appendChild(help);
+        const openKeys = () => {
+            closePanel(container);
+            const rows = [
+                ['k', [pt('key_space', 'Пробел'), 'K'], pt('key_pause', 'Пауза')],
+                ['arrowleft', ['←', '→'], pt('key_seek', 'Перемотка на 5 секунд')],
+                ['j', ['J', 'L'], pt('key_seek_far', 'Перемотка на 10 секунд')],
+                ['arrowup', ['↑', '↓'], pt('key_volume', 'Громче и тише')],
+                ['m', ['M'], pt('key_mute', 'Выключить звук')],
+                ['f', ['F'], pt('fullscreen', 'Полный экран')],
+                ['c', ['C'], pt('subtitles', 'Субтитры')],
+                ['<', ['&lt;', '&gt;'], pt('key_speed', 'Медленнее и быстрее')],
+                ['s', ['S'], isFilm() ? pt('skip_credits', 'Пропустить титры') : pt('skip_intro', 'Пропустить заставку')],
+                ['n', ['N'], isFilm() ? pt('next_part', 'Следующая часть') : pt('next_episode', 'Следующая серия')],
+                ['e', ['E'], pt('key_episodes', 'Список серий')],
+                ['?', ['?'], pt('key_help', 'Этот список')]
+            ].filter(([key]) => hasKey(key));
+            help.hidden = false;
+            help.innerHTML = `<div class="player-shortcut-help__head"><b>${pt('keys_title', 'Горячие клавиши')}</b><button type="button" class="player-shortcut-help__close" aria-label="${pt('close', 'Закрыть')}">${PLAYER_ICONS.close}</button></div>
+                <div class="player-shortcut-help__body"><dl>${rows.map(([, names, text]) => `<div><dt>${names.map(name => `<kbd>${name}</kbd>`).join('')}</dt><dd>${text}</dd></div>`).join('')}</dl></div>`;
+            help.querySelector('dl').style.setProperty('--rows', Math.ceil(rows.length / 2));
+            help.querySelector('button').onclick = () => closePanel(container);
+        };
         /** Runs one shortcut; returns false when the key is not a player shortcut. */
         const runShortcut = rawKey => {
             const media = getVideo();
@@ -2098,7 +2193,7 @@
             if (!media || !container.isConnected || !PLAYER_SHORTCUT_KEYS.has(key)) return false;
             if (broadcastShortcutBlocked(key)) return true;
             if (key === ' ' || key === 'k') { if (media.paused) media.play().catch(() => {}); else media.pause(); }
-            else if (['j', 'l', 'arrowleft', 'arrowright'].includes(key)) { seek(media.currentTime + ({ j: -10, l: 10, arrowleft: -5, arrowright: 5 }[key])); onSeek?.(key === 'j' || key === 'arrowleft' ? 'left' : 'right'); }
+            else if (Object.hasOwn(SEEK_KEYS, key)) { seek(media.currentTime + SEEK_KEYS[key]); onSeek?.(SEEK_KEYS[key]); }
             else if (key === 'arrowup' || key === 'arrowdown') {
                 // Through the volume controller: it re-applies its own intended volume
                 // on every volumechange, so a direct write would be reverted.
@@ -2114,15 +2209,29 @@
             else if (key === 'n') nextEpisode?.();
             else if (key === 's') skipNow?.();
             else if (key === 'e') toggleEpisodes?.();
-            else if (key === '<' || key === '>') window.PlayerMediaControls.PlaybackRate.step(media, key === '>' ? 1 : -1);
-            else if (key === '?') help.hidden = !help.hidden;
+            else if (key === '<' || key === '>') changeRate?.(key === '>' ? 1 : -1);
+            else if (key === '?') { if (help.hidden) openKeys(); else closePanel(container); }
             return true;
+        };
+        // Escape belongs to the open panel wherever the focus is: passed on, it would close the page's whole player
+        // instead. A dialog above the player keeps its own. With no panel here the film page decides what it closes:
+        // the keys of a source's frame never reach it.
+        const takeEscape = target => {
+            if (!container.contains(target) && !target?.contains?.(container)) return false;
+            if (closePanel(container, { refocus: true })) return true;
+            if (!isExtensionPageContext()) postToHost({ type: 'PLAYER_ESCAPE' });
+            return false;
         };
         // Capture on window, before the provider page sees the key: provider players
         // bind their own Space/arrow handlers to the same video, and both toggling
         // play/pause would cancel each other out.
         scope.listen(window, 'keydown', event => {
-            if (!container.isConnected || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || ignored(event.target)) return;
+            if (!container.isConnected || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+            if (event.key === 'Escape' && takeEscape(event.target)) {
+                event.preventDefault(); event.stopImmediatePropagation();
+                return;
+            }
+            if (ignored(event.target)) return;
             const key = shortcutKeyOf(event);
             if ((key === ' ' || key === 'enter') && keyboardFocusedControl(event.target)) return;
             if (!PLAYER_SHORTCUT_KEYS.has(key) || !getVideo()) return;
@@ -2139,8 +2248,9 @@
         }, true);
         // The host page forwards shortcuts pressed while its focus is outside this frame.
         scope.listen(window, 'message', event => {
-            if (event.data?.type !== 'PLAYER_SHORTCUT' || !isTrustedHostMessage(event)) return;
-            runShortcut(event.data.key);
+            if (!isTrustedHostMessage(event)) return;
+            if (event.data.type === 'PLAYER_SHORTCUT') runShortcut(event.data.key);
+            else if (event.data.type === 'PLAYER_MENU_CLOSE') closePanel(container);
         });
         // A mouse click leaves focus on the clicked control, and Space would then
         // re-click it instead of pausing. Mouse clicks hand focus back to the page;
@@ -2179,7 +2289,7 @@
         }
         scope.listen(container, 'keydown', event => {
             const menu = event.target.closest?.('.player-settings-menu');
-            if (!menu || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(event.key)) return;
+            if (!menu || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             // Two columns: ↑/↓/Home/End move within the focused column; → goes from the
             // sections to the open section's choices, ← back to its section.
             const cats = menu.querySelector(':scope > .player-settings-menu__cats');
@@ -2196,8 +2306,7 @@
             }
             const column = (cats && cats.contains(event.target) && cats) || (pane && pane.contains(event.target) && pane) || menu;
             const items = usable(column);
-            if (event.key === 'Escape') { menu.style.display = 'none'; container.querySelector('.player-settings-button')?.focus(); }
-            else if (items.length) {
+            if (items.length) {
                 const index = items.indexOf(document.activeElement);
                 const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
                 items[next].focus();
@@ -2224,6 +2333,7 @@
             });
         }
         scope.addDisposer(() => help.remove());
+        return { openKeys };
     }
 
     function makeKeyboardActivatable(element, label) {
@@ -2826,19 +2936,10 @@
         };
     }
 
-
-    // BUG 3 FIX: Listen for reset signal from extension page when switching sources
-    window.addEventListener('message', (e) => {
-        if (!isTrustedHostMessage(e)) return;
-        if (e.data.type === 'RESET_PERMANENT_VIDEO') {
-            teardownActiveWrapper();
-            setPermanentVideo(null);
-        }
-    });
-
     // Expose for internal use
     window.MovieExtension_PlayerCleaner = {
         init: replacePlayer,
+        reset: resetPlayer,
         setRequestGuard(guard) {
             activeRequestGuard = typeof guard === 'function' ? guard : (() => true);
             if (!activeRequestGuard()) activePlaybackRetry?.cancel?.();
@@ -3214,122 +3315,40 @@
 
             controlsOverlay.appendChild(centerPlayBtn);
 
-            // Seek Indicators (+10 / -10)
-            const leftSeekIndicator = document.createElement('div');
-            leftSeekIndicator.style.position = 'absolute';
-            leftSeekIndicator.style.top = '50%';
-            leftSeekIndicator.style.left = '15%';
-            leftSeekIndicator.style.transform = 'translate(-50%, -50%)';
-            leftSeekIndicator.style.fontSize = '20px';
-            leftSeekIndicator.style.fontWeight = '600';
-            leftSeekIndicator.style.fontFamily = 'system-ui, sans-serif';
-            leftSeekIndicator.style.color = '#ffffff';
-            leftSeekIndicator.style.padding = '10px 14px';
-            leftSeekIndicator.style.borderRadius = '12px';
-            leftSeekIndicator.style.background = 'rgba(24, 24, 27, 0.72)';
-            leftSeekIndicator.style.backdropFilter = 'blur(12px)';
-            leftSeekIndicator.style.opacity = '0';
-            leftSeekIndicator.style.pointerEvents = 'none';
-            leftSeekIndicator.style.zIndex = '2147483648';
-            leftSeekIndicator.style.transition = 'opacity 0.2s ease';
-            leftSeekIndicator.textContent = '-10';
-            controlsOverlay.appendChild(leftSeekIndicator);
-
-            const rightSeekIndicator = document.createElement('div');
-            rightSeekIndicator.style.position = 'absolute';
-            rightSeekIndicator.style.top = '50%';
-            rightSeekIndicator.style.right = '15%';
-            rightSeekIndicator.style.transform = 'translate(50%, -50%)';
-            rightSeekIndicator.style.fontSize = '20px';
-            rightSeekIndicator.style.fontWeight = '600';
-            rightSeekIndicator.style.fontFamily = 'system-ui, sans-serif';
-            rightSeekIndicator.style.color = '#ffffff';
-            rightSeekIndicator.style.padding = '10px 14px';
-            rightSeekIndicator.style.borderRadius = '12px';
-            rightSeekIndicator.style.background = 'rgba(24, 24, 27, 0.72)';
-            rightSeekIndicator.style.backdropFilter = 'blur(12px)';
-            rightSeekIndicator.style.opacity = '0';
-            rightSeekIndicator.style.pointerEvents = 'none';
-            rightSeekIndicator.style.zIndex = '2147483648';
-            rightSeekIndicator.style.transition = 'opacity 0.2s ease';
-            rightSeekIndicator.textContent = '+10';
-            controlsOverlay.appendChild(rightSeekIndicator);
-
-            // Indicator animation timers
-            let leftSeekTimeout = null;
-            let rightSeekTimeout = null;
-
-            // Show seek indicator with animation
-            const showSeekIndicator = (indicator, timeoutRef) => {
-                // Clear existing timeout if any
-                if (timeoutRef === 'left' && leftSeekTimeout) {
-                    clearTimeout(leftSeekTimeout);
-                    leftSeekTimeout = null;
-                }
-                if (timeoutRef === 'right' && rightSeekTimeout) {
-                    clearTimeout(rightSeekTimeout);
-                    rightSeekTimeout = null;
-                }
-                
-                // Force hide first to reset animation
-                indicator.style.opacity = '0';
-                
-                // Show with slight delay to ensure reset
-                setTimeout(() => {
-                    indicator.style.opacity = '1';
-                    
-                    // Hide after 1 second
-                    const timeout = setTimeout(() => {
-                        indicator.style.opacity = '0';
-                    }, 1000);
-                    
-                    if (timeoutRef === 'left') {
-                        leftSeekTimeout = timeout;
-                    } else {
-                        rightSeekTimeout = timeout;
-                    }
-                }, 50);
+            // What a key just did, on the picture: the seconds on their side, the volume and the speed on top.
+            const badges = {};
+            for (const place of ['left', 'right', 'top']) {
+                const element = document.createElement('div');
+                element.className = `player-badge player-badge--${place}`;
+                controlsOverlay.appendChild(element);
+                badges[place] = { element, timer: null, seconds: 0 };
+            }
+            const hideBadge = badge => {
+                clearTimeout(badge.timer);
+                badge.timer = null;
+                badge.element.classList.remove('is-shown');
             };
-
-            // Volume Indicator (top-center)
-            const volumeIndicator = document.createElement('div');
-            volumeIndicator.style.position = 'absolute';
-            volumeIndicator.style.top = '16px';
-            volumeIndicator.style.left = '50%';
-            volumeIndicator.style.transform = 'translateX(-50%)';
-            volumeIndicator.style.fontSize = '13px';
-            volumeIndicator.style.fontWeight = '600';
-            volumeIndicator.style.fontFamily = 'system-ui, sans-serif';
-            volumeIndicator.style.fontVariantNumeric = 'tabular-nums';
-            volumeIndicator.style.color = '#ffffff';
-            volumeIndicator.style.backgroundColor = 'rgba(24, 24, 27, 0.72)';
-            volumeIndicator.style.backdropFilter = 'blur(12px)';
-            volumeIndicator.style.padding = '8px 14px';
-            volumeIndicator.style.borderRadius = '8px';
-            volumeIndicator.style.opacity = '0';
-            volumeIndicator.style.pointerEvents = 'none';
-            volumeIndicator.style.zIndex = '2147483648';
-            volumeIndicator.style.transition = 'opacity 0.3s ease';
-            volumeIndicator.textContent = '50%';
-            controlsOverlay.appendChild(volumeIndicator);
-
-            // Volume indicator animation timer
-            let volumeIndicatorTimeout = null;
-
-            // Show volume indicator with animation
-            // Called on every arrow press and on every pointer move while the
-            // volume slider is dragged, so it keeps the badge lit (no fade-out
-            // between updates) and restarts the 1.5 s hide timer each time.
+            // Every press and every step of a drag keeps the badge lit and starts its time again.
+            const showBadge = (place, text, stay = 1500) => {
+                const badge = badges[place];
+                clearTimeout(badge.timer);
+                badge.element.textContent = text;
+                badge.element.classList.add('is-shown');
+                badge.timer = setTimeout(() => hideBadge(badge), stay);
+            };
+            // Presses that follow each other are one run: three of → say «+15 с».
+            const showSeek = seconds => {
+                const place = seconds < 0 ? 'left' : 'right';
+                const badge = badges[place];
+                hideBadge(badges[seconds < 0 ? 'right' : 'left']);
+                badge.seconds = (badge.timer ? badge.seconds : 0) + Math.abs(seconds);
+                showBadge(place, pt('seek_by', '{seconds} с', { seconds: `${seconds < 0 ? '−' : '+'}${badge.seconds}` }), 900);
+            };
             const showVolumeIndicator = (volumePercent) => {
-                clearTimeout(volumeIndicatorTimeout);
                 const rounded = Math.round(volumePercent);
-                volumeIndicator.textContent = rounded === 0 ? pt('volume_off', 'Звук выключен') : `${pt('volume', 'Громкость')} ${rounded}%`;
-                volumeIndicator.style.opacity = '1';
-                volumeIndicatorTimeout = setTimeout(() => {
-                    volumeIndicator.style.opacity = '0';
-                    volumeIndicatorTimeout = null;
-                }, 1500);
+                showBadge('top', rounded === 0 ? pt('volume_off', 'Звук выключен') : `${pt('volume', 'Громкость')} ${rounded}%`);
             };
+            const rateLabel = rate => `${rate.toLocaleString(window.PlayerLocale?.locale || 'ru', { maximumFractionDigits: 2 })}×`;
 
 
             // Video element is now permanently created, no need for injection logic
@@ -3452,6 +3471,40 @@
                     flex: none;
                     margin-left: auto;
                 }
+                /* What a key just did: there at once, gone softly. */
+                .native-player-wrapper .player-badge {
+                    position: absolute !important;
+                    z-index: 2147483647 !important;
+                    padding: 8px 14px !important;
+                    border-radius: 8px !important;
+                    background: rgba(24, 24, 27, .72) !important;
+                    backdrop-filter: blur(12px);
+                    color: #fff !important;
+                    font: 600 14px/1.3 Inter, system-ui, "Segoe UI", sans-serif !important;
+                    font-variant-numeric: tabular-nums !important;
+                    white-space: nowrap;
+                    pointer-events: none !important;
+                    opacity: 0;
+                    transition: opacity 180ms ease-out;
+                }
+                .native-player-wrapper .player-badge.is-shown {
+                    opacity: 1;
+                    transition: none;
+                }
+                /* Under the page's row of the title and the source. */
+                .native-player-wrapper .player-badge--top {
+                    top: max(16px, 14%);
+                    left: 50%;
+                    translate: -50% 0;
+                }
+                .native-player-wrapper .player-badge--left,
+                .native-player-wrapper .player-badge--right {
+                    top: 50%;
+                    translate: 0 -50%;
+                    font-size: 20px !important;
+                }
+                .native-player-wrapper .player-badge--left { left: 12%; }
+                .native-player-wrapper .player-badge--right { right: 12%; }
                 @keyframes mre-icon-swap {
                     from { opacity: 0; scale: .72; }
                     to { opacity: 1; scale: 1; }
@@ -3672,7 +3725,7 @@
                 .native-player-wrapper .player-settings-menu.player-settings-menu--split {
                     width: min(470px, calc(100% - 24px));
                     min-width: 0 !important;
-                    max-height: calc(100% - 80px);
+                    max-height: calc(100% - 128px); /* Between the row of buttons and the film page's title bar. */
                     padding: 0 !important;
                     overflow: hidden;
                     grid-template-columns: minmax(150px, 200px) minmax(0, 1fr);
@@ -3682,11 +3735,98 @@
                     --popover-surface-shadow: 0 18px 44px rgba(0, 0, 0, .5);
                 }
                 /* The skip button would show through the open panel. */
-                .native-player-wrapper:has(> .player-settings-menu[style*="display: grid"]) > .player-skip {
+                .native-player-wrapper:has(> .player-settings-menu[style*="display: grid"], > .player-shortcut-help:not([hidden])) > .player-skip {
                     visibility: hidden;
+                }
+                /* The list of keys, over the middle of the picture. */
+                .native-player-wrapper .player-shortcut-help.popover-surface {
+                    position: absolute;
+                    z-index: 2147483645;
+                    inset: 0;
+                    display: grid;
+                    grid-template-rows: auto minmax(0, 1fr);
+                    box-sizing: border-box;
+                    width: fit-content;
+                    max-width: calc(100% - 24px);
+                    height: fit-content;
+                    max-height: calc(100% - 128px); /* As the settings: between the title bar and the row of buttons. */
+                    margin: auto;
+                    overflow: hidden;
+                    color: #f4f4f5;
+                    font: 400 14px/1.45 Inter, system-ui, "Segoe UI", sans-serif;
+                    text-align: left;
+                    --popover-surface-bg: rgba(18, 18, 21, .9);
+                    --popover-surface-radius: 12px;
+                }
+                .native-player-wrapper .player-shortcut-help.popover-surface[hidden] {
+                    display: none;
+                }
+                .native-player-wrapper .player-shortcut-help__head {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 8px 8px 8px 16px;
+                    border-bottom: 1px solid rgba(255, 255, 255, .1);
+                }
+                .native-player-wrapper .player-shortcut-help__close {
+                    display: grid;
+                    place-items: center;
+                    width: 32px;
+                    height: 32px;
+                    padding: 0;
+                    border: 0;
+                    border-radius: 8px;
+                    background: transparent;
+                    color: #a1a1aa;
+                    cursor: pointer;
+                }
+                .native-player-wrapper .player-shortcut-help__close:hover {
+                    background: rgba(255, 255, 255, .1);
+                    color: #fff;
+                }
+                .native-player-wrapper .player-shortcut-help__body {
+                    padding: 8px 16px 12px;
+                    overflow-y: auto;
+                    overscroll-behavior: contain;
+                }
+                .native-player-wrapper .player-shortcut-help dl {
+                    display: grid;
+                    grid-template: repeat(var(--rows), minmax(34px, auto)) / repeat(2, max-content auto);
+                    grid-auto-flow: column;
+                    column-gap: 12px;
+                    margin: 0;
+                    padding: 0;
+                }
+                .native-player-wrapper .player-shortcut-help dl > div {
+                    display: grid;
+                    grid-column: span 2;
+                    grid-template-columns: subgrid;
+                    align-items: center;
+                }
+                .native-player-wrapper .player-shortcut-help dt {
+                    display: flex;
+                    gap: 4px;
+                    margin: 0;
+                }
+                .native-player-wrapper .player-shortcut-help dd {
+                    margin: 0 12px 0 0;
+                }
+                .native-player-wrapper .player-shortcut-help kbd {
+                    display: inline-grid;
+                    place-items: center;
+                    box-sizing: border-box;
+                    min-width: 26px;
+                    height: 26px;
+                    padding: 0 7px;
+                    border: 1px solid rgba(255, 255, 255, .14);
+                    border-radius: 6px;
+                    background: rgba(255, 255, 255, .1);
+                    color: #f4f4f5;
+                    font: 600 12px/1 Inter, system-ui, "Segoe UI", sans-serif;
                 }
                 .native-player-wrapper .player-settings-menu__cats {
                     display: grid;
+                    grid-auto-rows: max-content; /* A low picture scrolls the sections, it does not press them together. */
                     align-content: start;
                     gap: 2px;
                     min-width: 0;
@@ -3709,7 +3849,7 @@
                 }
                 .native-player-wrapper .player-settings-menu__heading {
                     margin: 6px 10px;
-                    color: #71717a;
+                    color: #8f8f98;
                     font-size: 12px;
                     font-weight: 600;
                     letter-spacing: .04em;
@@ -3749,7 +3889,7 @@
                 .native-player-wrapper .player-settings-menu__item--section.is-current {
                     background: rgba(255, 255, 255, .12) !important;
                 }
-                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__diagnostics {
+                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__action {
                     min-height: 36px;
                     margin-top: 4px;
                     padding: 8px 10px;
@@ -3757,22 +3897,37 @@
                     color: #a1a1aa;
                     font-size: 12px;
                 }
-                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__diagnostics .player-settings-menu__value {
+                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__action .player-settings-menu__value {
                     display: none;
                 }
-                @media (max-width: 600px) {
+                /* A small picture: the same two columns take all of it above the buttons. The film
+                   page hides its title bar meanwhile and gives the picture 320px (player.css). */
+                @media (width < 760px) {
                     .native-player-wrapper .player-settings-menu.player-settings-menu--split {
                         right: 8px !important;
                         bottom: 56px !important;
-                        width: calc(100% - 16px);
-                        grid-template-columns: minmax(0, 1fr);
-                        grid-template-rows: auto minmax(0, 1fr);
+                        width: min(470px, calc(100% - 16px));
+                        max-height: calc(100% - 64px);
+                        grid-template-columns: minmax(112px, 36%) minmax(0, 1fr);
                     }
-                    .native-player-wrapper .player-settings-menu__cats {
-                        grid-template-columns: repeat(2, minmax(0, 1fr));
-                        max-height: 40%;
-                        border-right: 0;
-                        border-bottom: 1px solid rgba(255, 255, 255, .1);
+                    .native-player-wrapper .player-shortcut-help.popover-surface {
+                        max-width: calc(100% - 16px);
+                        max-height: calc(100% - 16px);
+                    }
+                }
+                @media (width < 600px) {
+                    .native-player-wrapper .player-shortcut-help dl {
+                        grid-template: none / max-content auto;
+                        grid-auto-flow: row;
+                        grid-auto-rows: minmax(34px, auto);
+                    }
+                }
+                @media (max-width: 420px) {
+                    .native-player-wrapper .player-settings-menu__item.player-settings-menu__item--section {
+                        grid-template-columns: minmax(0, 1fr);
+                    }
+                    .native-player-wrapper .player-settings-menu__item--section .player-settings-menu__icon {
+                        display: none;
                     }
                 }
                 .native-player-wrapper .player-settings-menu__item,
@@ -3798,10 +3953,14 @@
                     border-radius: 10px;
                     transition: background-color 160ms ease;
                 }
-                .native-player-wrapper .player-settings-menu__diagnostics {
+                .native-player-wrapper .player-settings-menu__action {
                     margin-top: 6px;
                     border-top: 1px solid var(--ui-color-border, var(--popover-surface-border));
                     border-radius: 0;
+                }
+                .native-player-wrapper .player-settings-menu__cats .player-settings-menu__action + .player-settings-menu__action {
+                    margin-top: 0;
+                    border-top: 0;
                 }
                 .native-player-wrapper .player-settings-menu__item:hover,
                 .native-player-wrapper .player-settings-menu__option:hover,
@@ -3823,7 +3982,7 @@
                 .native-player-wrapper .player-settings-menu__chevron {
                     width: 14px;
                     height: 14px;
-                    color: #71717a;
+                    color: #8f8f98;
                 }
                 .native-player-wrapper .player-settings-menu__back {
                     min-height: 44px;
@@ -4011,7 +4170,7 @@
                     display: inline-flex;
                     align-items: center;
                     gap: 8px;
-                    color: #71717a;
+                    color: #8f8f98;
                     font-size: 12px;
                     font-weight: 400;
                     font-variant-numeric: tabular-nums;
@@ -4369,6 +4528,7 @@
             // stays one piece. Cuts are a mask, so fill, buffer and torrent parts all follow them.
             let chapterSegments = null;
             let ratingFilmMode = false;
+            const isFilm = () => ratingFilmMode || Boolean(skipFilm);
             let ratingCreditsSeen = false;
             let ratingCreditsFrom = null;
             const chapterList = () => {
@@ -4404,7 +4564,7 @@
                 if (kind === 'recap') return pt('chapter_recap', 'Пересказ');
                 if (kind === 'credits') return anime ? pt('chapter_ending', 'Эндинг') : pt('chapter_credits', 'Титры');
                 if (kind === 'scene') return pt('chapter_credits_scene', 'Сцена после титров');
-                return (ratingFilmMode || Boolean(skipFilm))
+                return isFilm()
                     ? pt('chapter_film', 'Фильм')
                     : pt('chapter_episode', 'Серия');
             };
@@ -4412,7 +4572,7 @@
             const chapterAtTime = time => {
                 const chapters = chapterList();
                 if (!chapters) {
-                    if ((ratingFilmMode || Boolean(skipFilm)) && ratingCreditsSeen
+                    if (isFilm() && ratingCreditsSeen
                         && ratingCreditsFrom !== null && time >= ratingCreditsFrom) {
                         return pt('chapter_credits', 'Титры');
                     }
@@ -4425,7 +4585,7 @@
             const chapterStatus = time => {
                 const chapters = chapterList();
                 if (!chapters) {
-                    if ((ratingFilmMode || Boolean(skipFilm)) && ratingCreditsSeen) {
+                    if (isFilm() && ratingCreditsSeen) {
                         return pt('chapter_credits', 'Титры').toLocaleLowerCase();
                     }
                     return '';
@@ -4822,12 +4982,13 @@
             let loaderDelayId = null;
             let loaderDueAt = 0;
             let isUserInactive = false;
-            let lastReportedVisibility = null;
+            let lastReportedControls = null;
             let inactivityTimeout;
             
             const updateVisibility = () => {
                 const currentVid = permanentVideo || video;
-                const shouldShow = (isHovering && !isUserInactive) || (currentVid ? currentVid.paused : true);
+                const paused = currentVid ? currentVid.paused : true;
+                const shouldShow = (isHovering && !isUserInactive) || paused;
                 const opacity = shouldShow ? '1' : '0';
                 
                 // Hide cursor when controls are hidden (and inactive)
@@ -4839,10 +5000,13 @@
                 // The shade itself never takes clicks (they pause the film); its controls do while shown.
                 bottomControls.style.pointerEvents = 'none';
                 bottomControls.classList.toggle('is-shown', shouldShow);
-                // «Кинозал»: the host's title bar over the picture fades with this row.
-                if (shouldShow !== lastReportedVisibility) {
-                    lastReportedVisibility = shouldShow;
-                    postToHost({ type: 'PLAYER_CONTROLS_VISIBILITY', visible: shouldShow });
+                // «Кинозал»: the host's title bar over the picture fades with this row; its small
+                // window has a pause button of its own; a small picture grows for an open panel.
+                const menu = Boolean(openPanelOf(newContainer));
+                const controls = `${shouldShow} ${paused} ${menu}`;
+                if (controls !== lastReportedControls) {
+                    lastReportedControls = controls;
+                    postToHost({ type: 'PLAYER_CONTROLS_VISIBILITY', visible: shouldShow, paused, menu });
                 }
                 
                 // Toggle class for CSS-based subtitle movement
@@ -4956,13 +5120,6 @@
             newContainer.addEventListener('pointermove', resetInactivityTimer);
             newContainer.addEventListener('pointerdown', resetInactivityTimer);
             newContainer.addEventListener('click', resetInactivityTimer);
-            listenerScope.listen(document, 'fullscreenchange', () => {
-                if (document.fullscreenElement) {
-                    resetInactivityTimer();
-                } else {
-                    updateVisibility();
-                }
-            });
             // Call updateVisibility immediately so controls are visible on initial load when paused
             updateVisibility();
 
@@ -5334,7 +5491,9 @@
                 // that moment names the old episode and the host sets it aside instead of
                 // giving the old episode's time to the new one.
                 let loadedMenuEpisode = null;
+                let loadedAddressEpisode = null;
                 const rememberMenuEpisode = () => {
+                    loadedAddressEpisode = readAddressEpisode();
                     loadedMenuEpisode = { season: allplayMenuLabel('seasonType1'), episode: allplayMenuLabel('episodeType1') };
                     // startProviderVideo tells the episode being left by this key.
                     media.mreLoadedMenuKey = readAllplayMenuKey();
@@ -5347,7 +5506,16 @@
                 media.addEventListener('loadedmetadata', rememberMenuEpisode);
                 if (media.readyState >= 1) rememberMenuEpisode();
 
+                const episodeTiming = () => {
+                    const described = Number(window.PlayerMediaControls?.Timeline?.describe?.(media)?.duration);
+                    const duration = Number.isFinite(described) && described > 0 ? described : Number(media.duration);
+                    return { duration, time: Number(media.currentTime) || 0 };
+                };
+
                 const sendProgress = () => {
+                    const { duration } = episodeTiming();
+                    // An advert in the same element: its time is not the film's place.
+                    if (duration > 0 && duration < MIN_CONTENT_DURATION_S) return;
                     lastProgressUpdate = Date.now();
                     const timestamp = Math.floor(media.currentTime);
                     const info = getActiveSeriesInfo();
@@ -5357,8 +5525,9 @@
                         const progressData = {
                             type: 'UPDATE_WATCHING_PROGRESS',
                             timestamp: timestamp,
-                            season: info.season || loadedMenuEpisode?.season || null,
-                            episode: info.episode || loadedMenuEpisode?.episode || null
+                            duration: Number.isFinite(duration) ? Math.floor(duration) : null,
+                            season: info.season || loadedMenuEpisode?.season || loadedAddressEpisode?.seasonNumber || null,
+                            episode: info.episode || loadedMenuEpisode?.episode || loadedAddressEpisode?.episodeNumber || null
                         };
 
                         postToHost(progressData);
@@ -5395,9 +5564,10 @@
                 // The end of the host's episode, for its «Следующая серия через 10 сек»: a
                 // real `ended` of the content video, or its position in the last
                 // EPISODE_END_MARGIN_S of more than two minutes (Venom and Allplay do not
-                // always fire `ended`). Only in canonical mode, for the episode the host
-                // asked for and this frame confirmed playing, never during a host request or
-                // a broadcast. Reported once per loaded episode; a seek back undoes it.
+                // always fire `ended`). Only for the episode the frame's address names, or
+                // in canonical mode for the one the host asked for and this frame confirmed
+                // playing; never during a host request or a broadcast. Reported once per loaded
+                // episode; a seek back undoes it.
                 const EPISODE_END_MARGIN_S = 3;
                 let episodeEndReported = false;
                 const playingEpisodeKey = () => {
@@ -5406,18 +5576,16 @@
                     if (seasonNumber && episodeNumber) return selectionKey({ seasonNumber, episodeNumber });
                     return selectionKey(readNativeProviderSelection());
                 };
-                const episodeTiming = () => {
-                    const described = Number(window.PlayerMediaControls?.Timeline?.describe?.(media)?.duration);
-                    const duration = Number.isFinite(described) && described > 0 ? described : Number(media.duration);
-                    return { duration, time: Number(media.currentTime) || 0 };
+                const endingEpisode = () => {
+                    if (loadedAddressEpisode) return loadedAddressEpisode;
+                    if (!canonicalPickerRequested || !canonicalSelectionContext || nativeSelectionOperation
+                        || (!canonicalSelectionConfirmed && !canonicalSelectionReady)) return null;
+                    return playingEpisodeKey() === selectionKey(canonicalSelectionContext) ? canonicalSelectionContext : null;
                 };
                 const reportEpisodeEnd = (reason) => {
-                    if (episodeEndReported || broadcastState || !isProviderFrame() || !canonicalPickerRequested
-                        || !canonicalSelectionContext || nativeSelectionOperation) return;
-                    if (!canonicalSelectionConfirmed && !canonicalSelectionReady) return;
-                    if (!isContentVideo(media)) return;
-                    const hostKey = selectionKey(canonicalSelectionContext);
-                    if (!hostKey || playingEpisodeKey() !== hostKey) return;
+                    if (episodeEndReported || broadcastState || !isProviderFrame() || !isContentVideo(media)) return;
+                    const episode = endingEpisode();
+                    if (!episode) return;
                     const { duration, time } = episodeTiming();
                     if (!Number.isFinite(duration) || duration <= 0) return;
                     if (reason === 'ended'
@@ -5427,12 +5595,13 @@
                     postToHost({
                         type: 'PLAYER_EPISODE_ENDED',
                         reason,
-                        seasonNumber: canonicalSelectionContext.seasonNumber,
-                        episodeNumber: canonicalSelectionContext.episodeNumber,
-                        providerId: canonicalSelectionContext.providerId || null,
+                        seasonNumber: episode.seasonNumber,
+                        episodeNumber: episode.episodeNumber,
+                        providerId: episode.providerId || null,
                         currentTime: reason === 'ended' ? duration : time,
                         duration
                     });
+                    skipControls?.yieldNext();
                 };
                 media.addEventListener('ended', () => reportEpisodeEnd('ended'));
                 media.addEventListener('timeupdate', () => {
@@ -5518,8 +5687,8 @@
                         setEpisodeArrowVisible(nextEpisodeBtn, true);
                         prevEpisodeBtn.disabled = filmParts.current <= 1;
                         nextEpisodeBtn.disabled = filmParts.current >= filmParts.count;
-                        prevTooltip.textContent = prevEpisodeBtn.disabled ? '' : pt('previous_part', `Часть ${filmParts.current - 1}`, { part: filmParts.current - 1 });
-                        nextTooltip.textContent = nextEpisodeBtn.disabled ? '' : pt('next_part', `Часть ${filmParts.current + 1}`, { part: filmParts.current + 1 });
+                        prevTooltip.textContent = prevEpisodeBtn.disabled ? '' : pt('part', `Часть ${filmParts.current - 1}`, { number: filmParts.current - 1 });
+                        nextTooltip.textContent = nextEpisodeBtn.disabled ? '' : pt('part', `Часть ${filmParts.current + 1}`, { number: filmParts.current + 1 });
                         return;
                     }
                     if (hostEpisodeNavigation) {
@@ -5565,7 +5734,7 @@
                         // Next Button State
                         if (state.hasNext) {
                             nextEpisodeBtn.disabled = false;
-                            nextTooltip.textContent = pt('forward', `Вперед: ${state.nextItem.label}`, { title: state.nextItem.label });
+                            nextTooltip.textContent = pt('forward', `Вперёд: ${state.nextItem.label}`, { title: state.nextItem.label });
                         } else {
                             nextEpisodeBtn.disabled = true;
                             nextTooltip.textContent = '';
@@ -5620,11 +5789,10 @@
                 leftControls.appendChild(prevEpisodeBtn);
                 leftControls.appendChild(nextEpisodeBtn);
                 refreshEpisodeNavigation = updateNavButtons;
-                nextEpisodeControl = () => ({
-                    available: nextEpisodeBtn.isConnected && !nextEpisodeBtn.disabled && !broadcastState
-                        && getComputedStyle(nextEpisodeBtn).display !== 'none',
+                nextEpisodeControl = () => (nextEpisodeBtn.isConnected && getComputedStyle(nextEpisodeBtn).display !== 'none' ? {
+                    available: !nextEpisodeBtn.disabled && !broadcastState,
                     open: () => nextEpisodeBtn.click()
-                });
+                } : null);
                 applyCanonicalPickerVisibility();
                 updateNavButtons();
                 // A frame that loads after the host last spoke asks for its word;
@@ -6155,18 +6323,30 @@
             volumeContainer.appendChild(sliderContainer);
 
             // Volume Interactions
-            // Load saved volume from localStorage
-            const VOLUME_STORAGE_KEY = 'movieExtension_videoVolume';
-            
             const volumeController = new window.PlayerMediaControls.PlayerVolumeController({
                 getVideo: () => permanentVideo,
                 storage: localStorage,
-                storageKey: VOLUME_STORAGE_KEY,
                 onChange: () => updateVolumeUI(),
+                onChoice: tellHostLevels,
                 // A live broadcast keeps its own muted start (BROADCAST_MUTED).
                 canRestoreSound: () => !broadcastState
             });
-            listenerScope.addDisposer(() => volumeController.destroy());
+            // A broadcast and a watch room play at the speed of their clock.
+            const rateController = new window.PlayerMediaControls.PlayerRateController({
+                getVideo: () => permanentVideo || video,
+                onChoice: rate => tellHostLevels({ rate }),
+                isLocked: () => Boolean(broadcastState || hostLevels?.rateLocked)
+            });
+            applyHostLevels = () => {
+                if (!hostLevels) return;
+                volumeController.follow(hostLevels);
+                rateController.follow(hostLevels.rate);
+            };
+            listenerScope.addDisposer(() => {
+                applyHostLevels = () => {};
+                volumeController.destroy();
+                rateController.destroy();
+            });
             const setVolumeSafe = (vol, isMuted) => volumeController.set(vol, isMuted);
 
             const updateVolumeUI = () => {
@@ -6292,12 +6472,16 @@
                     if (!isActiveVideo()) return;
                     volumeController.enforce(videoEl, e);
                 }, true);
+                listenerScope.listen(videoEl, 'ratechange', () => {
+                    if (isActiveVideo()) rateController.enforce(videoEl);
+                });
             };
 
             // INITIAL SETUP
             
-            // 1. Load Volume
+            // 1. The viewer's volume and speed
             volumeController.restore();
+            applyHostLevels();
             
             // A source that is still fetching shows the loader instead of an
             // idle play button. Idle sources (preload=none, blocked autoplay)
@@ -6327,6 +6511,7 @@
             window._movieExtension_setupListeners = (videoEl) => {
                 setupVideoListeners(videoEl);
                 volumeController.adopt(videoEl);
+                rateController.adopt(videoEl);
                 syncPendingMediaState(videoEl);
                 trackLocalProgress(videoEl);
                 reportProgressToHost(videoEl);
@@ -6424,26 +6609,23 @@
 
             const updateSubBtnState = (isEnabled) => setSubtitlesButtonState(subtitlesBtn, isEnabled);
 
+            /** True and false: subtitles are on or off now; null: there are none. */
             const toggleSubtitles = () => {
                 // Use current video
                 const currentVid = permanentVideo || video;
                 const tracks = Array.from(currentVid.textTracks || []).filter(t => !isOverlaySubTrack(t));
-                console.log('[MovieExtension] Toggling subtitles. Found tracks:', tracks.length);
-                
-                if (tracks.length === 0) return;
+                if (tracks.length === 0) return null;
 
                 // Check if currently enabled (any track showing or custom overlay active)
                 const activeTrack = tracks.find(t => t.mode === 'showing')
                     || (currentVid._movieExtActiveSubLabel ? tracks.find(t => (t.label || t.language) === currentVid._movieExtActiveSubLabel) : null);
-                console.log('[MovieExtension] Current active track:', activeTrack);
-                
                 if (activeTrack) {
                     // Turn OFF
                     tracks.forEach(t => t.mode = 'disabled');
                     disableOverlaySubTrack(currentVid);
                     localStorage.setItem(SUB_ENABLED_KEY, 'false');
                     updateSubBtnState(false);
-                    console.log('[MovieExtension] Subtitles disabled');
+                    return false;
                 } else {
                     // Turn ON
                     // 1. Try saved specific track
@@ -6476,10 +6658,8 @@
                             localStorage.setItem(SUB_TRACK_KEY, targetTrack.label);
                         }
                         updateSubBtnState(true);
-                        console.log('[MovieExtension] Subtitles enabled. Track:', targetTrack.label);
-                    } else {
-                         console.warn('[MovieExtension] No suitable track found to enable');
                     }
+                    return true;
                 }
             };
 
@@ -6626,14 +6806,10 @@
 
             // Speed View
             const renderSpeedView = () => {
-                const currentVid = permanentVideo || video;
-                const rates = window.PlayerMediaControls.PlaybackRate.rates;
-                const items = rates.map(rate => ({
-                    label: rate + '×',
-                    isActive: currentVid.playbackRate === rate,
-                    action: () => {
-                        window.PlayerMediaControls.PlaybackRate.set(currentVid, rate);
-                    },
+                const items = window.PlayerMediaControls.PlayerRateController.rates.map(rate => ({
+                    label: rateLabel(rate),
+                    isActive: rateController.current() === rate,
+                    action: () => rateController.set(rate),
                     refreshFn: renderSpeedView
                 }));
                 renderSubMenuView(pt('speed', 'Скорость'), items);
@@ -6799,6 +6975,7 @@
             };
 
             const renderSubtitleAppearanceView = () => {
+                const held = settingsPane.contains(document.activeElement);
                 settingsPane.replaceChildren();
 
                 const header = document.createElement('button');
@@ -6809,6 +6986,7 @@
                 header.querySelector('span').textContent = pt('subtitle_settings', 'Настройки субтитров');
                 header.onclick = (e) => { e.stopPropagation(); renderSubsView(); };
                 settingsPane.appendChild(header);
+                if (held) header.focus();
 
                 const body = document.createElement('div');
                 body.className = 'player-subtitle-appearance__body';
@@ -7269,7 +7447,8 @@
                 if (options.length === 0) {
                     const only = playingQualityLabel();
                     renderSubMenuView(pt('quality', 'Качество'), [{
-                        label: only ? pt('quality_only', `${only} — другого источник не даёт`, { quality: only }) : pt('automatic', 'Автоматически'),
+                        label: only || pt('automatic', 'Автоматически'),
+                        meta: only ? pt('quality_only', 'единственное') : '',
                         isActive: true, action: () => {}
                     }]);
                     return;
@@ -7403,6 +7582,7 @@
             listenerScope.addDisposer(() => { refreshRememberSwitch = () => {}; });
             const renderMainView = (openPane = true) => {
                 const { cats } = settingsLayout;
+                const held = cats.contains(document.activeElement);
                 cats.replaceChildren();
                 const currentVid = permanentVideo || video;
                 const sections = [];
@@ -7467,7 +7647,7 @@
                 addSection('subtitles', pt('subtitles', 'Субтитры'), subLabel, PLAYER_ICONS.sectionSubtitles, renderSubsView);
 
                 // Speed
-                addSection('speed', pt('speed', 'Скорость'), currentVid.playbackRate + '×', PLAYER_ICONS.sectionSpeed, renderSpeedView);
+                if (!rateController.isLocked()) addSection('speed', pt('speed', 'Скорость'), rateLabel(rateController.current()), PLAYER_ICONS.sectionSpeed, renderSpeedView);
 
                 if (skipControls?.isEpisodic() && window.PlayerSkipControls) {
                     const prefs = skipControls.getPrefs();
@@ -7488,8 +7668,9 @@
                     const playing = hostSourceList.find(source => source.active);
                     addSection('source', pt('source', 'Источник'), playing?.label || '—', PLAYER_ICONS.sectionSource, renderSourceView);
                 }
+                window.PlayerSettingsMenu.appendAction(settingsMenu, 'keys', { label: pt('keys_title', 'Горячие клавиши'), onOpen: () => openKeys() });
                 if ((isExtensionPageContext() && window.PlayerDiagnosticsPanel) || diagnosticsRequestId !== null) {
-                    window.PlayerSettingsMenu.appendDiagnostics(settingsMenu, {
+                    window.PlayerSettingsMenu.appendAction(settingsMenu, 'diagnostics', {
                         label: pt('diagnostics', 'Диагностика'),
                         onOpen: () => {
                             if (isExtensionPageContext()) window.dispatchEvent(new Event('movie-player-diagnostics'));
@@ -7500,26 +7681,27 @@
                 const open = sections.find(section => section.key === openSettingsSection) || sections[0];
                 if (!open) { settingsPane.replaceChildren(); return; }
                 window.PlayerSettingsMenu.select(settingsMenu, open.item);
+                if (held) open.item.focus();
                 // A redraw of the values alone leaves the open choices as they are.
                 if (openPane) open.open();
             };
             // A choice changes the value its section shows: the column is redrawn and the
             // section stays open.
-            settingsMenu.addEventListener('player-settings-change', () => {
-                const { cats } = settingsLayout;
-                const focused = settingsMenu.contains(document.activeElement);
-                renderMainView(false);
-                if (focused) (settingsPane.querySelector('[aria-checked="true"]') || cats.querySelector('.is-current'))?.focus();
-            });
+            settingsMenu.addEventListener('player-settings-change', () => renderMainView(false));
 
             renderMainView();
             newContainer.appendChild(settingsMenu);
+            const menuWatch = new MutationObserver(updateVisibility);
+            menuWatch.observe(settingsMenu, { attributes: true, attributeFilter: ['style'] });
+            let openKeys = () => {};
+            listenerScope.addDisposer(() => menuWatch.disconnect());
             listenerScope.listen(permanentVideo || video, 'extension-player-tracks-ready', () => {
                 if (settingsMenu.style.display !== 'none') renderMainView();
             });
 
             settingsBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
+                newContainer.tabbedGear = settingsBtn.matches(':focus-visible') ? settingsBtn : null;
                 // Focusing the video here might close the menu if we had a blur listener, 
                 // but since we don't, it might just move keyboard focus.
                 // However, if we want to navigate the menu with keys, we might NOT want to focus video?
@@ -7534,6 +7716,7 @@
                 if (permanentVideo) permanentVideo.focus(); 
                 
                 if (settingsMenu.style.display === 'none') {
+                    closePanel(newContainer);
                     // The film page answers with its sources for «Источник».
                     postToHost({ type: 'PLAYER_SOURCE_LIST_REQUEST' });
                     // Re-scan voiceovers to ensure freshness before showing
@@ -7547,11 +7730,9 @@
                 }
             });
 
-            // Close menu when clicking outside
+            // A press on the page around the player; one beside the panel inside it is bindPictureToggle's.
             listenerScope.listen(document, 'click', (e) => {
-                if (!settingsMenu.contains(e.target) && !settingsBtn.contains(e.target)) {
-                    settingsMenu.style.display = 'none';
-                }
+                if (!newContainer.contains(e.target)) closePanel(newContainer);
             });
 
             // Fullscreen Button
@@ -7564,16 +7745,24 @@
             fullscreenBtn.style.padding = '5px';
             
             const updateFullIcon = () => {
-                if (document.fullscreenElement) {
-                     fullscreenBtn.innerHTML = PLAYER_ICONS.fullscreenExit; // Exit (approx)
-                } else {
-                     fullscreenBtn.innerHTML = PLAYER_ICONS.fullscreen; // Enter
-                }
+                const full = isFullscreen();
+                fullscreenBtn.innerHTML = full ? PLAYER_ICONS.fullscreenExit : PLAYER_ICONS.fullscreen;
+                fullscreenBtn.title = full ? pt('exit_fullscreen', 'Выйти из полного экрана') : pt('fullscreen', 'Полный экран');
+                fullscreenBtn.setAttribute('aria-label', fullscreenBtn.title);
             };
             updateFullIcon();
+            refreshFullscreen = () => {
+                updateFullIcon();
+                if (isFullscreen()) resetInactivityTimer();
+                else updateVisibility();
+            };
+            listenerScope.listen(document, 'fullscreenchange', refreshFullscreen);
+            listenerScope.addDisposer(() => { refreshFullscreen = () => {}; });
 
             const toggleFullscreen = () => {
-                if (!document.fullscreenElement) {
+                if (hostFullscreen !== null) {
+                    postToHost({ type: 'PLAYER_FULLSCREEN_TOGGLE' });
+                } else if (!document.fullscreenElement) {
                     newContainer.requestFullscreen().catch(err => {
                         console.error(`Error attempting to enable full-screen mode: ${err.message}`);
                     });
@@ -7598,8 +7787,6 @@
                 }
             });
             
-            listenerScope.listen(document, 'fullscreenchange', updateFullIcon);
-
             settingsBtn.classList.add('player-settings-button');
             const relabelPlayer = () => window.PlayerLocale?.localize?.(newContainer);
             let unsubscribeLocale = null;
@@ -7611,20 +7798,38 @@
             });
             listenerScope.addDisposer(() => { localeDisposed = true; unsubscribeLocale?.(); });
             playPauseBtn.setAttribute('aria-label', pt('play_pause', 'Воспроизвести или поставить на паузу'));
-            fullscreenBtn.setAttribute('aria-label', pt('fullscreen', 'Полный экран'));
             settingsBtn.setAttribute('aria-label', pt('player_settings', 'Настройки плеера'));
             subtitlesBtn.setAttribute('aria-label', pt('toggle_subtitles', 'Включить или выключить субтитры'));
             bindPictureToggle({ container: newContainer, getVideo: () => permanentVideo || video, scope: listenerScope });
-            bindPlayerAccessibility({ container: newContainer, getVideo: () => permanentVideo || video,
-                scope: listenerScope, slider: progressContainer, toggleFullscreen, toggleSubtitles,
-                onSeek: direction => showSeekIndicator(direction === 'left' ? leftSeekIndicator : rightSeekIndicator, direction),
+            openKeys = bindPlayerAccessibility({ container: newContainer, getVideo: () => permanentVideo || video,
+                scope: listenerScope, slider: progressContainer, toggleFullscreen,
+                toggleSubtitles: () => {
+                    const on = toggleSubtitles();
+                    showBadge('top', on === null ? pt('subtitles_none', 'Субтитры недоступны')
+                        : on ? pt('subtitles_on', 'Субтитры включены') : pt('subtitles_off', 'Субтитры выключены'));
+                },
+                onSeek: showSeek,
                 onVolume: showVolumeIndicator,
                 setVolume: (value, muted) => volumeController.set(value, muted),
                 getVolume: () => volumeController.current(),
-                toggleMute: () => volumeController.toggle(),
-                nextEpisode: () => { const control = nextEpisodeControl(); if (control?.available) control.open(); },
+                toggleMute: () => { volumeController.toggle(); showVolumeIndicator(volumeController.current() * 100); },
+                changeRate: direction => { if (rateController.step(direction)) showBadge('top', `${pt('speed', 'Скорость')} ${rateLabel(rateController.current())}`); },
+                nextEpisode: () => {
+                    const control = nextEpisodeControl();
+                    if (control?.available) control.open();
+                    else if (control && !broadcastState && !isFilm()) showBadge('top', pt('no_next_episode', 'Следующая серия недоступна'));
+                },
                 skipNow: () => skipControls?.performCurrent?.(),
-                toggleEpisodes: openHostEpisodes });
+                toggleEpisodes: openHostEpisodes,
+                isFilm,
+                hasKey: key => {
+                    if (broadcastState && !broadcastState.admin && BROADCAST_PLAYBACK_SHORTCUTS[key]) return false;
+                    if (key === '<') return !rateController.isLocked();
+                    if (key === 's') return Boolean(skipControls?.isEpisodic());
+                    if (key === 'n') return Boolean(nextEpisodeControl()) && !broadcastState;
+                    return key !== 'e' || (hostEpisodeNavigation?.picker === true && !broadcastState);
+                } }).openKeys;
+            menuWatch.observe(newContainer.querySelector('.player-shortcut-help'), { attributes: true, attributeFilter: ['hidden'] });
 
             // === Opening / credits skip (PlayerSkipControls) ===
             skipControls?.dispose();
@@ -7665,199 +7870,6 @@
             const CREDITS_SEEK_STREAK = 6;
             let creditsProbe = null;
             let ratingLastActive = false;
-            let ratingHostState = null;
-
-            // Fullscreen-only inline rating overlay (windowed mode uses #playerStage's #playerRatingPrompt).
-            const RATING_INLINE_STYLE_ID = 'movie-extension-rating-inline-style';
-            if (!document.getElementById(RATING_INLINE_STYLE_ID)) {
-                const ratingStyle = document.createElement('style');
-                ratingStyle.id = RATING_INLINE_STYLE_ID;
-                ratingStyle.textContent = `
-                    .player-rating-inline {
-                        position: absolute; right: 16px; bottom: 76px; z-index: 2147483635;
-                        display: flex; flex-direction: column; gap: 8px;
-                        width: min(336px, calc(100% - 32px)); padding: 12px 14px;
-                        border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px;
-                        background: rgba(18, 18, 21, 0.88); color: #f4f4f5;
-                        backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-                        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-                        font: 500 13px/1.3 Inter, system-ui, "Segoe UI", sans-serif;
-                        box-sizing: border-box !important; pointer-events: auto;
-                    }
-                    .player-rating-inline[hidden] { display: none !important; }
-                    .player-rating-inline__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-                    .player-rating-inline__titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-                    .player-rating-inline__eyebrow { font-size: 11px; font-weight: 600; color: rgba(244, 244, 245, 0.68); }
-                    .player-rating-inline__subject { font-size: 13px; font-weight: 600; color: #f4f4f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-                    .player-rating-inline__close {
-                        flex: none; display: inline-flex; align-items: center; justify-content: center;
-                        width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px;
-                        background: transparent; color: rgba(244, 244, 245, 0.72); font-size: 18px; line-height: 1;
-                        cursor: var(--cursor-pointer, pointer);
-                    }
-                    .player-rating-inline__close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
-                    .player-rating-inline__scale { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
-                    .player-rating-inline__btn {
-                        display: inline-flex; align-items: center; justify-content: center;
-                        height: 30px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 6px;
-                        background: rgba(255, 255, 255, 0.06); color: #f4f4f5;
-                        font: 600 12px/1 inherit; font-variant-numeric: tabular-nums;
-                        cursor: var(--cursor-pointer, pointer);
-                    }
-                    .player-rating-inline__btn:hover,
-                    .player-rating-inline__btn.is-preview,
-                    .player-rating-inline__btn.is-selected {
-                        background: #f4f4f5; border-color: #f4f4f5; color: #09090b;
-                    }
-                    .player-rating-inline__btn:disabled { opacity: 0.45; cursor: var(--cursor-default, default); }
-                    .player-rating-inline__btn.is-selected:disabled { opacity: 0.82; }
-                    .player-rating-inline__btn.is-pending,
-                    .player-rating-inline__btn.is-pending:disabled {
-                        position: relative; opacity: 1; color: transparent;
-                    }
-                    .player-rating-inline__btn.is-pending::after {
-                        content: ''; position: absolute; inset: 0; width: 14px; height: 14px; margin: auto;
-                        box-sizing: border-box; border: 2px solid rgba(9, 9, 11, 0.28); border-top-color: #09090b;
-                        border-radius: 50%; animation: player-rating-inline-spin 700ms linear infinite;
-                    }
-                    .player-rating-inline__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
-                    .player-rating-inline__hint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(244, 244, 245, 0.72); font-variant-numeric: tabular-nums; }
-                    .player-rating-inline[data-saving="true"] .player-rating-inline__hint,
-                    .player-rating-inline[data-saved="true"] .player-rating-inline__hint { color: #f4f4f5; font-weight: 600; }
-                    .player-rating-inline[data-saving="true"] .player-rating-inline__hint::before {
-                        content: ''; flex: none; width: 12px; height: 12px; box-sizing: border-box;
-                        border: 2px solid rgba(244, 244, 245, 0.25); border-top-color: #f4f4f5;
-                        border-radius: 50%; animation: player-rating-inline-spin 700ms linear infinite;
-                    }
-                    @keyframes player-rating-inline-spin { to { transform: rotate(360deg); } }
-                    @media (prefers-reduced-motion: reduce) {
-                        .player-rating-inline__btn.is-pending::after,
-                        .player-rating-inline[data-saving="true"] .player-rating-inline__hint::before { animation: none; }
-                    }
-                    .player-rating-inline__review {
-                        padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 8px;
-                        background: rgba(255, 255, 255, 0.08); color: #f4f4f5; font: 500 12px/1.2 inherit;
-                        cursor: var(--cursor-pointer, pointer);
-                    }
-                    .player-rating-inline__review:hover { background: rgba(255, 255, 255, 0.18); }
-                    .player-rating-inline__review:disabled { opacity: 0.5; cursor: var(--cursor-default, default); }
-                `;
-                (document.head || document.documentElement).appendChild(ratingStyle);
-            }
-            const ratingInline = document.createElement('div');
-            ratingInline.className = 'player-rating-inline';
-            ratingInline.hidden = true;
-            ratingInline.setAttribute('role', 'region');
-            ratingInline.innerHTML = `
-                <div class="player-rating-inline__head">
-                    <div class="player-rating-inline__titles">
-                        <span class="player-rating-inline__eyebrow"></span>
-                        <span class="player-rating-inline__subject"></span>
-                    </div>
-                    <button type="button" class="player-rating-inline__close" aria-label="Скрыть">×</button>
-                </div>
-                <div class="player-rating-inline__scale" role="radiogroup" aria-label="Оценка от 1 до 10"></div>
-                <div class="player-rating-inline__foot">
-                    <span class="player-rating-inline__hint"></span>
-                    <button type="button" class="player-rating-inline__review" hidden></button>
-                </div>
-            `;
-            const ratingInlineScale = ratingInline.querySelector('.player-rating-inline__scale');
-            const ratingInlineEyebrow = ratingInline.querySelector('.player-rating-inline__eyebrow');
-            const ratingInlineSubject = ratingInline.querySelector('.player-rating-inline__subject');
-            const ratingInlineHint = ratingInline.querySelector('.player-rating-inline__hint');
-            const ratingInlineReview = ratingInline.querySelector('.player-rating-inline__review');
-            const ratingInlineClose = ratingInline.querySelector('.player-rating-inline__close');
-            for (let scoreVal = 1; scoreVal <= 10; scoreVal += 1) {
-                const scoreBtn = document.createElement('button');
-                scoreBtn.type = 'button';
-                scoreBtn.className = 'player-rating-inline__btn';
-                scoreBtn.dataset.rating = String(scoreVal);
-                scoreBtn.textContent = String(scoreVal);
-                ratingInlineScale.appendChild(scoreBtn);
-            }
-            const syncInlineRatingPreview = (preview = 0) => {
-                const isSaving = Boolean(ratingHostState?.saving);
-                const savedScore = Number(ratingHostState?.score) || 0;
-                const active = !isSaving && preview > 0 ? preview : savedScore;
-                ratingInlineScale.querySelectorAll('.player-rating-inline__btn').forEach(btn => {
-                    const n = Number(btn.dataset.rating);
-                    btn.disabled = isSaving;
-                    btn.classList.toggle('is-preview', !isSaving && preview > 0 && n <= preview);
-                    btn.classList.toggle('is-selected', savedScore > 0 && n <= savedScore);
-                    btn.classList.toggle('is-pending', isSaving && savedScore > 0 && n === savedScore);
-                });
-                if (isSaving) {
-                    ratingInlineHint.textContent = pt('rate_saving', 'Сохраняем…');
-                } else if (ratingHostState?.error && preview <= 0) {
-                    ratingInlineHint.textContent = pt('rate_save_error', 'Не удалось сохранить оценку');
-                } else if (ratingHostState?.saved && preview <= 0) {
-                    ratingInlineHint.textContent = ratingHostState.kind === 'episode'
-                        ? `Оценка серии: ${savedScore}/10`
-                        : `Ваша оценка: ${savedScore}/10`;
-                } else {
-                    ratingInlineHint.textContent = active > 0 ? `${active} / 10` : pt('rate_choose', 'Выберите оценку');
-                }
-            };
-            const syncInlineRatingVisibility = () => {
-                const inFullscreen = Boolean(document.fullscreenElement);
-                const isSaving = Boolean(ratingHostState?.saving);
-                const visible = inFullscreen && Boolean(ratingHostState?.eligible) && (ratingLastActive || ratingHostState?.saved === true || isSaving);
-                ratingInline.hidden = !visible;
-                if (!visible) return;
-                ratingInline.dataset.saved = ratingHostState.saved ? 'true' : 'false';
-                ratingInline.dataset.saving = isSaving ? 'true' : 'false';
-                if (isSaving) ratingInline.setAttribute('aria-busy', 'true');
-                else ratingInline.removeAttribute('aria-busy');
-                ratingInlineEyebrow.textContent = ratingHostState.eyebrow || '';
-                ratingInlineSubject.textContent = ratingHostState.subject || '';
-                ratingInlineReview.hidden = ratingHostState.kind !== 'film';
-                ratingInlineReview.disabled = isSaving;
-                ratingInlineReview.textContent = ratingHostState.saved
-                    ? pt('rate_add_comment', 'Добавить комментарий')
-                    : pt('rate_add_review', 'Написать отзыв');
-                syncInlineRatingPreview(0);
-            };
-            ratingInlineScale.addEventListener('mouseover', event => {
-                if (ratingHostState?.saving) return;
-                const btn = event.target?.closest?.('.player-rating-inline__btn');
-                if (btn) syncInlineRatingPreview(Number(btn.dataset.rating) || 0);
-            });
-            ratingInlineScale.addEventListener('mouseout', event => {
-                if (!ratingInlineScale.contains(event.relatedTarget)) syncInlineRatingPreview(0);
-            });
-            ratingInlineScale.addEventListener('click', event => {
-                event.stopPropagation();
-                if (ratingHostState?.saving) return;
-                const btn = event.target?.closest?.('.player-rating-inline__btn');
-                const rating = Number(btn?.dataset?.rating);
-                if (!Number.isInteger(rating) || rating < 1 || rating > 10) return;
-                if (ratingHostState) {
-                    ratingHostState = { ...ratingHostState, saving: true, saved: false, error: false, score: rating };
-                    syncInlineRatingVisibility();
-                }
-                postToHost({ type: 'PLAYER_RATE_SUBMIT', rating, mediaKey: ratingHostState?.mediaKey || null });
-            });
-            ratingInlineReview.addEventListener('click', event => {
-                event.stopPropagation();
-                if (document.fullscreenElement) {
-                    void document.exitFullscreen?.().catch(() => {});
-                }
-                postToHost({ type: 'PLAYER_RATE_OPEN_DIALOG' });
-            });
-            ratingInlineClose.addEventListener('click', event => {
-                event.stopPropagation();
-                const dismissedKey = ratingHostState?.mediaKey || null;
-                ratingHostState = null;
-                ratingInline.hidden = true;
-                postToHost({ type: 'PLAYER_RATE_DISMISS', mediaKey: dismissedKey });
-            });
-            ['pointerdown', 'mousedown', 'dblclick'].forEach(kind => {
-                ratingInline.addEventListener(kind, event => event.stopPropagation());
-            });
-            newContainer.appendChild(ratingInline);
-            listenerScope.addDisposer(() => ratingInline.remove());
-            listenerScope.listen(document, 'fullscreenchange', syncInlineRatingVisibility);
 
             const evaluateRatingPrompt = ({ forceEmit = false } = {}) => {
                 const media = permanentVideo || video;
@@ -7880,7 +7892,6 @@
                         time: Number.isFinite(media.currentTime) ? Math.floor(media.currentTime) : 0,
                         duration: Number.isFinite(media.duration) ? Math.floor(media.duration) : 0
                     });
-                    syncInlineRatingVisibility();
                 }
             };
 
@@ -8218,11 +8229,7 @@
                 if (event.data.type === 'PLAYER_DIAGNOSTICS_QUERY' && Number.isSafeInteger(event.data.requestId)) {
                     const firstOptIn = diagnosticsRequestId === null;
                     diagnosticsRequestId = event.data.requestId;
-                    if (firstOptIn) {
-                        const restoreMenuFocus = settingsMenu.contains(document.activeElement);
-                        renderMainView();
-                        if (restoreMenuFocus) settingsMenu.querySelector('button')?.focus();
-                    }
+                    if (firstOptIn) renderMainView();
                     postToHost({ type: 'PLAYER_DIAGNOSTICS_AVAILABLE', requestId: diagnosticsRequestId, available: true });
                 } else if (event.data.type === 'SET_SOURCES') {
                     // Sources received, no action needed here currently
@@ -8251,16 +8258,11 @@
                     ratingCreditsSeen = false;
                     ratingCreditsFrom = null;
                     ratingLastActive = false;
-                    ratingHostState = null;
-                    ratingInline.hidden = true;
                     skipSegmentsRequest = { id: skipSegmentsRequest.id + 1, video: null, src: '' };
                     const requestedFor = skipSegmentsRequest.id;
                     setTimeout(() => {
                         if (skipSegmentsRequest.id === requestedFor) requestSkipSegments(permanentVideo || video, { force: true });
                     }, 1500);
-                } else if (event.data.type === 'PLAYER_RATING_STATE') {
-                    ratingHostState = event.data?.eligible ? event.data : null;
-                    syncInlineRatingVisibility();
                 }
             });
             
@@ -8668,7 +8670,7 @@
     // is their only resume. It seeks the content video once, only while its media shows
     // the requested episode, before the viewer has watched 20 s of it, and when the local
     // resume has not already put it within 20 s of the place.
-    const HOST_RESUME_WINDOW_MS = 45000;
+    const HOST_RESUME_WINDOW_MS = 180000; // the adverts before the film come out of it
     const HOST_RESUME_REWIND_S = 10;
     let hostResumeRequest = null;
 
@@ -8676,7 +8678,7 @@
         const native = readNativeProviderSelection();
         if (native) return native;
         const [seasonNumber, episodeNumber] = String(readAllplayMenuKey() || '').split(':').map(Number);
-        return seasonNumber > 0 && episodeNumber > 0 ? { seasonNumber, episodeNumber } : null;
+        return seasonNumber > 0 && episodeNumber > 0 ? { seasonNumber, episodeNumber } : readAddressEpisode();
     };
     const playedSeconds = media => {
         let total = 0;
@@ -8739,7 +8741,7 @@
     // content video goes to 0 once its media shows the named episode, its local saved
     // position is dropped, and no resume (local or RESTORE_PROGRESS) runs while the
     // request lasts. Sent before PLAYER_START, or to a player already playing.
-    const HOST_RESTART_WINDOW_MS = 45000;
+    const HOST_RESTART_WINDOW_MS = HOST_RESUME_WINDOW_MS;
 
     function applyHostRestart(media = permanentVideo || findContentVideo()) {
         const request = hostRestartRequest;

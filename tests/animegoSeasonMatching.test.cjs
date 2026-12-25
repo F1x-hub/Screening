@@ -44,6 +44,7 @@ function createParser() {
         url: 'chrome-extension://test/src/pages/movie-details/movie-details.html'
     });
     dom.window.eval(read('src/shared/services/parsers/BaseParserService.js'));
+    dom.window.eval(read('src/shared/services/parsers/NativeStreamParser.js'));
     dom.window.eval(`${read('src/shared/services/parsers/AnimeGoParser.js')};window.__AnimeGoParser = AnimeGoParser;`);
     return { AnimeGoParser: dom.window.__AnimeGoParser, parser: new dom.window.__AnimeGoParser() };
 }

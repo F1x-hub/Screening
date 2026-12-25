@@ -55,7 +55,7 @@ class StudioPage {
         this.renderer = typeof HomeRenderer !== 'undefined'
             ? new HomeRenderer({
                 ratingEnricher: this.ratingEnricher,
-                resolveMovie: item => this.navigationService?.resolve(item) ?? null
+                resolveMovie: (item, options) => this.navigationService?.resolve(item, options) ?? null
             })
             : null;
         this.sortControl = null;
@@ -72,12 +72,7 @@ class StudioPage {
         this.isListLoading = false;
         this.requestController = null;
 
-        this.uid = null;
-        this.userScores = new Map();
-        this.scoreTimer = null;
-        this.scoreObserver = null;
         this.renderedLocale = null;
-        this.countryNameOf = null;
     }
 
     t(key, params = null) {
@@ -106,26 +101,6 @@ class StudioPage {
         return new Intl.NumberFormat(this.getLocale() === 'ru' ? 'ru-RU' : 'en-US').format(value);
     }
 
-    /** «США», not Intl's «Соединенные Штаты»: the shared country names, once they load. */
-    countryName(code) {
-        if (!/^[A-Z]{2}$/.test(code || '')) return '';
-        if (this.countryNameOf) return this.countryNameOf(code, this.getLocale());
-        try {
-            return new Intl.DisplayNames([this.getLocale()], { type: 'region' }).of(code) || code;
-        } catch {
-            return code;
-        }
-    }
-
-    async loadCountryNames() {
-        try {
-            const module = await import('../../shared/data/countries.js');
-            this.countryNameOf = typeof module.countryName === 'function' ? module.countryName : null;
-        } catch {
-            this.countryNameOf = null;
-        }
-    }
-
     readStoredSort() {
         try {
             const stored = localStorage.getItem(StudioPage.SORT_KEY);
@@ -140,7 +115,8 @@ class StudioPage {
     }
 
     async init() {
-        await Promise.all([window.i18n?.init?.(), this.loadCountryNames()]);
+        const left = Utils.keepPlace(() => ({ pages: this.list.page }));
+        await window.i18n?.init?.();
         this.renderedLocale = this.getLocale();
         window.i18n?.translatePage?.();
         if (typeof Navigation !== 'undefined' && !window.navigationInstance) {
@@ -160,8 +136,8 @@ class StudioPage {
         this.media = params.get('media') === 'tv' ? 'tv' : 'movie';
         this.elements.sort.value = this.sort;
         this.sortControl?.syncFromNative?.();
-        void this.watchUser();
-        await this.load();
+        void MovieCard.showOwnScores(this.elements.grid);
+        await this.load(left.pages);
     }
 
     bindEvents() {
@@ -201,8 +177,7 @@ class StudioPage {
             window.i18n?.translatePage?.();
             if (this.company) this.renderHero();
             this.renderMediaChoices();
-            this.renderListChrome();
-            this.applyUserScores();
+            void this.loadList({ reset: true });
         };
         window.i18n?.onLocaleChange?.(refresh);
         if (typeof chrome === 'undefined') return;
@@ -217,7 +192,7 @@ class StudioPage {
         url.searchParams.set('id', String(this.companyId));
         if (this.media === 'tv') url.searchParams.set('media', 'tv');
         else url.searchParams.delete('media');
-        window.history.replaceState({}, document.title, url.toString());
+        window.history.replaceState(window.history.state, document.title, url.toString());
     }
 
     showLoading() {
@@ -242,8 +217,12 @@ class StudioPage {
         this.elements.loading.style.display = 'none';
         this.elements.content.hidden = true;
         this.elements.error.hidden = false;
-        this.elements.errorTitle.textContent = this.t(kind === 'provider' ? 'error_title' : `error_${kind}_title`);
-        this.elements.errorText.textContent = this.t(kind === 'provider' ? 'error_text' : `error_${kind}_text`);
+        for (const [element, part] of [[this.elements.errorTitle, 'title'], [this.elements.errorText, 'text']]) {
+            const key = kind === 'provider' ? `error_${part}` : `error_${kind}_${part}`;
+            // The key goes along, so that a change of language finds the right text.
+            element.dataset.i18n = `studio.${key}`;
+            element.textContent = this.t(key);
+        }
         this.elements.errorRetry.hidden = kind !== 'provider';
         document.title = `${this.t('page_title')} — ${window.i18n?.get?.('app.name') || 'Сеанс'}`;
     }
@@ -251,8 +230,9 @@ class StudioPage {
     /**
      * The studio and the first page of both lists in parallel: the counts decide which
      * tab opens (the requested one when it has titles) and whether the switch shows.
+     * @param {number} [openPages] - «Back» returns to that many pages of the list
      */
-    async load() {
+    async load(openPages = 1) {
         const generation = ++this.loadGeneration;
         this.requestController?.abort();
         const controller = new AbortController();
@@ -299,6 +279,8 @@ class StudioPage {
         } else {
             await this.loadList({ reset: true });
         }
+        while (generation === this.loadGeneration && !this.listFailed
+            && this.list.page < Math.min(openPages, this.list.totalPages)) await this.loadList({ reset: false });
     }
 
     renderHero() {
@@ -306,10 +288,10 @@ class StudioPage {
         const appName = window.i18n?.get?.('app.name') || 'Сеанс';
         document.title = `${company.name} — ${appName}`;
         this.elements.name.textContent = company.name;
-        const country = this.countryName(company.originCountry);
+        const country = window.i18n?.countryName?.(company.originCountry) || '';
         this.elements.kind.textContent = [this.t('kind'), country].filter(Boolean).join(' · ');
 
-        const logoUrl = company.logoUrl && typeof MovieCard !== 'undefined' ? MovieCard.safeImageUrl(company.logoUrl, '') : company.logoUrl;
+        const logoUrl = Utils.safeImageUrl(company.logoUrl);
         const { logo, logoText, logoWell } = this.elements;
         logoText.textContent = company.name;
         if (logoUrl) {
@@ -386,17 +368,6 @@ class StudioPage {
         this.elements.grid.replaceChildren();
     }
 
-    renderSkeletons() {
-        const fragment = document.createDocumentFragment();
-        for (let index = 0; index < 12; index += 1) {
-            const skeleton = document.createElement('div');
-            skeleton.className = 'studio-skeleton';
-            skeleton.setAttribute('aria-hidden', 'true');
-            fragment.append(skeleton);
-        }
-        this.elements.grid.replaceChildren(fragment);
-    }
-
     /**
      * The next page of the open tab, or its first page after a change of tab or order.
      * A later request wins: an answer for an earlier tab or order is dropped.
@@ -411,7 +382,7 @@ class StudioPage {
         this.listFailed = null;
         if (reset) {
             this.resetGrid();
-            this.renderSkeletons();
+            this.elements.grid.innerHTML = MovieCard.skeletons(this.t('loading_more'));
         }
         this.elements.grid.setAttribute('aria-busy', 'true');
         this.renderListChrome();
@@ -462,9 +433,8 @@ class StudioPage {
             if (card) fragment.append(card);
         });
         this.elements.grid.append(fragment);
-        this.renderer.bindMovieCardNavigation(this.elements.grid);
+        this.renderer.bindCardMenus(this.elements.grid);
         this.ratingEnricher?.observe?.(this.elements.grid);
-        this.scheduleUserScores();
     }
 
     /** Note, empty state, failure banner and the «Показать ещё» button after any list change. */
@@ -494,91 +464,6 @@ class StudioPage {
         more.disabled = loading;
         if (loading && !more.hidden) more.textContent = this.t('loading_more');
         else more.textContent = this.t('show_more', { count: this.formatNumber(Math.min(20, remaining)) });
-    }
-
-    async watchUser() {
-        const manager = await this.waitForFirebaseManager();
-        if (!manager) return;
-        const apply = user => {
-            const uid = user?.uid || null;
-            if (uid === this.uid) return;
-            this.uid = uid;
-            this.userScores = new Map();
-            this.applyUserScores();
-            this.scheduleUserScores();
-        };
-        apply(await manager.waitForAuthReady?.(15000));
-        window.addEventListener('authStateChanged', () => apply(manager.getCurrentUser?.()));
-        this.observeCardIds();
-    }
-
-    waitForFirebaseManager(timeoutMs = 5000) {
-        if (window.firebaseManager) return Promise.resolve(window.firebaseManager);
-        return new Promise(resolve => {
-            const startedAt = Date.now();
-            const check = () => {
-                if (window.firebaseManager) resolve(window.firebaseManager);
-                else if (Date.now() - startedAt >= timeoutMs) resolve(null);
-                else setTimeout(check, 50);
-            };
-            check();
-        });
-    }
-
-    /** Cards learn their Kinopoisk ID from the rating enrichment, as they come into view. */
-    observeCardIds() {
-        if (this.scoreObserver || typeof MutationObserver === 'undefined') return;
-        this.scoreObserver = new MutationObserver(mutations => {
-            const relevant = mutations.some(mutation => (mutation.type === 'childList' && mutation.target === this.elements.grid)
-                || (mutation.attributeName === 'data-movie-id' && mutation.target.classList?.contains('movie-card-component')));
-            if (relevant) this.scheduleUserScores();
-        });
-        this.scoreObserver.observe(this.elements.grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-movie-id'] });
-    }
-
-    scheduleUserScores() {
-        clearTimeout(this.scoreTimer);
-        this.scoreTimer = setTimeout(() => { void this.loadUserScores(); }, 250);
-    }
-
-    getCards() {
-        return [...this.elements.grid.querySelectorAll('.movie-card-component')];
-    }
-
-    async loadUserScores() {
-        const uid = this.uid;
-        if (!uid) return;
-        const scores = this.userScores;
-        let ratingService;
-        try {
-            ratingService = window.firebaseManager?.getRatingService?.();
-        } catch {
-            return;
-        }
-        if (!ratingService?.getUserRatingsForMovies) return;
-        const unknown = [...new Set(this.getCards()
-            .map(card => Number(card.dataset.movieId))
-            .filter(id => Number.isSafeInteger(id) && id > 0 && !scores.has(String(id))))];
-        if (unknown.length) {
-            try {
-                const ratings = await ratingService.getUserRatingsForMovies(uid, unknown);
-                unknown.forEach(id => scores.set(String(id), Number(ratings?.get?.(String(id))?.rating) || 0));
-            } catch (error) {
-                console.warn('[StudioPage] Personal scores failed:', error?.message);
-                return;
-            }
-        }
-        // A sign-out or another account owns the scores now.
-        if (uid !== this.uid || scores !== this.userScores) return;
-        this.applyUserScores();
-    }
-
-    applyUserScores() {
-        if (typeof MovieCard === 'undefined' || !MovieCard.setUserRating) return;
-        this.getCards().forEach(card => {
-            const score = this.uid ? Number(this.userScores.get(String(Number(card.dataset.movieId)))) || 0 : 0;
-            MovieCard.setUserRating(card, score);
-        });
     }
 }
 

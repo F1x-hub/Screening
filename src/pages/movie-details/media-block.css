@@ -1,12 +1,12 @@
 /* ==========================================================================
    «Видео и кадры» on Movie Details (CreditsAndVideos.js → renderMediaSection).
-   One section: the main trailer large with the other videos beside it, and a
-   mosaic of stills, switched by two tabs. Monochrome: the official mark is a
-   word in the meta line, not a coloured badge. Images fade in over the neutral
+   «Всё» is one mosaic: the main trailer large, two videos and the first stills
+   beside it; «Видео» and «Кадры» are plain grids. Monochrome: the type of a
+   video is a word, not a coloured badge. Images fade in over the neutral
    surface (.md-rail-img + Utils.bindImageReveal); a missing image leaves the
    surface, stills with the film icon.
-   The section is its own size container: narrow columns stack by its width,
-   not the window's, and mosaic rows follow its width at 16:9.
+   The section is its own size container: the number of columns and the 16:9
+   rows follow its width, not the window's.
    ========================================================================== */
 .md-media-section {
     container: md-media / inline-size;
@@ -33,9 +33,8 @@
     color: color-mix(in srgb, var(--ui-color-on-inverse) 75%, var(--ui-color-inverse));
 }
 
-/* Both panels share one grid cell, so the section keeps the taller panel's
-   height whichever tab is open and switching tabs never moves the page below.
-   The closed panel stays laid out but invisible: no clicks, no focus, not read. */
+/* The panels share one grid cell and the closed «Всё» stays laid out but invisible, so the
+   section is never shorter than its mosaic: opening the short «Видео» does not move the page. */
 .md-media-stack {
     display: grid;
 }
@@ -45,21 +44,29 @@
     min-width: 0;
 }
 
-.md-media-stack > .md-media-panel[hidden] {
-    display: block;
+.md-media-stack > .md-media-panel--all[hidden] {
+    display: block !important;
     visibility: hidden;
 }
 
-/* Shared tile behaviour: feature, list videos and stills. */
-.md-media-feature,
-.md-media-video,
-.md-media-frame {
+/* A video or a still: the same tile, 16:9 of one column. */
+.md-media-tiles {
+    --md-media-cols: var(--cols, 4);
+    display: grid;
+    grid-template-columns: repeat(var(--md-media-cols), minmax(0, 1fr));
+    grid-auto-rows: calc((100cqi - (var(--md-media-cols) - 1) * var(--md-media-gap)) / var(--md-media-cols) * 9 / 16);
+    gap: var(--md-media-gap);
+}
+
+:is(.md-media-video, .md-media-frame) {
     position: relative;
     display: block;
+    overflow: hidden;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     background: none;
     color: inherit;
     font: inherit;
@@ -69,26 +76,53 @@
     user-select: none;
 }
 
-.md-media-feature:focus-visible,
-.md-media-video:focus-visible,
-.md-media-frame:focus-visible {
+:is(.md-media-video, .md-media-frame):focus-visible {
     outline: 2px solid var(--ui-color-interactive);
     outline-offset: 3px;
 }
 
+/* The mosaic: the first tile takes two columns and two rows. Two tiles stand side by side, the
+   last of four fills the row, and one alone keeps the size of the first. */
+.md-media-tiles--mosaic > :first-child {
+    grid-column: span 2;
+    grid-row: span 2;
+}
+
+.md-media-tiles--mosaic[data-count="3"] {
+    --cols: 3;
+}
+
+.md-media-tiles--mosaic[data-count="2"] {
+    --cols: 2;
+}
+
+.md-media-tiles--mosaic[data-count="2"] > :first-child {
+    grid-column: auto;
+    grid-row: auto;
+}
+
+.md-media-tiles--mosaic[data-count="4"] > :last-child {
+    grid-column: span 2;
+}
+
+.md-media-show-all {
+    display: flex;
+    margin: var(--space-md) auto 0;
+}
+
 /* The neutral surface is the loading and the missing state at once. */
 .md-media-thumb {
-    position: relative;
-    display: block;
+    position: absolute;
+    inset: 0;
     box-sizing: border-box;
     overflow: hidden;
     border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
+    border-radius: inherit;
     background: var(--ui-color-surface-muted);
     transition: border-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-:is(.md-media-feature, .md-media-video, .md-media-frame):hover .md-media-thumb {
+:is(.md-media-video, .md-media-frame):hover .md-media-thumb {
     border-color: var(--ui-color-border-hover);
 }
 
@@ -105,262 +139,89 @@
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-    .md-media-feature:hover .md-media-img,
-    .md-media-frame:hover .md-media-img {
+    :is(.md-media-video, .md-media-frame):hover .md-media-img {
         transform: scale(var(--md-rail-zoom, 1.03));
     }
 }
 
-/* Play mark: a rounded square, white over the picture in both themes. */
-.md-media-play {
+/* The name of a video over the lower edge of its picture, white in both themes. */
+.md-media-caption {
     position: absolute;
-    left: 50%;
-    top: 50%;
+    inset: auto 0 0;
     display: flex;
     align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    border-radius: var(--radius-lg);
-    background: rgba(255, 255, 255, 0.92);
-    color: #09090b;
-    box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.5);
-    transform: translate(-50%, -50%);
-    transition: transform var(--motion-duration-base) var(--motion-ease-out),
-        background-color var(--motion-duration-base) var(--motion-ease-out);
+    gap: 10px;
+    padding: 28px 12px 11px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.74));
+    color: #ffffff;
     pointer-events: none;
 }
 
-.md-media-play svg {
-    width: 24px;
-    height: 24px;
-    margin-left: 2px;
-}
-
-.md-media-feature:hover .md-media-play {
-    background: #ffffff;
-}
-
-.md-media-play--small {
-    width: 32px;
-    height: 32px;
-    border-radius: var(--radius-md);
-    background: rgba(9, 9, 11, 0.62);
-    color: #f4f4f5;
-    box-shadow: none;
-}
-
-.md-media-play--small svg {
-    width: 16px;
-    height: 16px;
-    margin-left: 1px;
-}
-
-.md-media-video:hover .md-media-play--small {
-    background: rgba(9, 9, 11, 0.78);
-}
-
-/* Videos: the main trailer large, every other video beside it in a list that
-   scrolls within the trailer's height (the page's one scrollbar style applies). */
-.md-media-videos {
+.md-media-caption-text {
     display: grid;
-    grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
-    gap: 16px;
-    align-items: stretch;
-}
-
-/* The side column adds no height of its own: the row is the trailer's height. */
-.md-media-side {
-    position: relative;
-    min-width: 0;
-    min-height: 0;
-}
-
-.md-media-side-inner {
-    position: absolute;
-    inset: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    max-height: 100%;
-    overflow: hidden;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface);
-}
-
-.md-media-videos--single .md-media-side,
-.md-media-videos--single .md-media-side-inner {
-    position: static;
-}
-
-.md-media-side-head {
-    display: flex;
-    flex: none;
-    align-items: baseline;
-    gap: 8px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--ui-color-border);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    line-height: 1.4;
-}
-
-.md-media-side-count {
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-}
-
-/* The picture, and its name under it. */
-.md-media-feature {
-    display: grid;
-    align-content: start;
-    gap: 8px;
-    width: 100%;
-}
-
-.md-media-feature > .md-media-thumb {
-    aspect-ratio: 16 / 9;
-    border-radius: var(--radius-lg);
-}
-
-.md-media-feature-caption {
-    display: grid;
-    gap: 2px;
-    padding-inline: 2px;
-}
-
-.md-media-feature-title {
-    color: var(--ui-color-content);
-    font-size: var(--font-size-md);
-    font-weight: 600;
-    line-height: 1.4;
-}
-
-.md-media-feature-meta {
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
-    line-height: 1.5;
-}
-
-.md-media-list {
-    display: grid;
-    flex: 1 1 auto;
-    align-content: start;
-    gap: 2px;
-    min-height: 0;
-    margin: 0;
-    padding: 6px;
-    list-style: none;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-
-.md-media-list:focus {
-    outline: none;
-}
-
-.md-media-list-item {
-    min-width: 0;
-}
-
-.md-media-video {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    box-sizing: border-box;
-    width: 100%;
-    padding: 6px;
-    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.md-media-video:hover {
-    background: var(--ui-color-surface-muted);
-}
-
-.md-media-video:focus-visible {
-    outline-offset: -2px;
-}
-
-.md-media-thumb--video {
-    flex: 0 0 128px;
-    aspect-ratio: 16 / 9;
-    border-radius: var(--radius-md);
-}
-
-.md-media-video-text {
-    display: flex;
-    flex-direction: column;
     gap: 2px;
     min-width: 0;
 }
 
 .md-media-video-title {
-    font-family: var(--font-family);
+    display: -webkit-box;
+    overflow: hidden;
     font-size: var(--font-size-md);
     font-weight: 600;
     line-height: 1.3;
-    color: var(--ui-color-content);
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-    overflow: hidden;
+    -webkit-line-clamp: 2;
 }
 
 .md-media-video-meta {
-    font-size: var(--font-size-sm);
-    line-height: 1.4;
-    color: var(--ui-color-content-subtle);
-}
-
-/* Stills: four columns by two rows, the first still 2×2. Rows are 16:9 of one
-   column, computed from the section's width; fewer stills use fewer columns. */
-.md-media-mosaic {
-    --md-media-cols: 4;
-    display: grid;
-    grid-template-columns: repeat(var(--md-media-cols), minmax(0, 1fr));
-    grid-auto-rows: minmax(calc((100cqi - (var(--md-media-cols) - 1) * var(--md-media-gap)) / var(--md-media-cols) * 9 / 16), 1fr);
-    gap: var(--md-media-gap);
-    /* Rows are at least 16:9 and grow to fill a taller trailers panel. */
-    height: 100%;
-}
-
-.md-media-frame {
     overflow: hidden;
-    min-width: 0;
-    min-height: 0;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: var(--font-size-sm);
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.md-media-frame > .md-media-thumb {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
+.md-media-play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.92);
+    color: #09090b;
+    transition: background-color var(--motion-duration-base) var(--motion-ease-out);
 }
 
-.md-media-frame:first-child {
-    grid-column: span 2;
-    grid-row: span 2;
+.md-media-play svg {
+    width: 16px;
+    height: 16px;
+    margin-left: 1px;
 }
 
-.md-media-mosaic[data-count="1"],
-.md-media-mosaic[data-count="3"] {
-    --md-media-cols: 3;
+.md-media-video:hover .md-media-play {
+    background: #ffffff;
 }
 
-.md-media-mosaic[data-count="2"] {
-    --md-media-cols: 2;
+.md-media-tiles--mosaic > .md-media-video:first-child .md-media-caption {
+    gap: 14px;
+    padding: 48px 18px 18px;
 }
 
-.md-media-mosaic[data-count="2"] > .md-media-frame:first-child {
-    grid-column: auto;
-    grid-row: auto;
+.md-media-tiles--mosaic > .md-media-video:first-child .md-media-video-title {
+    font-size: var(--font-size-base);
 }
 
-/* Four stills: the last one spans the two cells the fifth would take. */
-.md-media-mosaic[data-count="4"] > .md-media-frame:last-child {
-    grid-column: span 2;
+.md-media-tiles--mosaic > .md-media-video:first-child .md-media-play {
+    width: 48px;
+    height: 48px;
+}
+
+.md-media-tiles--mosaic > .md-media-video:first-child .md-media-play svg {
+    width: 22px;
+    height: 22px;
+    margin-left: 2px;
 }
 
 .md-media-frame .md-rail-placeholder {
@@ -377,7 +238,7 @@
     height: 24px;
 }
 
-/* «+N все кадры» over the last tile. */
+/* «+22 кадра» over the last tile. */
 .md-media-more {
     position: absolute;
     inset: 0;
@@ -409,30 +270,41 @@
     color: #d4d4d8;
 }
 
-/* Narrow: the list goes under the trailer and scrolls in its own height; the stills keep
-   theirs, because the stacked trailers are much taller. */
-@container md-media (width < 1000px) {
-    .md-media-videos {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .md-media-side,
-    .md-media-side-inner {
-        position: static;
-    }
-
-    .md-media-list {
-        max-height: 280px;
-    }
-
-    .md-media-stack > .md-media-panel[hidden] {
-        display: none;
-    }
-}
-
+/* Narrow: two columns, the first tile over both. A tall mosaic would leave a hole under «Видео». */
 @container md-media (width < 740px) {
-    .md-media-mosaic,
-    .md-media-mosaic[data-count] {
+    .md-media-tiles {
         --md-media-cols: 2;
+    }
+
+    .md-media-tiles[data-count="1"] {
+        --md-media-cols: 1;
+    }
+
+    .md-media-tiles[data-count="1"] > :first-child {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    .md-media-stack > .md-media-panel--all[hidden] {
+        display: none !important;
+    }
+
+    .md-media-video:not(.md-media-tiles--mosaic > :first-child) .md-media-caption {
+        gap: 8px;
+        padding: 20px 8px 8px;
+    }
+
+    .md-media-video:not(.md-media-tiles--mosaic > :first-child) .md-media-play {
+        width: 24px;
+        height: 24px;
+        border-radius: var(--radius-sm);
+    }
+
+    .md-media-video:not(.md-media-tiles--mosaic > :first-child) .md-media-video-title {
+        font-size: var(--font-size-sm);
+    }
+
+    .md-media-tiles:not(.md-media-tiles--mosaic, [data-count="1"]) .md-media-video-meta {
+        display: none;
     }
 }

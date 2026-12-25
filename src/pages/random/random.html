@@ -3,22 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="random.page_title">Random Movie - Movie Service</title>
+    <title data-i18n="random.page_title">Случайный фильм — Сеанс</title>
     <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
     <link rel="stylesheet" href="../../shared/styles/theme.css">
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
-    <link rel="stylesheet" href="../../shared/styles/poster-fixes.css">
     <link rel="stylesheet" href="../../shared/styles/movie-card.css">
     <link rel="stylesheet" href="random.css">
     <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="../../shared/styles/image-lightbox.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -59,7 +58,7 @@
                 <h2 class="config-heading">
                     <button type="button" class="config-header" id="configHeader" aria-expanded="false" aria-controls="configBody">
                         <span class="config-title-wrapper">
-                            <span class="config-title" data-i18n="random.config.title">Configuration</span>
+                            <span class="config-title" data-i18n="random.config.title">Настройка</span>
                             <span class="config-summary" id="configSummary"></span>
                         </span>
                         <span id="toggleConfigBtn" class="icon-btn icon-btn--outline config-toggle" aria-hidden="true">
@@ -84,8 +83,8 @@
                                     <input type="range" id="yearTo" min="1900" max="2030" value="2026" class="range-input max-range">
                                 </div>
                                 <div class="slider-labels">
-                                    <span><span data-i18n="random.config.min">Min</span>: 1900</span>
-                                    <span><span data-i18n="random.config.max">Max</span>: 2030</span>
+                                    <span><span data-i18n="random.config.min">Мин</span>: 1900</span>
+                                    <span><span data-i18n="random.config.max">Макс</span>: 2030</span>
                                 </div>
                             </div>
                         </div>
@@ -105,8 +104,8 @@
                                     <input type="range" id="ratingTo" min="1" max="10" step="0.1" value="10" class="range-input max-range">
                                 </div>
                                 <div class="slider-labels">
-                                    <span><span data-i18n="random.config.min">Min</span>: 1.0</span>
-                                    <span><span data-i18n="random.config.max">Max</span>: 10.0</span>
+                                    <span><span data-i18n="random.config.min">Мин</span>: 1.0</span>
+                                    <span><span data-i18n="random.config.max">Макс</span>: 10.0</span>
                                 </div>
                             </div>
                         </div>
@@ -126,8 +125,8 @@
                                     <input type="range" id="votesTo" min="0" max="2000000" step="100" value="2000000" class="range-input max-range">
                                 </div>
                                 <div class="slider-labels">
-                                    <span><span data-i18n="random.config.min">Min</span>: 0</span>
-                                    <span><span data-i18n="random.config.max">Max</span>: 2M+</span>
+                                    <span><span data-i18n="random.config.min">Мин</span>: 0</span>
+                                    <span><span data-i18n="random.config.max">Макс</span>: 2M+</span>
                                 </div>
                             </div>
                         </div>
@@ -142,11 +141,11 @@
                         <div class="filter-disclosures wide-group">
                             <details class="filter-disclosure" id="genreFilterSection">
                                 <summary class="filter-disclosure__summary disclosure-summary">
-                                    <span class="filter-disclosure__label" data-i18n="random.config.genres">Genres</span>
+                                    <span class="filter-disclosure__label" data-i18n="random.config.genres">Жанры</span>
                                     <span class="filter-disclosure__selection"></span>
                                 </summary>
                                 <div class="filter-disclosure__content">
-                                    <p class="filter-hint" data-i18n="random.config.genres_hint"></p>
+                                    <p class="filter-hint" data-i18n="random.config.genres_hint">Подойдёт фильм с любым из включённых жанров; исключённые не попадутся.</p>
                                     <div class="tags-grid" id="genreTags">
                                         <!-- Populated by JS -->
                                     </div>
@@ -155,11 +154,11 @@
 
                             <details class="filter-disclosure" id="countryFilterSection">
                                 <summary class="filter-disclosure__summary disclosure-summary">
-                                    <span class="filter-disclosure__label" data-i18n="random.config.countries">Countries</span>
+                                    <span class="filter-disclosure__label" data-i18n="random.config.countries">Страны</span>
                                     <span class="filter-disclosure__selection"></span>
                                 </summary>
                                 <div class="filter-disclosure__content">
-                                    <p class="filter-hint" data-i18n="random.config.countries_hint"></p>
+                                    <p class="filter-hint" data-i18n="random.config.countries_hint">Подойдёт фильм из любой включённой страны; исключённые не попадутся.</p>
                                     <div class="tags-grid" id="countryTags">
                                         <!-- Populated by JS -->
                                     </div>
@@ -174,7 +173,7 @@
                         <span data-i18n="random.config.skip_seen">Не предлагать оценённые и недавно выпавшие</span>
                     </label>
                     <div class="config-footer__actions">
-                        <button type="button" id="resetFiltersBtn" class="btn btn-ghost btn-text-icon" data-i18n="[title]random.config.reset">
+                        <button type="button" id="resetFiltersBtn" class="btn btn-ghost btn-text-icon" data-i18n="[title]random.config.reset" title="Вернуть по умолчанию">
                             <span class="random-btn-icon"><svg data-icon="RESET" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.2 11.6A7 7 0 1 0 5 5.1L3 7M3 3V7H7"/></svg></span>
                             <span class="btn-text" data-i18n="random.config.reset">Вернуть по умолчанию</span>
                         </button>
@@ -211,7 +210,7 @@
                         </div>
                         <div class="app-loader app-loader--section" role="status">
                             <span class="app-loader__indicator" aria-hidden="true"></span>
-                            <span class="app-loader__label" data-i18n="random.states.searching">Ищем специально для вас...</span>
+                            <span class="app-loader__label" data-i18n="random.states.searching">Ищем специально для вас…</span>
                         </div>
                     </div>
                 </div>
@@ -235,7 +234,7 @@
             <div class="pool-toolbar">
                 <div class="pool-search-wrap">
                     <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                    <input type="text" id="poolSearchInput" class="form-input pool-search-input" placeholder="Найти фильм для пула..." data-i18n="[placeholder]random.pool_marathon.pool_search" aria-label="Найти фильм для пула">
+                    <input type="text" id="poolSearchInput" class="form-input pool-search-input" placeholder="Найти фильм для пула" data-i18n="[placeholder,aria-label]random.pool_marathon.pool_search" aria-label="Найти фильм для пула">
                     <div id="poolSearchResults" class="popover-surface pool-search-results hidden"></div>
                 </div>
                 <button type="button" class="btn btn-primary" id="rollFromPoolBtn">
@@ -245,7 +244,7 @@
             </div>
             <div class="panel random-card pool-card">
                 <div class="random-card-head">
-                    <h2 class="panel-title random-card-title"><span data-i18n="random.pool_marathon.pool_title">Пул для рандомайзера</span> <span class="random-card-count" id="poolTitleCount"></span></h2>
+                    <h2 class="panel-title random-card-title"><span data-i18n="random.pool_marathon.pool_title">В пуле</span> <span class="random-card-count" id="poolTitleCount"></span></h2>
                     <span class="random-card-note" data-i18n="random.pool_marathon.pool_device_note">Хранится на этом устройстве</span>
                 </div>
                 <div id="poolList" class="pool-list"></div>
@@ -259,11 +258,12 @@
 
         <!-- Shared authenticated marathon -->
         <section class="random-panel" id="randomPanelMarathon" role="tabpanel" aria-labelledby="randomModeTabMarathon" hidden>
+            <div id="marathonGuest" hidden></div>
             <div id="marathonSummary" class="panel marathon-round" aria-live="polite"></div>
             <div id="marathonCurrent" class="panel marathon-spotlight" hidden></div>
             <div class="pool-search-wrap" id="marathonSearchWrap">
                 <svg data-icon="PLUS" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg>
-                <input type="text" id="marathonSearchInput" class="form-input pool-search-input" placeholder="Добавить фильм в киномарафон..." data-i18n="[placeholder]random.pool_marathon.search_add" aria-label="Добавить фильм в киномарафон">
+                <input type="text" id="marathonSearchInput" class="form-input pool-search-input" placeholder="Добавить фильм в киномарафон" data-i18n="[placeholder,aria-label]random.pool_marathon.search_add" aria-label="Добавить фильм в киномарафон">
                 <div id="marathonSearchResults" class="popover-surface pool-search-results hidden"></div>
             </div>
             <div class="panel random-card marathon-card">
@@ -292,9 +292,6 @@
     <script src="../../shared/services/RatingService.js"></script>
     <script src="../../shared/services/CollectionService.js"></script>
     <script src="../../shared/services/FavoriteService.js"></script>
-    <script src="../../shared/services/WatchlistService.js"></script>
-    <script src="../../shared/services/WatchingService.js"></script>
-    <script src="../../shared/utils/IconUtils.js"></script>
     <script src="../../shared/utils/Icons.js"></script>
     <script src="../../shared/utils/Utils.js"></script>
     <script src="../../shared/utils/PosterUrl.js"></script>
@@ -310,6 +307,5 @@
     <script src="../../shared/config/discoveryFilters.js"></script>
     <script src="../../shared/components/FilterControls.js"></script>
     <script src="random.js" type="module"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

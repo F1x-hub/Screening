@@ -7,20 +7,9 @@ import {
 // The Updates pane of the settings page. It reads the state the Extension Hub
 // client keeps (hub/hub-client.js, loaded as a classic script before this
 // module) and sends it commands; the client in the service worker does the
-// work. The automatic update toggle stays in the page's Save flow: see
-// readAutoUpdate and saveAutoUpdate.
+// work.
 
 const hubClient = () => globalThis.ExtensionHubClient;
-
-/** The client's automatic update setting, or null before the client ran. */
-export async function readAutoUpdate(hub = hubClient()) {
-    try {
-        const state = await hub?.readHubState();
-        return state ? state.autoUpdate !== false : null;
-    } catch {
-        return null;
-    }
-}
 
 /** Saves the automatic update setting; throws when the client refused or did not answer. */
 export async function saveAutoUpdate(value, hub = hubClient()) {
@@ -29,7 +18,13 @@ export async function saveAutoUpdate(value, hub = hubClient()) {
     if (!result?.ok) throw new Error(result?.message || result?.code || 'setAutoUpdate failed');
 }
 
+/**
+ * @param {object} [options.lastState] - what the page showed last: drawn at once, until the kept state is read
+ * @param {(answer: object) => void} [options.onRefused] - the switch of automatic updates was not taken and is back
+ */
 export function bindUpdatesPane({
+    lastState = null,
+    onRefused = () => {},
     document = globalThis.document,
     hub = hubClient(),
     locale = i18n,
@@ -44,12 +39,17 @@ export function bindUpdatesPane({
     const detail = byId('extensionUpdateInstallStatus');
     const checkButton = byId('componentUpdatesCheckBtn');
     const actionStatus = byId('componentUpdatesStatus');
+    const autoToggle = byId('extensionAutoUpdateToggle');
     const hubCard = document.querySelector('.component-update-card[data-component-id="updater"]');
     const playerCard = document.querySelector(`.component-update-card[data-component-id="${PLAYER_ID}"]`);
-    if (!status || !hub) return { dispose() {} };
+    if (!status || !hub) return { getState: () => null, dispose() {} };
 
     const t = key => locale.get(key);
-    let state = null;
+    let state = lastState?.schema === 1 ? lastState : null;
+    let isCopy = Boolean(state);
+    /** The switch of automatic updates as pressed, until the client has answered. */
+    let wantedAuto = null;
+    let autoTurn = 0;
     let busy = false;
     let result = null;
     let componentMessage = null;
@@ -58,8 +58,9 @@ export function bindUpdatesPane({
     // A command's reply can arrive after a newer state from storage: keep the newer one.
     const take = next => {
         if (!next || typeof next !== 'object' || next.schema !== 1) return;
-        if (state && (Number(next.updatedAt) || 0) < (Number(state.updatedAt) || 0)) return;
+        if (state && !isCopy && (Number(next.updatedAt) || 0) < (Number(state.updatedAt) || 0)) return;
         state = next;
+        isCopy = false;
     };
 
     async function send(command) {
@@ -98,6 +99,7 @@ export function bindUpdatesPane({
             installButton.disabled = busy || !extension.canInstall;
         }
         if (logsButton) logsButton.disabled = busy;
+        if (autoToggle) autoToggle.checked = wantedAuto ?? state?.autoUpdate !== false;
         if (detail) {
             const line = result || extension.detail;
             detail.hidden = !line;
@@ -191,6 +193,18 @@ export function bindUpdatesPane({
 
     setupButton?.addEventListener('click', () => openUrl(HUB_DOWNLOAD_URL));
 
+    autoToggle?.addEventListener('change', async () => {
+        autoTurn += 1;
+        const turn = autoTurn;
+        wantedAuto = autoToggle.checked;
+        const answer = await send({ command: 'setAutoUpdate', value: wantedAuto });
+        // Pressed again meanwhile: that answer decides.
+        if (turn !== autoTurn) return;
+        wantedAuto = null;
+        if (!answer?.ok) onRefused(answer);
+        render();
+    });
+
     logsButton?.addEventListener('click', () => act(async () => {
         const answer = await send({ command: 'report' });
         if (!answer?.ok || typeof answer.report !== 'string') {
@@ -237,7 +251,10 @@ export function bindUpdatesPane({
 
     async function refresh() {
         try {
-            take(await hub.readHubState());
+            const kept = await hub.readHubState();
+            if (isCopy) state = null;
+            isCopy = false;
+            take(kept);
         } catch {
             // The pane keeps saying it is asking Extension Hub.
         }
@@ -259,11 +276,13 @@ export function bindUpdatesPane({
     const onPageHide = () => { live = false; };
     globalThis.addEventListener?.('pageshow', onPageShow);
     globalThis.addEventListener?.('pagehide', onPageHide);
+    render();
     void refresh();
 
     return {
         render,
         refresh,
+        getState: () => state,
         dispose() {
             live = false;
             stopWatching?.();

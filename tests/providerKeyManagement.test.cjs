@@ -108,9 +108,6 @@ function createVaultFixture() {
       calls.push(["access", versionName]);
       return values.get(versionName);
     },
-    async disableVersion(versionName) {
-      calls.push(["disable", versionName]);
-    },
     async destroyVersion(versionName) {
       calls.push(["destroy", versionName]);
       values.delete(versionName);
@@ -185,6 +182,24 @@ assert.match(createCredentialFingerprint("secret-value"), /^sha256:[a-f0-9]{16}$
     assert.strictEqual(calls[1][1].payload.data.toString("utf8"), "vault-value");
   }
 
+  {
+    const versionName = "projects/test/secrets/provider-key-deepseek-abcdef0123456789/versions/1";
+    const refusal = (code) => Object.assign(new Error("refused"), { code });
+    const vaultRefusing = (code, state) => createProviderKeyVault({
+      projectId: "test",
+      client: {
+        async createSecret() {},
+        async addSecretVersion() {},
+        async destroySecretVersion() { throw refusal(code); },
+        async getSecretVersion() { return [{ state }]; },
+      },
+    });
+    await vaultRefusing(9, "DESTROYED").destroyVersion(versionName);
+    await vaultRefusing(5).destroyVersion(versionName);
+    await assert.rejects(() => vaultRefusing(9, "ENABLED").destroyVersion(versionName), { code: 9 });
+    await assert.rejects(() => vaultRefusing(7, "DESTROYED").destroyVersion(versionName), { code: 7 });
+  }
+
   const fixture = createServiceFixture();
   const added = await fixture.service.addProviderKey({
     provider: "kinopoisk",
@@ -227,9 +242,31 @@ assert.match(createCredentialFingerprint("secret-value"), /^sha256:[a-f0-9]{16}$
   const quota = await fixture.service.getProviderKeyQuota({ keyId: added.id, actorUid: "admin-1" });
   assert.strictEqual(quota.remaining, 900);
 
+  const { destroyVersion } = fixture.vaultFixture.vault;
+  const { error: logError } = console;
+  fixture.vaultFixture.vault.destroyVersion = async () => { throw new Error("Secret Manager is down"); };
+  console.error = () => {};
+  await assert.rejects(
+    () => fixture.service.revokeProviderKey({ keyId: added.id, actorUid: "admin-1" }),
+    (error) => error.code === "SECRET_REVOKE_FAILED"
+  );
+  console.error = logError;
+  fixture.vaultFixture.vault.destroyVersion = destroyVersion;
+  assert.strictEqual((await fixture.service.listProviderKeys())[0].status, "disabled", "A failed revoke keeps the key listed and disabled");
+
   const revoked = await fixture.service.revokeProviderKey({ keyId: added.id, actorUid: "admin-1" });
-  assert.strictEqual(revoked.status, "disabled");
+  assert.strictEqual(revoked.status, "revoked");
   assert.ok(fixture.vaultFixture.calls.some(([action]) => action === "destroy"));
+  assert.deepStrictEqual(await fixture.service.listProviderKeys(), [], "A revoked key leaves the list");
+  assert.ok(fixture.db.collection("systemApiKeys").docs.has(added.id), "The record stays, so no provider falls back to its legacy secret");
+  assert.strictEqual((await fixture.service.revokeProviderKey({ keyId: added.id, actorUid: "admin-1" })).status, "revoked", "A repeated revoke succeeds");
+  await assert.rejects(
+    () => fixture.service.testProviderKey({ keyId: added.id, actorUid: "admin-1" }),
+    (error) => error.code === "KEY_NOT_FOUND",
+    "A stale page cannot bring a revoked key back"
+  );
+  const readded = await fixture.service.addProviderKey({ provider: "kinopoisk", label: "Again", purpose: "Again", secret: "kp-secret-value", actorUid: "admin-1" });
+  assert.strictEqual(readded.status, "active", "The value of a revoked key can be added again");
 
   const dto = createSafeKeyDto("key-1", { secret: "should-not-appear", label: "Safe" });
   assert.ok(!JSON.stringify(dto).includes("should-not-appear"));

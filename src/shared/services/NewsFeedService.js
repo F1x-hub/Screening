@@ -207,7 +207,16 @@ function normalizeNewsSettings(raw) {
     settings.view.readOn = oneOf(input.view?.readOn, ['open', 'scroll'], 'open');
     settings.view.showNavCount = boolOr(input.view?.showNavCount, true);
     settings.topCollapsed = boolOr(input.topCollapsed, false);
+    COMPLETE_SETTINGS.add(settings);
     return settings;
+}
+
+// Settings made by `normalizeNewsSettings`: a filter asks for them several times per story.
+const COMPLETE_SETTINGS = new WeakSet();
+
+/** The same settings when they are complete already. */
+function completeSettings(settings) {
+    return COMPLETE_SETTINGS.has(settings) ? settings : normalizeNewsSettings(settings);
 }
 
 function normalizeText(text) {
@@ -322,7 +331,7 @@ function containsWord(text, word) {
 
 /** 'hide' when a hide word matches, 'show' when a show word does, else 'none'. */
 function keywordState(item, settings) {
-    const { show, hide } = normalizeNewsSettings(settings).keywords;
+    const { show, hide } = completeSettings(settings).keywords;
     if (!show.length && !hide.length) return 'none';
     const text = itemText(item);
     if (hide.some(word => containsWord(text, word))) return 'hide';
@@ -341,7 +350,7 @@ function progressFor(title, progress) {
  * about an episode the user has already seen is not blurred.
  */
 function isSpoilerHidden(item, settings, context) {
-    const normalized = normalizeNewsSettings(settings);
+    const normalized = completeSettings(settings);
     if (!normalized.spoilers.hide || !item.spoiler?.flagged) return false;
     const titles = item.titles || [];
     let inScope;
@@ -397,7 +406,7 @@ function clusterEntries(item) {
  * allowed, with `reason` set to the main publication's block.
  */
 function selectMainEntry(item, settings) {
-    const normalized = normalizeNewsSettings(settings);
+    const normalized = completeSettings(settings);
     const entries = clusterEntries(item);
     const allowed = entries.filter(entry => !entryBlock(entry, normalized));
     if (!allowed.length) return { main: null, others: [], reason: entryBlock(entries[0], normalized) };
@@ -474,7 +483,7 @@ function itemOrigins(item) {
 
 /** A story passes when one of its origins is on. */
 function originAllowed(item, settings) {
-    const normalized = normalizeNewsSettings(settings);
+    const normalized = completeSettings(settings);
     return itemOrigins(item).some(origin => normalized.origin[origin]);
 }
 
@@ -566,6 +575,8 @@ function chromeStorage() {
         remove: async keys => area.remove(keys)
     };
 }
+
+const newestFirst = lists => lists.flat().sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
 
 class NewsFeedService {
     static COLLECTIONS = { head: ['newsFeed', 'head'], days: 'newsDays', bodies: 'newsBodies' };
@@ -673,19 +684,25 @@ class NewsFeedService {
         });
     }
 
-    async _readPart(part) {
+    /** A part as this browser keeps it, null for one that is missing or of another revision. */
+    async _keptPart(part) {
         const memory = this.parts.get(part.id);
         if (memory && memory.rev === part.rev) return memory.items;
         const key = `${NEWS_STORAGE_KEYS.partPrefix}${part.id}`;
-        if (this.storage) {
-            try {
-                const stored = (await this.storage.get([key]))?.[key];
-                if (stored && stored.rev === part.rev && Array.isArray(stored.items)) {
-                    this.parts.set(part.id, stored);
-                    return stored.items;
-                }
-            } catch { /* Read from Firestore. */ }
-        }
+        try {
+            const stored = (await this.storage?.get([key]))?.[key];
+            if (stored && stored.rev === part.rev && Array.isArray(stored.items)) {
+                this.parts.set(part.id, stored);
+                return stored.items;
+            }
+        } catch { /* Read from Firestore. */ }
+        return null;
+    }
+
+    async _readPart(part) {
+        const kept = await this._keptPart(part);
+        if (kept) return kept;
+        const key = `${NEWS_STORAGE_KEYS.partPrefix}${part.id}`;
         const snapshot = await this.db.collection(NewsFeedService.COLLECTIONS.days).doc(part.id).get();
         this.reads += 1;
         const data = snapshot.exists ? snapshot.data() : null;
@@ -702,6 +719,16 @@ class NewsFeedService {
         return (head.days || []).length;
     }
 
+    /** The newest days as this browser keeps them, without a request; a day with a missing part ends them. */
+    async getKept(days = 1) {
+        await this._restore();
+        const wanted = (this.head?.days || []).slice(0, days);
+        const lists = await Promise.all(wanted.map(day => Promise.all((day.parts || []).map(part => this._keptPart(part)))));
+        const missing = lists.findIndex(parts => parts.includes(null));
+        const whole = missing < 0 ? lists : lists.slice(0, missing);
+        return { head: this.head, days: whole.map((parts, index) => ({ day: wanted[index].day, items: newestFirst(parts) })) };
+    }
+
     /**
      * All items of the `index`-th day (0 = the newest), newest first. Reads only the parts
      * whose revision changed since they were cached.
@@ -711,8 +738,7 @@ class NewsFeedService {
         const day = (head.days || [])[index];
         if (!day) return { day: null, items: [], done: true };
         const lists = await Promise.all((day.parts || []).map(part => this._readPart(part)));
-        const items = lists.flat().sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
-        return { day: day.day, items, done: index >= head.days.length - 1 };
+        return { day: day.day, items: newestFirst(lists), done: index >= head.days.length - 1 };
     }
 
     /** Paragraphs of an item's full RSS text, or null (then the page shows `summary`). */

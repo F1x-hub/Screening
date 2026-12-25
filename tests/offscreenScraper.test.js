@@ -4,7 +4,7 @@ globalThis.KINOPOISK_CONFIG = KINOPOISK_CONFIG;
 import KinopoiskService from '../src/shared/services/KinopoiskService.js';
 import { extractSearchItemsFromDOM, isChallengeOrCaptchaPage } from '../content-scripts/kinopoisk-search-scraper.js';
 
-console.log('🧪 Running Offscreen Browser Scraper & 3-Tier Fallback Tests...\n');
+console.log('🧪 Running Offscreen Browser Scraper Tests...\n');
 
 // Mock a lightweight DOM Element hierarchy for Node testing of extractSearchItemsFromDOM & isChallengeOrCaptchaPage
 class MockElement {
@@ -161,56 +161,26 @@ const offscreenBlocked = await service.scrapeSearchResultsOffscreen('blocked');
 assert.strictEqual(offscreenBlocked, null, 'Blocked offscreen scrape should return null to trigger fallback');
 console.log('✅ Offscreen message dispatch and error handling passed!\n');
 
-// --- Test 4: 3-Tier Fallback Hierarchy in searchMovies ---
-console.log('4. Testing 3-tier fallback hierarchy in searchMovies...');
-// Mock getMoviesByIdsBatch and _fetchWithRotation
-service.getMoviesByIdsBatch = async (items) => {
-    return items.map(item => ({
-        kinopoiskId: item.id,
-        name: `Movie ${item.id}`,
-        isSeries: item.type === 'series'
-    }));
-};
+// --- Test 4: the hidden page inside searchMovies (the suggestions are not there to answer) ---
+console.log('4. Testing the hidden page and the API behind searchMovies...');
+service.getMoviesByIdsBatch = async items => items.map(item => ({
+    kinopoiskId: item.id, name: `Movie ${item.id}`, isSeries: item.type === 'series'
+}));
+service._fetchWithRotation = async () => ({
+    ok: true,
+    json: async () => ({ docs: [{ id: 999, name: 'API Fallback Movie', votes: { kp: 50000 } }], total: 1, page: 1, pages: 1 })
+});
 
-// Case A: Tier 1 (Offscreen) succeeds
-const tier1Result = await service.searchMovies('драма', 1, 20);
-assert.strictEqual(tier1Result.searchSource, 'kinopoisk-offscreen-scrape', 'Should tag as kinopoisk-offscreen-scrape');
-assert.strictEqual(tier1Result.docs.length, 2);
+const byPage = await service.searchMovies('драма', 1, 20);
+assert.strictEqual(byPage.searchSource, 'kinopoisk-offscreen-scrape');
+assert.strictEqual(byPage.docs.length, 2);
 
-// Case B: Tier 1 fails, Tier 2 (Regex Fetch Scraper) succeeds
-service.scrapeSearchResults = async (query) => {
-    if (query === 'regex_fallback') {
-        return [{ type: 'film', id: 111 }, { type: 'film', id: 222 }];
-    }
-    return null;
-};
-
-const tier2Result = await service.searchMovies('regex_fallback', 1, 20);
-assert.strictEqual(tier2Result.searchSource, 'kinopoisk-scrape', 'Should tag as kinopoisk-scrape when Tier 1 fails and Tier 2 succeeds');
-assert.strictEqual(tier2Result.docs.length, 2);
-
-// Case C: Tier 1 & Tier 2 fail, Tier 3 (API search endpoint) succeeds
-service._fetchWithRotation = async (url) => {
-    return {
-        ok: true,
-        json: async () => ({
-            docs: [
-                { id: 999, name: 'API Fallback Movie', votes: { kp: 50000 } }
-            ],
-            total: 1,
-            page: 1,
-            pages: 1
-        })
-    };
-};
-
-const tier3Result = await service.searchMovies('api_only_fallback', 1, 20);
-assert.strictEqual(tier3Result.searchSource, 'api-fallback', 'Should tag as api-fallback when both scraping tiers fail');
-assert.strictEqual(tier3Result.docs.length, 1);
-assert.strictEqual(tier3Result.docs[0].kinopoiskId, 999);
+const byApi = await service.searchMovies('blocked', 1, 20);
+assert.strictEqual(byApi.searchSource, 'api-fallback', 'A blocked page leaves the search to the API');
+assert.deepStrictEqual(byApi.docs.map(movie => movie.kinopoiskId), [999]);
 
 // Restore global chrome
 globalThis.chrome = originalChrome;
-console.log('✅ 3-Tier fallback hierarchy (offscreen-scrape -> regex-fetch-scrape -> api-fallback) passed!\n');
+console.log('✅ Hidden page first, then the API: passed!\n');
 
-console.log('🎉 ALL OFFSCREEN SCRAPER & 3-TIER FALLBACK TESTS PASSED SUCCESSFULLY!\n');
+console.log('🎉 ALL OFFSCREEN SCRAPER TESTS PASSED SUCCESSFULLY!\n');

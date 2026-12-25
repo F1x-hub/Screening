@@ -25,14 +25,13 @@ import { announceAchievements } from '../../shared/achievements/AchievementNotic
 import { migrateLegacy } from '../../shared/achievements/AchievementEngine.js';
 
 // Classic scripts a page may not have loaded, by the global each one declares. ProfileService
-// is built from the four services before it (its constructor asks firebaseManager for their
+// is built from the three services before it (its constructor asks firebaseManager for their
 // instances), and MovieCacheService reads KINOPOISK_CONFIG when it checks a document's age.
 const SERVICE_SCRIPTS = {
     KINOPOISK_CONFIG: new URL('../../shared/config/kinopoisk.config.js', import.meta.url),
     RatingService: new URL('../../shared/services/RatingService.js', import.meta.url),
     MovieCacheService: new URL('../../shared/services/MovieCacheService.js', import.meta.url),
     FavoriteService: new URL('../../shared/services/FavoriteService.js', import.meta.url),
-    WatchlistService: new URL('../../shared/services/WatchlistService.js', import.meta.url),
     UserService: new URL('../../shared/services/UserService.js', import.meta.url),
     ProfileService: new URL('../../shared/services/ProfileService.js', import.meta.url)
 };

@@ -8,7 +8,7 @@ globalThis.ChessRules = Rules;
 
 const { ChessLocalStore, DEFAULT_PREFS } = await import('../src/shared/games/chess/ChessLocalStore.js');
 const { chessEvents } = await import('../src/shared/components/ChessNotifier.js');
-const { clockState, turnDeadline, colorOf, FIRST_MOVE_MS, DAILY_MOVE_MS } = await import('../src/shared/services/ChessService.js');
+const { ChessService, clockState, turnDeadline, colorOf, FIRST_MOVE_MS, DAILY_MOVE_MS } = await import('../src/shared/services/ChessService.js');
 const { formatClock } = await import('../src/pages/chess/ChessGameView.js').catch(() => ({ formatClock: null }));
 const { locales } = await import('../src/shared/i18n/locales.js');
 
@@ -131,13 +131,23 @@ if (formatClock) {
     assert.ok(keys.size > 150, `the scan found the strings (${keys.size})`);
 }
 
+// --- A press before the saved sign-in is confirmed -------------------------------------------
+{
+    const auth = { currentUser: null };
+    const answer = async (url, init) => ({ ok: true, status: 200, json: async () => ({ ok: true, authorization: init.headers.Authorization }) });
+    const restore = async () => { auth.currentUser = { uid: 'u1', getIdToken: async () => 'token-late' }; };
+    const early = new ChessService({ firebaseManager: { auth, waitForAuthReady: restore }, fetchImpl: answer });
+    assert.equal((await early.call('ping')).authorization, 'Bearer token-late', 'the call waits for the sign-in');
+    const guest = new ChessService({ firebaseManager: { auth: { currentUser: null }, waitForAuthReady: async () => null }, fetchImpl: answer });
+    await assert.rejects(guest.call('ping'), error => error.code === 'AUTH_REQUIRED');
+}
+
 // --- Wiring --------------------------------------------------------------------------------
 {
     const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.match(read('src/shared/components/GamesModal.js'), /game-menu-card--chess[^>]*src\/pages\/chess\/chess\.html/s);
     const navigation = read('src/shared/components/Navigation.js');
     assert.match(navigation, /import\('\.\/ChessNotifier\.js'\)/, 'the notifier import stays literal for the page bundler');
-    assert.match(navigation, /pagePath: '\/src\/pages\/chess\/'/);
     const html = read('src/pages/chess/chess.html');
     assert.match(html, /games\/chess\/ChessRules\.js/);
     assert.match(html, /chess\.js" type="module"/);

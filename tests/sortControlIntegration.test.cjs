@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -19,6 +20,7 @@ function fixture(page) {
         url: `https://extension.test/src/pages/${page}/${page}.html`,
         runScripts: 'outside-only', pretendToBeVisual: true
     });
+    dom.window.eval(pageScript);
     dom.window.eval(read('src/shared/components/SortControl.js'));
     return dom;
 }
@@ -140,7 +142,7 @@ async function checkCatalogRequestSupersession() {
             const manager = loadManager(dom.window, 'catalog', 'CatalogPage');
             const document = dom.window.document;
             manager.elements = {};
-            for (const [key, id] of Object.entries({ grid: 'catalogGrid', empty: 'catalogEmpty', error: 'catalogError', errorMessage: 'catalogErrorMessage', loadMore: 'catalogLoadMore', toolbar: 'catalogToolbar', count: 'catalogCount' })) {
+            for (const [key, id] of Object.entries({ grid: 'catalogGrid', empty: 'catalogEmpty', error: 'catalogError', errorMessage: 'catalogErrorMessage', loadMore: 'catalogLoadMore', toolbar: 'catalogToolbar', count: 'catalogCount', countWord: 'catalogCountWord' })) {
                 manager.elements[key] = document.getElementById(id);
             }
             manager.state = { category: 'films', sort: 'popularity.desc' };
@@ -151,6 +153,7 @@ async function checkCatalogRequestSupersession() {
             manager.totalPages = 3;
             manager.autoLoadCount = 0;
             manager.maxAutoLoads = 3;
+            dom.window.MovieCard = { skeletons: () => '' };
             manager.setLoadingState = value => { manager.loadingIndicator = value; };
             manager.setStatus = value => { manager.status = value; };
             manager.formatCount = String;

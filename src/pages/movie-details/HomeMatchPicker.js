@@ -118,7 +118,7 @@
         button.appendChild(text);
 
         if (Number(item.kpRating) > 0) {
-            button.appendChild(element('span', 'home-match-option__rating', Number(item.kpRating).toFixed(1)));
+            button.appendChild(element('span', 'home-match-option__rating', Utils.formatDecimal(item.kpRating)));
         }
         return button;
     }
@@ -165,15 +165,13 @@
         dialog.append(header, list, footer);
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
-        document.body.classList.add('app-error-dialog-open');
 
         return new Promise(resolve => {
             let settled = false;
             const settle = value => {
                 if (settled) return;
                 settled = true;
-                overlay.remove();
-                document.body.classList.remove('app-error-dialog-open');
+                Utils.removeAfterExit(overlay);
                 if (returnFocusTo?.isConnected) returnFocusTo.focus?.();
                 resolve(value);
             };

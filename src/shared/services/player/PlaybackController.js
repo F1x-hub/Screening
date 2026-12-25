@@ -78,6 +78,8 @@ class PlaybackController {
         this.activeMount = null;
         this.currentTimestamp = 0;
         this.selectionVersion = 0;
+        // Whether the reported time is the viewer's place already (_isOwnPlace).
+        this.hasReachedStart = false;
 
         // Canonical Runtime State (Live Telemetry - Phase 3E & 3F)
         this.runtimeState = createDefaultRuntime();
@@ -222,11 +224,43 @@ class PlaybackController {
     }
 
     /**
-     * Returns the current canonical selection (User Intent).
+     * Returns the current canonical selection (User Intent). Its `initialTimestamp` is where a
+     * player opened for it now has to start: the place the viewer is at, not the first start.
      * @returns {Object|null}
      */
     getSelection() {
-        return this.currentSelection ? { ...this.currentSelection } : null;
+        return this.currentSelection
+            ? { ...this.currentSelection, initialTimestamp: this.getResumePosition() }
+            : null;
+    }
+
+    /**
+     * Where the viewer is in what is selected, in seconds: the reported time, or, until a source
+     * has got there, the place it was given. What has ended starts over.
+     */
+    getResumePosition() {
+        const selection = this.currentSelection;
+        if (!selection || this.broadcastMode) return 0;
+        if (!this.hasReachedStart || !isMediaMatching(this.runtimeState.mediaIdentity, selection)) {
+            return Math.max(0, Math.floor(Number(selection.initialTimestamp) || 0));
+        }
+        return this.runtimeState.isEnded ? 0 : Math.floor(this.runtimeState.currentTime || 0);
+    }
+
+    /** «С начала»: what is selected starts at 0 from now on. */
+    forgetPosition() {
+        if (!this.currentSelection) return;
+        this.currentSelection.initialTimestamp = 0;
+        this._resetRuntimePosition(0);
+    }
+
+    /**
+     * Whether a reported time is the viewer's own place. A source that has to go to a saved one
+     * plays its first seconds before it gets there: saved or carried on, they would replace it.
+     */
+    _isOwnPlace(position) {
+        return this.hasReachedStart || position >= PlaybackController.START_GRACE_S
+            || !(this.currentSelection?.initialTimestamp >= PlaybackController.SAVED_PLACE_MIN_S);
     }
 
     /**
@@ -281,6 +315,7 @@ class PlaybackController {
 
         this.selectionVersion += 1;
         this.currentSelection = normalized;
+        this.hasReachedStart = false;
         // A frame reports its time every 30 s and never its pause, so a viewer who picked
         // another episode and closed the page soon after came back to the old one.
         if (changesEpisode) this._saveSelectionStart(normalized, flushed);
@@ -336,7 +371,7 @@ class PlaybackController {
             return;
         }
         const merged = {
-            ...this.currentSelection,
+            ...this.getSelection(),
             ...patch
         };
         // A position belongs to its episode: a patch that moves to another episode
@@ -351,13 +386,14 @@ class PlaybackController {
     /**
      * Writes an explicitly chosen episode's start once the old episode's position has
      * been flushed, so progress names the viewer's choice at once. Opaque sources and
-     * broadcasts never write a position they cannot see.
+     * broadcasts never write a position they cannot see. A special is written once it plays:
+     * online sources refuse it, and the refused choice must not replace the place in the series.
      * @private
      */
     _saveSelectionStart(selection, flushed) {
         const explicit = ['SEASONS_TAB', 'PLAYER_PROVIDER_PICKER', 'PLAYER_NAVIGATION', 'NEXT_EPISODE_HERO', 'AUTO_NEXT'];
         if (!this.progressService || this.broadcastMode || !explicit.includes(selection?.source)
-            || selection.mediaType === 'movie' || selection.seasonNumber == null || selection.episodeNumber == null
+            || selection.mediaType === 'movie' || !(selection.seasonNumber > 0) || selection.episodeNumber == null
             || !selection.kinopoiskId) return;
         const adapter = this.getAdapter?.(selection.providerId || this.activeProviderId);
         if (!adapter || adapter.getProgressConfidence?.() === 'OPAQUE') return;
@@ -449,6 +485,7 @@ class PlaybackController {
 
         if (typeof patch.currentTime === 'number' && !Number.isNaN(patch.currentTime)) {
             this.currentTimestamp = Math.floor(patch.currentTime);
+            if (this._isOwnPlace(patch.currentTime)) this.hasReachedStart = true;
         }
 
         this._notifyRuntimeListeners();
@@ -670,9 +707,10 @@ class PlaybackController {
 
             this.updateRuntimeState({ duration: dur }, token, mediaIdentity);
 
-            // Exact timestamp resume (Part 8, Part 9)
-            if (selection && selection.initialTimestamp > 0 && adapter && typeof adapter.supportsTimestampResume === 'function' && adapter.supportsTimestampResume()) {
-                const initialTs = selection.initialTimestamp;
+            // Exact timestamp resume (Part 8, Part 9). Asked now: the video can load again
+            // half-way, or with the episode picked since.
+            const initialTs = this.getResumePosition();
+            if (initialTs > 0 && adapter && typeof adapter.supportsTimestampResume === 'function' && adapter.supportsTimestampResume()) {
                 const safeTs = (dur > 10 && initialTs >= dur) ? Math.max(0, dur - 5) : initialTs;
                 if (safeTs >= 0 && Math.abs((video.currentTime || 0) - safeTs) > 1) {
                     try {
@@ -715,6 +753,7 @@ class PlaybackController {
         // 3. play: Updates playback flags
         addScopedListener('play', () => {
             if (this.mountRequestId !== token) return;
+            if (this.runtimeState.isEnded) this._notifyCancelAutoNext(); // Watched again from the end.
             this.updateRuntimeState({
                 isPlaying: true,
                 isPaused: false,
@@ -834,6 +873,9 @@ class PlaybackController {
         const token = ++this.mountRequestId;
         this.activeProviderId = adapter.id;
         this.activeAdapter = adapter;
+        // Attached again half-way (another dub), it goes on from where it was.
+        this.currentSelection.initialTimestamp = this.getResumePosition();
+        this.hasReachedStart = false;
         this.resetRuntimeState({
             providerId: adapter.id,
             progressConfidence: typeof adapter.getProgressConfidence === 'function' ? adapter.getProgressConfidence() : 'OPAQUE',
@@ -856,7 +898,10 @@ class PlaybackController {
      */
     detachExternalVideo() {
         if (!this.externalVideoElement) return;
-        if (this.activeVideoElement === this.externalVideoElement) this._detachNativeVideoListeners();
+        if (this.activeVideoElement === this.externalVideoElement) {
+            this.flushProgress({ force: true });
+            this._detachNativeVideoListeners();
+        }
         this.externalVideoElement = null;
     }
 
@@ -898,12 +943,14 @@ class PlaybackController {
             return;
         }
 
-        this.lastProgressSaveTime = now;
-
         const sNum = this.runtimeState.mediaIdentity.seasonNumber;
         const eNum = this.runtimeState.mediaIdentity.episodeNumber;
         const timestamp = Math.floor(this.runtimeState.currentTime || 0);
         const isCompleted = options.completed !== undefined ? Boolean(options.completed) : Boolean(this.hasCompletedCurrentSession);
+        // Nothing to keep: a source on its way to the saved place, or a film that has not begun.
+        // An episode is kept at 0 as well: it names what the viewer chose.
+        if (!isCompleted && (!this._isOwnPlace(timestamp) || (timestamp === 0 && eNum == null))) return;
+        this.lastProgressSaveTime = now;
 
         const progressPayload = {
             season: sNum != null ? `${sNum} сезон` : null,
@@ -1330,13 +1377,19 @@ class PlaybackController {
     }
 
     /**
-     * Closes the active playback session (unmounts player and pauses media).
+     * Closes the active playback session (unmounts player and pauses media). No source is active
+     * after it; the selection stays, with the place it was left at.
      */
     close() {
         this._notifyCancelAutoNext();
         this.flushProgress({ force: true });
+        const place = this.getResumePosition();
         this.unmountActive();
         this.resetRuntimeState();
+        this.activeProviderId = null;
+        this.activeAdapter = null;
+        this.hasReachedStart = false;
+        if (this.currentSelection) this.currentSelection.initialTimestamp = place;
         this.isOpen = false;
         this.isMinimized = false;
         if (typeof this.onStateChange === 'function') {
@@ -1425,7 +1478,7 @@ class PlaybackController {
         if (!selection || selection.mediaType === 'movie'
             || selection.seasonNumber == null || selection.episodeNumber == null) return false;
         const adapter = this.getAdapter(this.activeProviderId);
-        if (!adapter || adapter.getSelectionMode?.() !== 'NATIVE_BRIDGE'
+        if (!adapter || adapter.getProgressConfidence?.() !== 'PARTIAL'
             || !adapter.supportsEpisodePicker?.() || !adapter.supportsEnded?.()) return false;
         const seasonNumber = Number(data.seasonNumber);
         const episodeNumber = Number(data.episodeNumber);
@@ -1495,10 +1548,14 @@ class PlaybackController {
     /**
      * Handles progress update payload from player-cleaner or native video events.
      * Synchronizes canonical selection and stores to ProgressService.
-     * @param {Object} data - { season, episode, timestamp, movieId }
+     * @param {Object} data - { season, episode, timestamp, duration, movieId }
      */
     handleProgressUpdate(data) {
         if (!data || typeof data !== 'object') return;
+        // The video is followed here directly: the cleaner's reports about the same one are
+        // rarer and less certain (they took the completion away from it).
+        const followed = this.activeVideoElement;
+        if (followed && followed.isConnected !== false && data.origin !== 'USER_PROVIDER_SELECTION') return;
 
         let seasonNum = null;
         let episodeNum = null;
@@ -1602,43 +1659,38 @@ class PlaybackController {
         };
 
         // Update runtime telemetry with PARTIAL confidence (Part 6, Part 21)
+        const isSameMedia = isMediaMatching(this.runtimeState.mediaIdentity, incomingIdentity);
         const runtimePatch = {
             currentTime: timestamp,
+            duration: Number(data.duration) > 0 ? Number(data.duration) : isSameMedia ? this.runtimeState.duration : 0,
             progressConfidence: 'PARTIAL',
             mediaIdentity: incomingIdentity
         };
         // A frame-reported end belongs to its episode: another episode's report (the
         // provider played the next one itself) leaves nothing ended.
-        if (this.runtimeState.endedSignal === 'FRAME_CONFIRMED'
-            && !isMediaMatching(this.runtimeState.mediaIdentity, incomingIdentity)) {
+        if (this.runtimeState.endedSignal === 'FRAME_CONFIRMED' && !isSameMedia) {
             runtimePatch.isEnded = false;
             runtimePatch.endedSignal = null;
         }
         this.updateRuntimeState(runtimePatch, null, null);
-        const reportedDuration = Number(data.duration) || this.runtimeState.duration || 0;
-        if (reportedDuration > 0) {
-            this._maybePrewarmNextEpisode(timestamp, reportedDuration, this.mountRequestId, incomingIdentity);
+        if (this.runtimeState.duration > 0) {
+            this._maybePrewarmNextEpisode(timestamp, this.runtimeState.duration, this.mountRequestId, incomingIdentity);
         }
 
-        if (this.currentSelection && this.currentSelection.mediaType !== 'movie') {
+        // Only another episode makes a new selection revision: async navigation and restore
+        // guards track user intent, and the time itself is read from the runtime.
+        const movesSelection = isSeriesSelection && (isProviderSelection
+            || (seasonNum != null && (currentSelection.seasonNumber == null
+                || Number(seasonNum) !== Number(currentSelection.seasonNumber)))
+            || (episodeNum != null && (currentSelection.episodeNumber == null
+                || Number(episodeNum) !== Number(currentSelection.episodeNumber))));
+        if (movesSelection) {
             const patch = { initialTimestamp: timestamp };
             if (seasonNum != null) patch.seasonNumber = seasonNum;
             if (episodeNum != null) patch.episodeNumber = episodeNum;
-            const identityChanged = (seasonNum != null
-                && (this.currentSelection.seasonNumber == null
-                    || Number(seasonNum) !== Number(this.currentSelection.seasonNumber)))
-                || (episodeNum != null
-                    && (this.currentSelection.episodeNumber == null
-                        || Number(episodeNum) !== Number(this.currentSelection.episodeNumber)));
-            if (identityChanged || isProviderSelection) {
-                this.updateSelection(patch);
-            } else {
-                // Timestamp telemetry belongs to runtime/progress state. Do
-                // not create a new selection revision for every timeupdate;
-                // async navigation and restore guards track user intent.
-                this.currentSelection.initialTimestamp = timestamp;
-                this.currentTimestamp = timestamp;
-            }
+            this.updateSelection(patch);
+        } else if (!this.hasReachedStart) {
+            return; // Still on its way to the saved place.
         }
 
         // Persist to ProgressService if available
@@ -1666,6 +1718,10 @@ class PlaybackController {
 PlaybackController.FRAME_END_MIN_DURATION_S = 120;
 PlaybackController.FRAME_END_MARGIN_S = 3;
 PlaybackController.FRAME_END_MIN_ENDED_DURATION_S = 90;
+// A source given a saved place of a minute or more has 20 s to get there (_isOwnPlace): the frames
+// go to it before that much was played (player-cleaner, applyHostResume).
+PlaybackController.SAVED_PLACE_MIN_S = 60;
+PlaybackController.START_GRACE_S = 20;
 
 if (typeof window !== 'undefined') {
     window.PlaybackController = PlaybackController;

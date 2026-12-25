@@ -17,7 +17,6 @@ const pane = adminHtml.slice(paneStart, paneEnd);
 const dom = new JSDOM(`<!doctype html><body>${pane}</body>`, { runScripts: 'outside-only', pretendToBeVisual: true });
 const { window } = dom;
 window.eval(read('src/shared/utils/Utils.js'));
-window.IconUtils = { getCurrentThemeIconPath: () => 'icon.png' };
 const classSource = adminJs.slice(0, adminJs.lastIndexOf('// Initialize when DOM is loaded'));
 window.eval(`${classSource}\nwindow.__AdminPanelManager = AdminPanelManager;`);
 

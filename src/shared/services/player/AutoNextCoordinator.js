@@ -16,6 +16,9 @@ const normalizeSelectionHelper = typeof normalizePlaybackSelection !== 'undefine
     ? normalizePlaybackSelection
     : (typeof require !== 'undefined' ? require('./PlaybackSelection').normalizePlaybackSelection : (s) => s);
 
+const sayInPlayer = (key, params, fallback) =>
+    (typeof window !== 'undefined' && window.PlayerLocale?.t?.(key, params, fallback)) || fallback;
+
 class AutoNextCoordinator {
     /**
      * @param {Object} options
@@ -23,10 +26,12 @@ class AutoNextCoordinator {
      * @param {Function} [options.onPlayNext] Callback to execute playback for target selection
      * @param {Function} [options.resolveNextEpisode] Custom resolver for next episode
      * @param {Object} [options.elements] UI elements
+     * @param {Function} [options.onChange] The offer appeared, counted a second or went away (getState())
      */
     constructor(options = {}) {
         this.playbackController = options.playbackController || null;
         this.onPlayNext = options.onPlayNext || null;
+        this.onChange = options.onChange || null;
         this.resolveNextEpisode = options.resolveNextEpisode || resolveAdjacentHelper;
 
         this.elements = {
@@ -110,6 +115,7 @@ class AutoNextCoordinator {
      * @param {Object} params.runtime
      * @param {Object} [params.adapter]
      * @param {number} [params.mountToken]
+     * @param {boolean} [params.countdown] False offers the next episode without starting it
      * @param {Object} [params.options]
      * @returns {boolean} Whether prompt was started
      */
@@ -158,28 +164,32 @@ class AutoNextCoordinator {
             episodeNumber: selection.episodeNumber
         };
 
-        this.startPrompt(targetSelection, sourceMediaIdentity, currentToken);
+        this.startPrompt(targetSelection, sourceMediaIdentity, currentToken, { countdown: params.countdown !== false });
         return true;
     }
 
     /**
-     * Starts the 10-second countdown prompt.
+     * Offers the next episode: after a 10-second countdown it starts by itself, without
+     * one it waits for a press.
      * @param {Object} targetSelection
      * @param {Object} sourceMediaIdentity
      * @param {number} sourceMountToken
+     * @param {Object} [options]
+     * @param {boolean} [options.countdown]
      */
-    startPrompt(targetSelection, sourceMediaIdentity, sourceMountToken = 0) {
+    startPrompt(targetSelection, sourceMediaIdentity, sourceMountToken = 0, { countdown = true } = {}) {
         this.cancel(); // Cancel any existing timer first
 
         this.state = {
             active: true,
-            remainingSeconds: this.COUNTDOWN_SECONDS,
+            remainingSeconds: countdown ? this.COUNTDOWN_SECONDS : 0,
             targetSelection,
             sourceMediaIdentity,
             sourceMountToken
         };
 
         this._renderPromptUI();
+        if (!countdown) return;
 
         // 1-second interval timer
         this.timerId = setInterval(() => {
@@ -241,6 +251,7 @@ class AutoNextCoordinator {
             this.timerId = null;
         }
 
+        const wasActive = this.state.active;
         this.state.active = false;
         this.state.remainingSeconds = 0;
         this.state.targetSelection = null;
@@ -248,32 +259,31 @@ class AutoNextCoordinator {
         this.state.sourceMountToken = 0;
 
         this._hidePromptUI();
+        if (wasActive) this.onChange?.();
     }
 
     _renderPromptUI() {
+        this.onChange?.();
         if (!this.elements.promptEl) return;
 
-        this.elements.promptEl.style.display = 'flex';
+        this.elements.promptEl.hidden = false;
 
         if (this.elements.countdownTextEl) {
-            this.elements.countdownTextEl.textContent = `Следующая серия через ${this.state.remainingSeconds} сек`;
+            const seconds = this.state.remainingSeconds;
+            this.elements.countdownTextEl.textContent = seconds > 0
+                ? sayInPlayer('next_episode_in', { seconds }, `Следующая серия через ${seconds} сек`)
+                : sayInPlayer('next_episode', {}, 'Следующая серия');
         }
 
         if (this.elements.targetTitleEl && this.state.targetSelection) {
-            const s = this.state.targetSelection.seasonNumber;
-            const e = this.state.targetSelection.episodeNumber;
-            const title = this.state.targetSelection.episodeTitle;
-            let label = `S${s}E${e}`;
-            if (title) {
-                label += ` · ${title}`;
-            }
-            this.elements.targetTitleEl.textContent = label;
+            const { seasonNumber, episodeNumber, episodeTitle } = this.state.targetSelection;
+            this.elements.targetTitleEl.textContent = window.PlayerLocale.episodeName(seasonNumber, episodeNumber, episodeTitle);
         }
     }
 
     _hidePromptUI() {
         if (this.elements.promptEl) {
-            this.elements.promptEl.style.display = 'none';
+            this.elements.promptEl.hidden = true;
         }
     }
 

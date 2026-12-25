@@ -13,7 +13,6 @@ function scraperTrace(...args) {
 }
 
 const audio = document.getElementById('radio');
-let pendingStreamUrl = '';
 // Scraper frame slots: slot 0 is the frame in offscreen.html, further slots are
 // created on demand so the background can load Kinopoisk pages in parallel.
 const scraperSlots = new Map();
@@ -51,10 +50,53 @@ function getScraperSlot(slot = 0) {
     return state;
 }
 
-// Default volume
-if (audio) {
-    audio.volume = 0.8;
+// A station may take the connection and send nothing, or fall silent on the way.
+const RADIO_SILENCE_LIMIT_MS = 15_000;
+let radioSilence = null;
+
+const isRadioOn = () => !audio.paused && audio.hasAttribute('src');
+
+/** Every open page shows the same player: each hears about the first sound, a stop and a failure. */
+function tellPages(hasFailed = false) {
+    chrome.runtime.sendMessage({ type: 'ANIME_RADIO_CHANGED', isPlaying: isRadioOn(), hasFailed }).catch(() => {});
 }
+
+function openStream(url) {
+    audio.src = url;
+    // Replaced or stopped before it started: nothing has failed.
+    audio.play().catch(error => { if (error.name !== 'AbortError') failStream(); });
+}
+
+function closeStream(hasFailed = false) {
+    clearTimeout(radioSilence);
+    audio.pause();
+    // Remove src before load() so Chrome disconnects the live stream instead of re-buffering it.
+    audio.removeAttribute('src');
+    audio.load();
+    tellPages(hasFailed);
+}
+
+function failStream() {
+    if (audio.hasAttribute('src')) closeStream(true);
+}
+
+function setSound({ volume, isMuted }) {
+    // Out of range or not a number throws, and the sender would get no answer.
+    audio.volume = Math.min(1, Math.max(0, Number(volume) || 0));
+    audio.muted = Boolean(isMuted);
+}
+
+audio.addEventListener('waiting', () => {
+    clearTimeout(radioSilence);
+    radioSilence = setTimeout(failStream, RADIO_SILENCE_LIMIT_MS);
+});
+audio.addEventListener('playing', () => {
+    clearTimeout(radioSilence);
+    tellPages();
+});
+audio.addEventListener('error', failStream);
+// Paused by a media key of the keyboard, or the station closed the stream.
+audio.addEventListener('pause', () => { if (audio.hasAttribute('src')) closeStream(audio.ended); });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // --- Kinopoisk Scraper Iframe Control ---
@@ -110,74 +152,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.target !== 'offscreen-radio') return false;
 
     switch (message.type) {
-        case 'RADIO_PLAY': {
-            if (typeof message.volume === 'number' && Number.isFinite(message.volume)) {
-                audio.volume = Math.min(1, Math.max(0, message.volume));
-            }
-            if (typeof message.muted === 'boolean') {
-                audio.muted = message.muted;
-            }
-            const nextUrl = message.streamUrl || pendingStreamUrl || audio.getAttribute('src') || '';
-            if (!nextUrl) {
-                sendResponse({ success: false, error: 'No stream source set' });
-                return false;
-            }
-            pendingStreamUrl = nextUrl;
-            const currentSrc = audio.getAttribute('src') || '';
-            if (currentSrc !== nextUrl) {
-                audio.src = nextUrl;
-            }
-            audio.play()
-                .then(() => sendResponse({ success: true }))
-                .catch(err => sendResponse({ success: false, error: err.message }));
-            return true; // async
-        }
+        case 'RADIO_PLAY':
+            setSound(message);
+            openStream(message.streamUrl);
+            sendResponse({ success: true });
+            return false;
 
         case 'RADIO_STOP':
-            audio.pause();
-            // Remove src before load() so Chrome disconnects the live stream instead of re-buffering it.
-            audio.removeAttribute('src');
-            audio.load();
+            closeStream();
             sendResponse({ success: true });
             return false;
 
-        case 'RADIO_SET_SOURCE': {
-            // Change stream URL. Only open the new stream immediately if radio is actively playing.
-            const wasPlaying = !audio.paused && Boolean(audio.getAttribute('src'));
-            pendingStreamUrl = message.streamUrl || '';
-            audio.pause();
-            if (wasPlaying && pendingStreamUrl) {
-                audio.src = pendingStreamUrl;
-                audio.load();
-                audio.play()
-                    .then(() => sendResponse({ success: true, resumed: true }))
-                    .catch(err => sendResponse({ success: false, error: err.message }));
-                return true; // async
-            }
-            audio.removeAttribute('src');
-            audio.load();
-            sendResponse({ success: true, resumed: false });
-            return false;
-        }
-
-        case 'RADIO_SET_VOLUME':
-            // Out of range or not a number throws, and the sender would get no answer.
-            audio.volume = Math.min(1, Math.max(0, Number(message.volume) || 0));
+        // Another station: opened now only if the radio plays, otherwise by the next start.
+        case 'RADIO_SET_SOURCE':
+            if (isRadioOn()) openStream(message.streamUrl);
             sendResponse({ success: true });
             return false;
 
-        case 'RADIO_SET_MUTED':
-            audio.muted = message.muted;
+        case 'RADIO_SET_SOUND':
+            setSound(message);
             sendResponse({ success: true });
             return false;
 
         case 'RADIO_GET_STATE':
-            sendResponse({
-                isPlaying: !audio.paused && Boolean(audio.getAttribute('src')),
-                volume: audio.volume,
-                isMuted: audio.muted,
-                streamUrl: audio.getAttribute('src') || pendingStreamUrl || ''
-            });
+            sendResponse({ isPlaying: isRadioOn() });
             return false;
 
         default:

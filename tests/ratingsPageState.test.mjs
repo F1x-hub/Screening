@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import UtilsPkg from '../src/shared/utils/Utils.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -25,6 +26,7 @@ const makeElement = () => ({
     querySelectorAll: () => []
 });
 globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
 globalThis.document = {
     addEventListener: (type, callback) => { domListeners[type] = callback; },
     getElementById: () => null,
@@ -40,10 +42,13 @@ globalThis.localStorage = {
 };
 globalThis.chrome = { storage: { sync: { get: async () => ({}) }, local: { get: async () => ({}) } }, runtime: { getURL: p => p } };
 globalThis.Utils = {
+    normalizeGenres: UtilsPkg.normalizeGenres,
+    genreName: UtilsPkg.genreName,
+    genreNames: UtilsPkg.genreNames,
     normalizeRatingComment: value => (typeof value === 'string' ? value.trim() : ''),
     getDisplayName: profile => profile?.displayName || 'Unknown User',
-    createPageStateManager: () => ({ showLoader() {}, showContent() {}, showError() {} }),
-    bindMovieCardNavigation() {},
+    createPageStateManager: () => ({ showLoader() {}, showContent() {}, showError() {}, showSignIn() {} }),
+    keepPlace: () => ({}),
     bindSpoilerReveal() {}
 };
 
@@ -51,6 +56,7 @@ let signedIn = false;
 const profileDocs = { alice: { id: 'alice', displayName: 'Alice', photoURL: 'a.png' } };
 globalThis.firebaseManager = {
     getCurrentUser: () => (signedIn ? { uid: 'alice' } : null),
+    getVisitor: async () => firebaseManager.getCurrentUser(),
     getUserService: () => ({
         // Mirrors UserService.getUserProfilesByIds: errors (signed out) resolve to []
         getUserProfilesByIds: async ids => (signedIn ? ids.map(id => profileDocs[id]).filter(Boolean) : [])
@@ -74,12 +80,29 @@ function createPage() {
     const page = Object.create(RatingsPageManager.prototype);
     page.userProfilesMap = new Map();
     page.fetchedProfileIds = new Set();
-    page.availableCollections = [];
     page.movies = [];
     page.filters = { search: '', genre: '', year: '', avgRatingFrom: 1.0, avgRatingTo: 10.0, user: '', sort: 'date-desc' };
     page.elements = {};
     page.dropdowns = {};
+    page.filteredMovies = [];
+    page.shownCount = RatingsPageManager.SHOWN_STEP;
+    page.currentUser = { uid: 'alice' };
+    page.allUsers = [];
+    page.allFilms = { total: 0, years: [], genres: [] };
+    page.updateResultsInfo = () => {}; // tests/ratingsFilters.test.cjs
     return page;
+}
+
+/** A grid that remembers the lines put over and under it, as Utils.retryBanner makes them. */
+function listWithBanners() {
+    const banners = [];
+    const put = place => banner => { Object.assign(banner, { place, isConnected: true }); banners.push(banner); };
+    globalThis.Utils.retryBanner = (key, onRetry, kind) => ({
+        key, kind, isConnected: false,
+        remove() { this.isConnected = false; },
+        press() { this.remove(); onRetry(); }
+    });
+    return { banners, grid: { before: put('before'), after: put('after') } };
 }
 
 // 1. Profiles requested before auth is restored are retried, then shown.
@@ -121,6 +144,157 @@ function createPage() {
     assert.equal(page.isUserInfoLoading(card), false, 'Profile-less user renders the fallback name, not a skeleton');
 }
 
+// Signing out or another account: nothing of the previous one's list stays, and the next one's loads.
+{
+    const page = createPage();
+    const cards = [];
+    let loads = 0;
+    Object.assign(page, {
+        page: { showSignIn: key => cards.push(key) },
+        renderedMoviesState: new Map([['1', 'drawn']]),
+        currentUser: { uid: 'alice' }, movies: [{ movieId: 1 }], currentRequestId: 4,
+        isLoading: true, _moviesLoadTriggered: true,
+        loadMovies: () => { loads++; }, learnAllFilms() {}, refreshMissingProfiles() {}, stopLiveUpdates() {}, hideEmptyState() {}
+    });
+    page.setVisitor({ uid: 'alice' });
+    assert.equal(page.movies.length, 1, 'The same account keeps its list');
+    page.setVisitor(null);
+    assert.deepEqual(cards, ['ratings.guest']);
+    assert.deepEqual([page.movies.length, page.renderedMoviesState.size, page.isLoading], [0, 0, false]);
+    assert.equal(page.currentRequestId, 5, 'A load still on its way belongs to the previous account');
+    assert.equal(loads, 0);
+    page.setVisitor({ uid: 'bob' });
+    page.setVisitor({ uid: 'bob' });
+    assert.equal(loads, 1, 'The next account gets one load');
+}
+
+// A failed refresh leaves the shown list alone; without one the page says what failed.
+{
+    const page = createPage();
+    const failures = [];
+    const { banners, grid } = listWithBanners();
+    let loads = 0;
+    Object.assign(page, { elements: { moviesGrid: grid }, page: { showError: error => failures.push(error) }, loadMovies: () => { loads++; }, applyFilters() {} });
+    const failure = Object.assign(new Error('no answer'), { code: 'unavailable' });
+    page.showLoadFailure(failure);
+    assert.deepEqual([failures, banners.length], [[failure], 0]);
+    page.movies = [{ movieId: 1 }];
+    page.showLoadFailure(failure);
+    page.showLoadFailure(failure);
+    assert.equal(failures.length, 1);
+    assert.deepEqual(banners.map(({ key, kind, place, isConnected }) => [key, kind, place, isConnected]),
+        [['errors.refresh_failed', 'warning', 'before', false], ['errors.refresh_failed', 'warning', 'before', true]]);
+    banners[1].press();
+    assert.equal(loads, 1, 'The line carries the retry');
+}
+
+// The next films did not load: the list says so once and asks again only by «Повторить».
+{
+    const page = createPage();
+    const { banners, grid } = listWithBanners();
+    let asked = 0;
+    let answer = () => { throw Object.assign(new Error('no answer'), { code: 'unavailable' }); };
+    Object.assign(page, { elements: { moviesGrid: grid }, hasMore: true, loadingMore: false, currentRequestId: 1, movies: [{ movieId: 1 }], lastMovieDoc: 'page-1', applyFilters() {} });
+    firebaseManager.getMovieCacheService = () => ({ getMoviesByAvgRating: async () => { asked++; return answer(); } });
+    firebaseManager.getRatingService = () => ({});
+    // The end of the list is on the screen, so nothing but the failure stops the next request.
+    document.hidden = true; // no picture is waited for
+    document.getElementById = id => (id === 'scrollSentinel' ? { getBoundingClientRect: () => ({ top: 0 }) } : null);
+    globalThis.innerHeight = 900;
+    const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(setImmediate); };
+
+    page.checkToFillViewport();
+    await settle();
+    assert.equal(asked, 1, 'A failed page is not asked for again and again');
+    assert.deepEqual(banners.map(banner => [banner.key, banner.kind, banner.place]), [['errors.more_failed', undefined, 'after']]);
+    assert.equal(page.lastMovieDoc, 'page-1', 'The next try goes on from the same place');
+
+    answer = () => ({ movies: [], lastDoc: 'page-2', hasMore: false });
+    banners[0].press();
+    await settle();
+    assert.deepEqual([asked, page.hasMore, page.loadingMore, banners.length], [2, false, false, 1]);
+
+    // A list loaded whole is drawn in portions, the next one as the scroll nears its end.
+    const drawn = [];
+    let scrolled = 0;
+    Object.assign(page, { shownCount: 15, filteredMovies: Array.from({ length: 50 }, (_, index) => ({ movieId: index + 1 })), renderMovies: from => drawn.push([from, page.shownCount]) });
+    document.getElementById = () => ({ getBoundingClientRect: () => ({ top: page.shownCount * 200 - scrolled }) });
+    const fill = async () => { page.checkToFillViewport(); page.checkToFillViewport(); await settle(); };
+    await fill();
+    assert.deepEqual(drawn, [], 'The end is far: nothing is drawn ahead');
+    scrolled = 1000;
+    await fill();
+    assert.deepEqual(drawn, [[15, 30]], 'Only the new cards are drawn');
+    scrolled = 9000;
+    await fill();
+    assert.deepEqual(drawn, [[15, 30], [30, 45], [45, 60]]);
+    // A new rating shown by a click may be further down than the drawn cards.
+    page.shownCount = 15;
+    page.drawUpTo(['50', '40']);
+    page.drawUpTo(['3']);
+    assert.deepEqual(drawn.at(-1), [undefined, 40]);
+    assert.equal(drawn.length, 4);
+    document.getElementById = () => null;
+}
+
+// The database sorts by date from the newest and by the community's average. It has no index of
+// dates from the oldest, and the other sorts are the page's own: those read the whole list.
+{
+    const page = createPage();
+    const server = sort => {
+        page.filters.sort = sort;
+        return page.getServerSortParams();
+    };
+    assert.deepEqual(server('date-desc'), { sortBy: 'date', sortDir: 'desc', clientOnly: false });
+    assert.deepEqual(server('avg-rating-asc'), { sortBy: 'avg', sortDir: 'asc', clientOnly: false });
+    for (const sort of ['date-asc', 'rating-desc', 'title-asc', 'year-desc']) {
+        assert.deepEqual(server(sort), { sortBy: 'date', sortDir: 'desc', clientOnly: true }, sort);
+    }
+}
+
+// Names and photos of the raters do not hold the cards back; they redraw them when they come.
+{
+    const page = createPage();
+    const seen = [];
+    let bring;
+    Object.assign(page, {
+        currentRequestId: 1, currentUser: { uid: 'bob' },
+        loadUserProfiles: () => new Promise(resolve => { bring = resolve; }),
+        mergeProviderRatingsForPage: async items => items,
+        refreshFilterOptionsAndRender: () => seen.push('cards'),
+        saveFirstPageToCache: () => seen.push('copy')
+    });
+    const raters = [{ userId: 'alice', rating: 8, comment: 'да', hasReview: true, createdAt: '2026-12-20T10:00:00Z' }];
+    const service = { getMovieRatingsBatch: async () => ({ averages: {}, ratersByMovie: new Map([[1, raters]]) }) };
+    const load = () => page.enrichMoviePage([{ id: '1', name: 'Film 1', avgRating: 8, ratingsCount: 1 }], service);
+    const settle = () => new Promise(setImmediate);
+
+    const [card] = await load();
+    assert.deepEqual([card.movieId, card.rating, card.hasReview, card.averageRating], [1, 8, true, 8]);
+    await settle();
+    assert.deepEqual(seen, []);
+    bring(true);
+    await settle();
+    assert.deepEqual(seen, ['cards', 'copy']);
+
+    await load();
+    bring(false);
+    await settle();
+    await load();
+    page.currentRequestId = 2;
+    bring(true);
+    await settle();
+    assert.equal(seen.length, 2, 'Nothing was asked for, or the list is another one: no repaint');
+
+    // What the card shows is in its signature: an equal one is not drawn again.
+    page.fetchedProfileIds.add('alice');
+    const drawn = page.buildRenderSignature(card);
+    assert.equal(page.buildRenderSignature({ ...card }), drawn);
+    assert.notEqual(page.buildRenderSignature({ ...card, hasReview: false }), drawn, 'The mark of a review');
+    assert.notEqual(page.buildRenderSignature({ ...card, myRating: 7 }), drawn, '«Изменить оценку» in the menu');
+    assert.notEqual(page.buildRenderSignature({ ...card, allRaters: [{ ...raters[0], createdAt: '2026-12-21T10:00:00Z' }] }), drawn, 'The date in the list of raters');
+}
+
 // 3/4. Saved filters restore the average rating slider (clamped and ordered).
 {
     const page = createPage();
@@ -157,14 +331,16 @@ function createPage() {
     assert.ok(page.elements.genreFilter.children.some(option => option.value === 'драма'), 'Active genre stays selectable');
 }
 
-// 6. "Сбросить" also resets the sort dropdown label and persists the defaults.
+// 6. "Сбросить" also resets the sort dropdown label and persists the defaults; another order is asked for.
 {
     const page = createPage();
     const updated = [];
     let reloadContext = null;
     page.updateDropdownValue = (id, value) => updated.push([id, value]);
     page.loadMovies = context => { reloadContext = context; };
-    page.filters.sort = 'title-asc';
+    page.filters.sort = 'avg-rating-asc';
+    page.loadedQuery = page.serverQuery();
+    page.hasMore = true;
     page.clearFilters();
     assert.ok(updated.some(([id, value]) => id === 'sortFilter' && value === 'date-desc'), 'Sort label returns to the default');
     assert.equal(JSON.parse(localStorage.getItem('ratingsPageFilters')).sort, 'date-desc');
@@ -199,17 +375,9 @@ function createPage() {
 // 8. Toasts and menu labels come from the locale files.
 {
     const { locales } = await import('../src/shared/i18n/locales.js');
-    const enKeys = Object.keys(locales.en.ratings.toast).sort();
-    assert.deepEqual(Object.keys(locales.ru.ratings.toast).sort(), enKeys, 'ru/en toast keys match');
     assert.ok(locales.ru.ratings.sort.locked_by_avg_filter && locales.en.ratings.sort.locked_by_avg_filter);
 
-    const page = createPage();
-    assert.equal(page.t('rating_save_failed'), locales.en.ratings.toast.rating_save_failed);
-
     const active = fs.readFileSync(path.join(projectRoot, 'src/pages/ratings/ratings.js'), 'utf8');
-    for (const key of enKeys) {
-        assert.match(active, new RegExp(`this\\.t\\('${key}'\\)`), `toast key ${key} is used`);
-    }
     assert.doesNotMatch(active, /Utils\.showToast\('[^']*'/, 'No hard-coded toast text in active handlers');
     assert.doesNotMatch(active, /\balert\(/, 'Rating errors use toasts, not alert()');
     assert.doesNotMatch(active, /(?:in)?active: '(?:Remove from|Add to) /, 'Menu labels are not hard-coded English');
@@ -259,11 +427,12 @@ function createPage() {
     const previousChrome = globalThis.chrome;
     globalThis.chrome = { ...previousChrome, storage: { ...previousChrome.storage, local: {
         get: async () => { throw new Error('must not read all of chrome.storage.local'); },
-        remove: async keys => { removed.push(keys); }
+        getKeys: async () => ['recent_ratings_cache', 'ratings_cache_alice', 'theme'],
+        remove: async keys => { removed.push(...[keys].flat()); }
     } } };
     const { default: RatingService } = await import('../src/shared/services/RatingService.js');
     await new RatingService({ db: null }).invalidateRatingsCache('alice');
-    assert.deepEqual(removed, ['recent_ratings_cache', 'home_rating_stats_v1_alice'], 'ratings_cache_{uid} survives a rating write; Home statistics are refreshed');
+    assert.deepEqual(removed, ['recent_ratings_cache'], 'ratings_cache_{uid} survives a rating write');
     globalThis.chrome = previousChrome;
 }
 
@@ -403,16 +572,9 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
         page.applyFilters = () => {};
         return { page, createdAt };
     };
-    globalThis.Utils.showToast = () => {};
-    globalThis.firebaseManager.getRatingService = () => ({
-        addOrUpdateRating: async () => ({ id: 'alice_5' }),
-        updateRatingText: async () => ({ id: 'alice_5' })
-    });
-    globalThis.firebaseManager.getUserService = () => ({ getUserProfile: async () => ({ displayName: 'Alice' }) });
-
     const existing = { id: 'alice_5', rating: 7, comment: 'ok' };
     const commentOnly = makeSavePage();
-    await commentOnly.page.saveRating(commentOnly.page.movies[0].movie, dialogRequest(7, 'better words', existing));
+    commentOnly.page.showRating(commentOnly.page.movies[0].movie, dialogRequest(7, 'better words', existing));
     const item = commentOnly.page.movies[0];
     assert.equal(item.myComment, 'better words');
     assert.equal(item.createdAt, commentOnly.createdAt, 'Comment-only edit keeps the sort date');
@@ -420,15 +582,30 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
     assert.equal(commentOnly.page.recentLocalEdits.has('5'), false, 'The server will not report a comment-only edit');
 
     const newScore = makeSavePage();
-    await newScore.page.saveRating(newScore.page.movies[0].movie, dialogRequest(9, 'better words', existing));
+    newScore.page.showRating(newScore.page.movies[0].movie, dialogRequest(9, 'better words', existing));
     assert.notEqual(newScore.page.movies[0].createdAt, newScore.createdAt, 'A new score moves the card to the top');
     assert.equal(newScore.page.recentLocalEdits.has('5'), true, 'Its listener echo will not be marked as new');
+
+    // The mark of a review belongs to the rating the card shows: from now on, the one just saved.
+    const review = makeSavePage();
+    const [card] = review.page.movies;
+    card.hasReview = true;
+    card.allRaters.unshift({ userId: 'bob', rating: 5, hasReview: true });
+    const save = fields => review.page.showRating(card.movie, { ...dialogRequest(7, 'ok', existing), ...fields });
+    save({});
+    assert.equal(card.hasReview, false, 'Someone else wrote that review');
+    save({ review: 'Long text', reviewChanged: true });
+    assert.deepEqual([card.hasReview, card.allRaters.at(-1).hasReview], [true, true]);
+    save({});
+    assert.equal(card.hasReview, true, 'A change of the score keeps the review');
+    save({ review: '', reviewChanged: true });
+    assert.equal(card.hasReview, false);
 }
 
-// L7. Legacy aggregate metadata is ignored: title score and text edits always
-// use the ordinary title writer without touching private episode ratings.
+// L7. Legacy aggregate metadata is ignored: title score and text edits change the
+// title's card without touching private episode ratings.
 {
-    const makeEpisodeSavePage = score => {
+    const makeEpisodeSavePage = () => {
         const page = createLivePage();
         page.currentUser = { uid: 'alice' };
         page.userProfilesMap.set('alice', { displayName: 'Alice', photoURL: 'a.png' });
@@ -443,29 +620,20 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
         }];
         page.filteredMovies = page.movies;
         page.applyFilters = () => {};
-        page.t = key => key;
         page.recentLocalEdits = new Map();
         return page;
     };
-    let genericWrites = 0;
-    globalThis.firebaseManager.getRatingService = () => ({
-        addOrUpdateRating: async () => { genericWrites++; return { id: 'alice_77' }; },
-        updateRatingText: async () => { genericWrites++; return { id: 'alice_77' }; }
-    });
     globalThis.firebaseManager.getSeriesEpisodeRatingService = () => {
         throw new Error('Title editing must not access episode ratings');
     };
-    globalThis.Utils.showToast = () => {};
 
     const stored = { id: 'alice_77', rating: 8, comment: 'old comment' };
-    const commentEdit = makeEpisodeSavePage(8);
-    await commentEdit.saveRating(commentEdit.movies[0].movie, dialogRequest(8, 'new comment', stored));
-    assert.equal(genericWrites, 1, 'Comment edits use the title writer');
+    const commentEdit = makeEpisodeSavePage();
+    commentEdit.showRating(commentEdit.movies[0].movie, dialogRequest(8, 'new comment', stored));
     assert.deepEqual(commentEdit.getMyRating(commentEdit.movies[0]), { rating: 8, comment: 'new comment' });
 
-    const scoreEdit = makeEpisodeSavePage(9);
-    await scoreEdit.saveRating(scoreEdit.movies[0].movie, dialogRequest(9, 'new comment', stored));
-    assert.equal(genericWrites, 2, 'Score edits use the same title writer');
+    const scoreEdit = makeEpisodeSavePage();
+    scoreEdit.showRating(scoreEdit.movies[0].movie, dialogRequest(9, 'new comment', stored));
     assert.deepEqual(scoreEdit.getMyRating(scoreEdit.movies[0]), { rating: 9, comment: 'new comment' });
 }
 
@@ -519,9 +687,6 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
     let repaints = 0;
     globalThis.firebaseManager.getMovieCacheService = () => ({
         // The Firestore documents are the incomplete ones: only local caches are read
-        getBatchCachedMovies: async () => {
-            throw new Error('Hydration must not re-read the incomplete Firestore documents');
-        },
         getLocalCachedMovies: async ids => {
             assert.deepEqual(ids, ['1', '2'], 'Only incomplete films are looked up');
             return { 1: { kinopoiskId: 1, name: 'Local film', posterUrl: 'l.jpg' } };
@@ -573,71 +738,44 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
     );
 }
 
-// H1. A save updates the card at once; a failed write restores only that card.
-// (One press, one write is the shared dialog's lock: tests/ratingDialog.test.cjs.)
+// H1. A rating shows on its card at once; after a failed write only that card goes back.
+// (When the dialog calls these is in tests/ratingDialog.test.cjs.)
 {
     const page = createPage();
     page.currentUser = { uid: 'alice' };
     page.recentLocalEdits = new Map();
     page.renderedMoviesState = new Map();
     page.userProfilesMap.set('alice', { id: 'alice', displayName: 'Alice', photoURL: 'a.png' });
-    page.t = key => key;
     page.applyFilters = () => {};
-    globalThis.Utils.showToast = () => {};
     const original = { movieId: 1, movie: { kinopoiskId: 1, name: 'A' }, rating: 5, myRating: 5, allRaters: [{ userId: 'alice', rating: 5 }] };
     page.movies = [original, { movieId: 2, movie: { kinopoiskId: 2, name: 'B' } }];
     page.filteredMovies = page.movies;
 
-    let writes = 0;
-    let rejectWrite;
-    globalThis.firebaseManager.getRatingService = () => ({
-        addOrUpdateRating: () => {
-            writes++;
-            return new Promise((resolve, reject) => { rejectWrite = reject; });
-        }
-    });
     let profileReads = 0;
     globalThis.firebaseManager.getUserService = () => ({ getUserProfile: async () => { profileReads++; return null; } });
 
-    await page.saveRating(original.movie, dialogRequest(9, 'Great'));
-    assert.equal(writes, 1, 'One save, one background write');
+    const undo = page.showRating(original.movie, dialogRequest(9, 'Great'));
     assert.equal(profileReads, 0, 'The already loaded profile is reused instead of re-read on every save');
     assert.equal(page.movies[0].myRating, 9, 'The card updates optimistically');
 
     // A page arriving while the write is in flight must survive the rollback
     page.movies.push({ movieId: 3, movie: { kinopoiskId: 3, name: 'C' } });
-    rejectWrite(new Error('offline'));
-    await new Promise(resolve => setTimeout(resolve, 0));
+    undo();
     assert.deepEqual(page.movies.map(item => item.movieId), [1, 2, 3], 'Other cards and later pages are kept');
     assert.equal(page.movies[0].myRating, 5, 'The failed card returns to its previous rating');
     assert.equal(page.movies[0].allRaters[0].rating, 5);
+    assert.equal(page.recentLocalEdits.has('1'), false);
+
+    // A film without a card gets one, with a temporary ID until its rating is stored.
+    const film = { kinopoiskId: 7, name: 'New' };
+    const takeOff = page.showRating(film, dialogRequest(8, ''));
+    page.adoptRatingId(film, 'alice_7');
+    assert.equal(page.movies[0].id, 'alice_7');
+    takeOff();
+    assert.deepEqual(page.movies.map(item => item.movieId), [1, 2, 3]);
 }
 
-// H2. Client-only sorts read large pages and render the full list once.
-{
-    const page = createPage();
-    page.currentRequestId = 1;
-    page.CLIENT_SORT_BATCH_SIZE = 40;
-    page.filters.sort = 'title-asc';
-    page.hasMore = true;
-    page.lastMovieDoc = null;
-    page.elements = {};
-    const calls = [];
-    let renders = 0;
-    page.loadNextBatch = async options => {
-        calls.push(options);
-        page.lastMovieDoc = { page: calls.length };
-        page.hasMore = calls.length < 3;
-    };
-    page.refreshFilterOptionsAndRender = () => { renders++; };
-    await page.loadAllForClientSort();
-    assert.equal(calls.length, 3);
-    assert.ok(calls.every(options => options.limit === 40 && options.render === false), 'Bulk pages skip per-page renders');
-    assert.equal(renders, 1, 'The complete list renders once');
-    assert.equal(page.bulkLoading, false);
-}
-
-// H3. Filter option lists are rebuilt only when their values change.
+// H2. Filter option lists are rebuilt only when their values change.
 {
     const page = createPage();
     const list = makeElement();
@@ -658,24 +796,13 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
     const previousGetService = globalThis.firebaseManager.getKinopoiskService;
     const film = (id, name = `Film ${id}`) => ({ kinopoiskId: id, name });
 
-    // Quick answers are on the cards at their first paint.
-    {
-        globalThis.firebaseManager.getKinopoiskService = () => ({
-            scrapeMoviePageRatingsOffscreen: async id => ({ kpRating: 8.4, kpVotes: 10, imdbRating: 7.8, imdbVotes: 20, imdbAnswered: true, id })
-        });
-        const page = createPage();
-        const startedAt = Date.now();
-        const merged = await page.mergeProviderRatingsForPage([film(2950)]);
-        assert.ok(Date.now() - startedAt < RatingsPageManager.PROVIDER_RATINGS_PAINT_WAIT_MS, 'Nothing waits once the answer is in');
-        assert.equal(merged[0].kpRating, 8.4);
-        assert.equal(merged[0].imdbRating, 7.8);
-    }
-
-    // A slow answer does not hold the cards back, and still reaches them after they are in the list.
+    // Cards are drawn with what this browser knows; an answer reaches them however late it is.
     {
         let release;
+        let asked = 0;
         globalThis.firebaseManager.getKinopoiskService = () => ({
             scrapeMoviePageRatingsOffscreen: (id, options) => {
+                asked++;
                 options.onPartial?.({ kpRating: 5.4, kpVotes: 621, imdbRating: 0, imdbVotes: 0, imdbAnswered: false });
                 return new Promise(resolve => { release = resolve; });
             }
@@ -684,13 +811,25 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
         let renders = 0;
         page.applyFilters = () => { renders += 1; };
         const merged = await page.mergeProviderRatingsForPage([film(9147477)]);
-        assert.equal(merged[0].kpRating, 5.4, 'The Kinopoisk rating does not wait for the hidden page');
+        assert.equal(merged[0].kpRating, undefined);
+        assert.equal(asked, 0, 'Only drawn cards are looked up');
+
+        const looking = page.backfillProviderRatings(merged);
+        await sleep(0);
+        await sleep(60);
         assert.equal(renders, 0, 'A film that is not in the list yet has nothing to redraw');
+        assert.equal((await page.mergeProviderRatingsForPage([film(9147477)]))[0].kpRating, 5.4, 'The Kinopoisk rating does not wait for the hidden page');
         page.movies = merged.map(movie => ({ movieId: movie.kinopoiskId, movie }));
         release({ kpRating: 5.4, kpVotes: 621, imdbRating: 5.1, imdbVotes: 2007, imdbAnswered: true });
-        await sleep(RatingsPageManager.PROVIDER_RATINGS_PAINT_WAIT_MS);
-        assert.ok(renders > 0, 'A late answer redraws the list');
+        await looking;
+        await sleep(60);
+        assert.equal(renders, 1, 'A late answer redraws the list');
         assert.equal(page.foundProviderRatings['kp:9147477'].imdbRating, 5.1);
+
+        let reads = 0;
+        page.loadSharedProviderRatings = async () => { reads++; return {}; };
+        await page.backfillProviderRatings(merged);
+        assert.deepEqual([asked, reads], [1, 0], 'A repaint asks nothing about a film already looked up');
     }
 
     // The answer came before the batch: the next render still applies it.
@@ -722,18 +861,45 @@ const doc = (id, seconds, extra = {}) => ({ id: String(id), kinopoiskId: id, las
         assert.equal(persisted[0].imdbChecked, false);
         delete globalThis.RatingsRefreshService;
     }
-
-    // A bulk page for a client-side sort is not painted yet, so it does not wait.
-    {
-        globalThis.firebaseManager.getKinopoiskService = () => ({
-            scrapeMoviePageRatingsOffscreen: () => new Promise(() => {})
-        });
-        const page = createPage();
-        const startedAt = Date.now();
-        await page.mergeProviderRatingsForPage([film(3)], { waitForRatings: false });
-        assert.ok(Date.now() - startedAt < RatingsPageManager.PROVIDER_RATINGS_PAINT_WAIT_MS);
-    }
     globalThis.firebaseManager.getKinopoiskService = previousGetService;
+}
+
+// «Back» from a film: this tab kept the whole list, other visits start with the copy's first page.
+{
+    const kept = new Map();
+    globalThis.sessionStorage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) };
+    const local = chrome.storage.local;
+    const read = [];
+    const film = id => ({ movieId: id, rating: 7, allRaters: [], movie: { kinopoiskId: id, name: `Film ${id}`, persons: ['heavy'] } });
+    chrome.storage.local = { get: async keys => {
+        read.push(...[].concat(keys));
+        return keys[0] === 'user' ? { user: { uid: 'alice' } } : { ratings_cache_alice: { ratings: [film(1)], timestamp: 5 } };
+    } };
+    const open = async count => {
+        const page = createPage();
+        Object.assign(page, { BATCH_SIZE: 12, firstBatchSize: count, page: { showContent() {} }, loadSharedProviderRatings: async () => ({}), applyFilters() {}, populateYearFilter() {}, populateGenreFilter() {} });
+        await page.loadCachedRatings();
+        return page;
+    };
+
+    const left = createPage();
+    Object.assign(left, { BATCH_SIZE: 12, currentUser: { uid: 'alice' }, movies: Array.from({ length: 30 }, (_, index) => film(index + 1)) });
+    left.keepLeftList();
+    assert.equal(kept.get('ratings_left').includes('heavy'), false, 'without what only the film\'s own page shows');
+
+    const back = await open(24);
+    assert.equal(back.movies.length, 24, 'as many as the place needs, at once');
+    assert.equal(read.includes('ratings_cache_alice'), false);
+    assert.equal((await open(12)).movies.length, 1, 'a visit of its own: the first page');
+
+    kept.set('ratings_left', kept.get('ratings_left').replace('"uid":"alice"', '"uid":"bob"'));
+    assert.equal((await open(24)).movies.length, 1, 'the list of another account is not shown');
+
+    left.movies = left.movies.slice(0, 12);
+    kept.clear();
+    left.keepLeftList();
+    assert.equal(kept.size, 0, 'the first page alone is in the copy already');
+    chrome.storage.local = local;
 }
 
 console.log('Ratings page state tests passed');

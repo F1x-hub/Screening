@@ -14,6 +14,13 @@
   path, and content scripts and host pages must not get one. Comments are capped at 500
   characters and reviews at 5000; `RatingConfig` loads before `RatingService`; compact caches keep
   only `hasReview` and `reviewLength`, and Movie Details owns full review reads and editing.
+- A person's ratings have one reader, `RatingService.loadUserRatings(uid)`: the copy
+  `profile_cache_ratings_{uid}` plus three light requests side by side (changed by `updatedAt`, edited
+  by `contentUpdatedAt`, the count); another count means a full read. So every write to a rating sets one
+  of these two fields, and a score is never looked up by a document ID (half of the records have a
+  legacy one). `followScores(uid, draw)` gives the kept scores and then the current ones,
+  `getScores(uid)` the current ones; ratings are public, so neither waits for the sign-in.
+  `invalidateRatingsCache(uid, changed)` puts a change into the copy.
 - A rating's `createdAt` is `request.time` on create and never changes; a legacy rating without it
   may gain it once as the server time (`keepsRatingCreatedAt`). `RatingService.addOrUpdateRating`
   is its only writer, so streaks and seasonal achievements cannot be back-dated.
@@ -32,53 +39,81 @@
   without replacing a complete title, poster or description with an empty or partial one, so a
   rated film never becomes an aggregate-only document. `cacheMovie(movie, true)` writes metadata
   even before the first rating's trigger has set `hasCommunityRating`.
-- `getMoviesByAvgRating` keeps `orderBy(documentId())` as its tie-breaker. Legacy documents
-  without `lastRatingUpdatedAt` are merged into the first page from the cached
-  `getMissingSortFieldMovies()` scan.
+- `getMoviesByAvgRating` orders ties by `__name__`. Legacy documents without
+  `lastRatingUpdatedAt` are merged into the first page (`getMissingSortFieldMovies()`): the look
+  through all rated films (`getRatedScan()`, kept for 12 hours) finds their IDs.
+- `cacheMovie()` keeps this browser's copy even when the shared document cannot be read or written,
+  and a film without its cast (one rated from a list) never replaces a fuller copy. The SDK runs with
+  `ignoreUndefinedProperties`: without it one `undefined` field failed the whole write.
 
-### Ratings page
-
-- `ratings.js` enriches each page with one `RatingService.getMovieRatingsBatch()` call, never a
-  per-film loop. Only the `date` and `avg` sorts are ordered by Firestore (`avg-rating-desc` is
-  forced while the average-range filter is on); my rating, title and year load every page and
-  sort on the client, where ties compare movie IDs as strings to match `orderBy(documentId())`.
-  Sort keys split at their last `-`.
-- Rating writes must not delete `ratings_cache_{uid}`: `invalidateRatingsCache()` removes only
-  `recent_ratings_cache`. Live updates insert new films directly only on the default newest-first
-  view near the top of a visible tab; otherwise they wait behind `#ratingsLivePill`, so the grid
-  never shifts under the user.
-- Controls use `click` and keyboard handlers, never `mousedown` alone. "Edit rating" opens the
-  shared rating dialog; the page's save updates the card at once and writes in the background,
-  and a failed write rolls back only its card. `myRating`/`myComment` belong to the signed-in user, `rating`/`comment`
-  to the featured rater.
-- The old exploration ("sphere") view is gone: `tests/ratingsPageContract.test.js` keeps it out,
-  and the service worker deletes its retired poster cache. Do not bring it back from old notes.
+- `RatingService.saveRequest()` is the one way the dialog's choice becomes a write: texts alone go
+  through `updateRatingText`, a score through `addOrUpdateRating`, where a `null` comment keeps the
+  stored one. An untouched text is never sent. `RatingDialog.remove()` is the one way to delete a
+  rating: it is off the page at once and back after a failure. `getRating()` throws when the database
+  did not answer; `null` means there is no rating.
 
 ### Other collections
 
 - Unrated films are never written to Firestore: their metadata and parsed KP/IMDb ratings live in
   `local_movie_cache_{kinopoiskId}` and are promoted on the first rating. Such a record may hold
   ratings without a film, so `getCachedMovie` ignores one without a title.
-- Bookmarks: `FavoriteService` (`favorites`) is the only source; `WatchlistService` and
-  `WatchingService` are deprecated and their pages only redirect. Statuses are `watching`,
-  `plan_to_watch`, `watched`; «Избранное» is the `isFavorite` mark on top of one. A stored legacy
+- Bookmarks: `FavoriteService` (`favorites`) is the only source; nothing reads the old `watchlist`
+  and `watching` collections, and their pages only redirect. Statuses are `watching`,
+  `plan_to_watch`, `watched` or `null`; «Избранное» is the `isFavorite` mark, independent of it, and
+  a record with neither is deleted. The ID is `{uid}_{movieId}` with a numeric `movieId`. Changes go
+  only through `setStatus`, `clearStatus` and `setFavorite`, which keep everything else in the
+  record and answer `{ bookmark, previous }`; `restoreBookmark(previous)` is the undo. A stored legacy
   `favorite` status reads everywhere as `watched` + heart (`FavoriteService.normalizeBookmark`,
-  `matchesList`); `getFavorites(uid, 'watched')` also queries that status, `'favorite'` and
-  `'all'` read every bookmark and filter in memory. Writes never store `favorite` again
-  (`updateStatus` maps it). Consumers (Bookmarks, MovieCard, Ratings, News «Моё», Movie Details)
-  read the heart from `isFavorite` and treat a leftover `favorite` status as watched + heart. Views with many cards read bookmark
-  states once with `getBookmarksBatch(userId, movieIds)` and fall back to `false` when signed out
-  or on failure.
-- One-time moves `migrateLegacyFavorites` and `migrateRatedToWatched` (Bookmarks starts both
-  after load) run once per account, not per computer: done is the field `favoriteMark` /
-  `ratedToWatched` in `users/{uid}/settings/migrations`, written only after every batch, so a
-  failed run repeats. The `chrome.storage.local` keys (`bookmarks_favorite_mark_migrated_v1_`,
-  `bookmarks_rating_watched_migrated_v1_` + uid) are only a cache of it. An unreadable account
+  `matchesList`), and no write stores it again; `getFavorites(uid, 'watched')` also queries that
+  status, `'favorite'` and `'all'` read every bookmark and filter in memory. Views with many cards read
+  bookmark states once with `getBookmarksBatch(userId, movieIds)` and fall back to `false` when
+  signed out or on failure.
+- Copies: `bookmarks_cache_{uid}` and `collections_cache_{uid}` (`{ [list], timestamp, changedAt }` in
+  `chrome.storage.local`) are what Bookmarks draws first and the Calendar tracks. Every write to
+  `favorites` or a collection, on any page, changes the copy too (`FavoriteService.changeCopy`); a
+  list just read becomes the copy only when nothing changed since the read began (`keepCopy`). A
+  copy without its list means «read it whole». What a page draws is `readCopy`, which lays the changes
+  still waiting to be written over the copy (`withKept`); `storedCopy` is the copy alone, for
+  comparing with the database. `refreshCopy(uid)` reads the bookmarks again when the copy
+  is an hour old or the database counts another number in «Смотрю» or «Буду смотреть» (no index
+  answers what changed since). One-time moves write through `commitMove`, which
+  ages the copy first, so a move cut by leaving the page is not hidden for an hour.
+- Lists of films never download whole `movies` documents (up to 110 KB each): they take
+  `MovieCacheService.getFilmCards(ids)` or the queries of `MovieCacheService` (`RATED_FIELDS`), REST
+  reads of named fields (`firebaseManager.readFields` by ID, `queryFields` with filters, an order and
+  pages; only collections anyone may read, no sign-in is sent, times arrive as ISO text). They throw
+  when the database did not answer; a film without a document is absent from the answer. A new pair
+  of filter and order needs an index in `rules/firestore.indexes.json` and its own deployment.
+- The films of a whole rating history (Profile, achievements, «Сеанс года») come from
+  `MovieCacheService.getLibraryFilms(ids)`: compact copies `slim_movie_<id>` (`LIBRARY_FIELDS`; actors
+  after the tenth keep only `id`) serve for a month, the films without one are read in parts of 50, and
+  each part is kept as it comes. `withCommunity` adds `ratingsSum` and `ratingsCount` no older than
+  12 hours. A page that needs another field adds it to `LIBRARY_FIELDS`; copies written before that
+  lack it for up to a month.
+- Reads: `FirebaseManager.askTheServer()` sends every `get()` to the server. It brings an answer or
+  throws `unavailable`: at once without internet, else after about 8 s of repeats over a new
+  connection. That error is a failure, never an empty list, and is not cached; services that
+  swallow it take `{ throwOnError: true }` (`getFavorites`, `getCollections`, `getUserProfile`).
+  Listeners are outside this rule: an empty snapshot with `metadata.fromCache` means that the server
+  was not reached. Test: `tests/firestoreReads.test.cjs`.
+- Changes shown before they are stored are written through `FavoriteService.write()` (bookmarks) and
+  `writeInCollection()`. Each is kept in `localStorage` (`bookmark_changes_v1_{uid}`) until the server
+  has it, and the next page of the extension finishes what a closed one left (`finishKept()`, which
+  reads wait for); Web Locks tell whether the page that made the change is still open. Ratings do
+  the same with the dialog's draft (`rating_draft_v1_{uid}_{movieId}`, `RatingService.finishSaves()`).
+  Never start such a write past them. A press before the sign-in is confirmed is kept for the saved
+  account and written after it. Changes of one film go one after another
+  (`FavoriteService.inTurn`); a change of many films is one write (`changeMany`, `restoreMany`,
+  `setInCollection`), whose answer carries the records «Отменить» puts back.
+- One-time moves `migrateLegacyFavorites`, `migrateRatedToWatched` and `migrateNumericIds`
+  (Bookmarks starts them after load) run once per account, not per computer: done is a field per
+  move (`FavoriteService.MIGRATIONS`) in `users/{uid}/settings/migrations`, written only after every
+  batch, so a failed run repeats. The `chrome.storage.local` keys are only a cache of it. An unreadable account
   document makes the move wait (a rerun elsewhere would bring back titles the user removed). A
   `permission-denied` refusal (unapproved account) is remembered in `chrome.storage.session`
   (`bookmarks_migration_denied_v1`) and not retried until the browser restarts.
 - «Оценка → Просмотрено»: after a saved title rating `RatingService.applyBookmarkRule` calls
-  `FavoriteService.applyRatingRule` (`statusAfterRating`: no bookmark or «Буду смотреть» →
+  `FavoriteService.applyRatingRule` (`statusAfterRating`: no status or «Буду смотреть» →
   «Просмотрено»; «Смотрю» and «Просмотрено» stay), fires `bookmarks:changed` with
   `source: 'rating'` and shows a toast with «Отменить» (`undoRatingRule`). It never throws into
   the rating save.
@@ -100,7 +135,9 @@
   (`OWN_COMMENT_REACTION`), and `CommentReactionBar.render({ readOnly })` shows the viewer's own
   review as counts only, hidden while empty.
 - Users: a new `users/{uid}` document must carry `approvalStatus: 'pending'` and `isAdmin: false`
-  (a missing field would count as legacy-approved), and users cannot change either. Pending and
+  (a missing field would count as legacy-approved), and users cannot change either. A sign-in only
+  creates a missing profile (`UserService.ensureUserProfile`, in a transaction) and never writes an
+  existing one: the name and the photo there are the user's, not Google's. Pending and
   rejected users are signed out at every auth entry point. Writes to ratings, lists, collections
   and movies require `isApprovedUser()`. Other users' profiles include `email` and are readable
   only by approved users and admins.

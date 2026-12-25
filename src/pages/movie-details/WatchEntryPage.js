@@ -35,7 +35,7 @@
             const before = global.document?.getElementById('minimizeVideoBtn');
             const host = before?.parentElement;
             if (host && global.PlayerDiagnosticsPanel) this.playerDiagnosticsPanel ||= new global.PlayerDiagnosticsPanel({
-                host, before, playerHost: this.elements?.videoContainer
+                host, before, playerHost: this.elements?.videoContainer, sourceName: id => this.parserRegistry?.get?.(id)?.name
             });
             const playerModal = global.document?.getElementById('videoPlayerModal');
             const playerStage = global.document?.getElementById('playerStage');
@@ -93,7 +93,7 @@
                 container,
                 onWatch: async value => {
                     if (value && this.getWatchInnerValues().includes(value)) this.activeSourceValue = value;
-                    await this.handleWatchClick();
+                    await this.handleWatchClick({ keepSelection: true });
                 },
                 onTorrent: () => this.toggleTorrentPanel()
             });
@@ -191,7 +191,7 @@
             this.setPlayerSourceState('unavailable', {
                 // The source plays, only not this episode: no automatic move to another source.
                 reason: 'episode-unavailable',
-                message: global.PlayerLocale?.t?.('episode_unavailable', {}, 'Источник не смог открыть эту серию.') || 'Источник не смог открыть эту серию.',
+                message: text('episode_unavailable', null, 'Источник не смог открыть эту серию.'),
                 onRetry: () => this.changeVideoSource(`parser:${parserId}`)
             });
             return false;
@@ -492,16 +492,20 @@
             const name = [...(button?.childNodes || [])]
                 .filter(node => !node.classList?.contains('source-btn__state'))
                 .map(node => node.textContent).join('');
-            const text = name.replace(/\s+/g, ' ').split('—')[0].trim();
-            return text || 'источник';
+            return name.replace(/\s+/g, ' ').split('—')[0].trim() || text('source', null, 'Источник');
         },
         notifySourceSwitch(fromValue, toValue, attemptNumber, total, reason = null) {
             if (typeof global.Utils?.showToast !== 'function') return;
             // A film that played and then stopped continues on the next source.
+            const names = { from: this.sourceLabel(fromValue), to: this.sourceLabel(toValue), number: attemptNumber, total };
             const message = FRAME_FAILURE_REASONS.has(reason)
-                ? `«${this.sourceLabel(fromValue)}» остановился — продолжаем на «${this.sourceLabel(toValue)}» с того же места`
-                : `«${this.sourceLabel(fromValue)}» не запустился — пробуем «${this.sourceLabel(toValue)}» (${attemptNumber} из ${total})`;
-            global.Utils.showToast(message, 'info', 4000);
+                ? text('source_switched', names, '«{from}» остановился. Продолжаем на «{to}» с того же места.')
+                : this.lacksEpisode(fromValue)
+                    ? text('source_next_episode', names, 'На «{from}» этой серии нет. Пробуем «{to}» ({number} из {total}).')
+                    : text('source_next', names, '«{from}» не запустился. Пробуем «{to}» ({number} из {total}).');
+            // Dead sources follow each other within seconds: only the newest notice stays.
+            this.watchSwitchToast?.dismiss();
+            this.watchSwitchToast = global.Utils.showToast(message, 'info', 4000);
         },
         async resolveWatchSource() {
             const movieId = this.selectedMovie?.kinopoiskId;
@@ -566,13 +570,19 @@
             while (!finished && !isDecided()) {
                 if (!foundAt && this.getWatchInnerValues().some(value => value.startsWith('parser:'))) foundAt = Date.now();
                 if (Date.now() >= (foundAt ? Math.min(deadline, foundAt + WATCH_SOURCE_BETTER_WAIT_MS) : deadline)) break;
-                await new Promise(resolve => setTimeout(resolve, WATCH_SOURCE_POLL_MS));
+                // An answer wakes the wait at once and goes into the list; the timer keeps the deadlines.
+                const isAnswered = await new Promise(resolve => {
+                    this.onSourceAnswer = () => resolve(true);
+                    setTimeout(resolve, WATCH_SOURCE_POLL_MS);
+                });
+                if (isAnswered) this.populateSourceSelector?.();
             }
+            this.onSourceAnswer = null;
             // Past the limit only a found source may start: with none found yet the viewer
             // waits for the verdict.
             if (!finished && !this.getWatchInnerValues().some(value => value.startsWith('parser:'))) await probe;
-            // Answers of the last moment reach the list on its next repaint.
-            if (finished) await new Promise(resolve => setTimeout(resolve, WATCH_SOURCE_POLL_MS));
+            // The list is repainted with a delay: the answers of the last moment go into it now.
+            if (finished) this.populateSourceSelector?.();
         },
         /**
          * Nothing found. Without a network (or with every search failed) that says nothing
@@ -582,15 +592,19 @@
         showNoWatchSource() {
             const container = this.elements?.videoContainer;
             if (!container || !global.PlayerSourceLifecycle) return;
-            const offline = this.isWatchNetworkDown();
+            const special = this.playbackController?.getSelection?.()?.seasonNumber === 0;
+            const offline = !special && this.isWatchNetworkDown();
             const series = !this.isTorrentMovie?.();
-            const message = offline
+            const message = special
+                ? text('no_special_source', null, 'Спецвыпусков в онлайн-источниках нет.')
+                : offline
                 ? text('sources_offline', null, 'Источники не ответили. Проверьте интернет и нажмите «Повторить».')
                 : series
                     ? text('no_watch_source_series', null, 'Этого сериала нет ни в одном источнике.')
                     : text('no_watch_source', null, 'Этого фильма нет ни в одном источнике.');
             global.PlayerSourceLifecycle.setState(container, 'unavailable', {
-                message, actions: this.getWatchTorrentAction(), onRetry: () => this.restartWatchSearch()
+                message, actions: this.getWatchTorrentAction(),
+                ...(special ? {} : { onRetry: () => this.restartWatchSearch() })
             });
         },
         /** No network, or every source's search failed or timed out. */
@@ -610,12 +624,18 @@
         showWatchRunExhausted(silent = []) {
             const container = this.elements?.videoContainer;
             this.watchRunSummaryRequestId = this.sourceSwitchRequestId;
+            this.watchSwitchToast?.dismiss();
             if (!container || !global.PlayerSourceLifecycle) return;
             this.silenceDeadPlayerFrame?.();
             const offline = this.isWatchNetworkDown();
+            const tried = [...(this.watchSourceRun?.attempted || [])];
+            const lacking = tried.filter(value => this.lacksEpisode(value)).length;
             const message = offline
                 ? text('no_source_started_offline', null, 'Ни один источник не запустился: нет подключения к интернету.')
-                : text('no_source_started', null, 'Ни один источник не запустился.');
+                : !lacking ? text('no_source_started', null, 'Ни один источник не запустился.')
+                    : lacking === tried.length
+                        ? text('no_source_has_episode', null, 'Этой серии нет ни в одном проверенном источнике.')
+                        : text('some_sources_lack_episode', null, 'Часть источников не запустилась, а на других этой серии нет.');
             const actions = silent.map(value => ({
                 label: text('open_source', { source: this.sourceLabel(value) }, 'Открыть «{source}»'), action: 'open-source',
                 onClick: () => {
@@ -633,6 +653,7 @@
             const movieId = String(this.selectedMovie?.kinopoiskId ?? '');
             if (!movieId) return false;
             this.watchFailedSources?.delete(movieId);
+            this.watchMissingEpisodes = null;
             global.BaseParserService?.clearFailedEmbedHosts?.();
             this.parserRegistry?.getAll?.().forEach(parser => {
                 parser.clearCache?.();
@@ -648,7 +669,7 @@
             // The source that failed last is no choice of the viewer's.
             this.activeSourceValue = null;
             this.populateSourceSelector?.();
-            return this.handleWatchClick();
+            return this.handleWatchClick({ keepSelection: true });
         },
         observePlayerMetrics(state, { requestId, parserId = null, reason = state } = {}) {
             const attempt = this.playerMetricsAttempt;
@@ -665,7 +686,7 @@
                 this.playerMetricsDispose = global.PlayerMetrics?.attach?.(video, {
                     providerId, startAt: attempt.startAt, isCurrent
                 });
-                // An extension-owned video (Seasonvar, AnimeGo, HDRezka): its settled height.
+                // An extension-owned video (Seasonvar, AnimeGo): its settled height.
                 this.sourceQualityDispose?.();
                 this.sourceQualityDispose = global.SourceQualityMemory?.watchVideo?.(video,
                     height => this.noteSourceQuality(providerId, height), { isCurrent }) || null;
@@ -718,10 +739,6 @@
                 status, resource, isCurrent, manual: this.manualRefreshRequestId === requestId,
                 refresh: async ({ isCurrent: tokenCurrent }) => {
                     if (!tokenCurrent()) return false;
-                    const runtime = this.playbackController?.getRuntimeState?.();
-                    if (runtime?.progressConfidence === 'RELIABLE' && matches(runtime.mediaIdentity) && Number.isFinite(runtime.currentTime)) {
-                        this.playbackController.updateSelection({ initialTimestamp: runtime.currentTime });
-                    }
                     const pending = this.forceResearchSources(`parser:${parserId}`, parserId);
                     owned.requestId = this.sourceSwitchRequestId;
                     return pending;
@@ -769,16 +786,8 @@
                         return false;
                     }
                     this.notifySourceSwitch(failed.value, next, run.attempted.size + 1, ordered.length, failed.reason);
-                    void global.PlayerMetrics?.record('fallback', { providerId: global.PlayerDiagnostics?.safeSourceId(failed.value) || 'unknown', reason: failed.reason });
-                    const selection = this.playbackController?.getSelection?.();
-                    const runtime = this.playbackController?.getRuntimeState?.();
-                    const identity = runtime?.mediaIdentity;
-                    if (runtime?.progressConfidence === 'RELIABLE' && identity && selection
-                        && String(identity.kinopoiskId) === String(selection.kinopoiskId)
-                        && identity.seasonNumber === selection.seasonNumber && identity.episodeNumber === selection.episodeNumber
-                        && Number.isFinite(runtime.currentTime) && runtime.currentTime > 0) {
-                        this.playbackController.updateSelection({ initialTimestamp: runtime.currentTime });
-                    }
+                    if (!this.lacksEpisode(failed.value)) void global.PlayerMetrics?.record('fallback',
+                        { providerId: global.PlayerDiagnostics?.safeSourceId(failed.value) || 'unknown', reason: failed.reason });
                     this.showWatchSourceSwitching(next);
                     run.pendingFailure = null;
                     const changed = await this.changeVideoSource(next);
@@ -789,8 +798,8 @@
                         continue;
                     }
                     if (changed) return true;
-                    // It did not mount (nothing found, a load error): the next one, if the
-                    // run is still the viewer's.
+                    // It did not mount (nothing found, a load error, no such episode): the next
+                    // one, if the run is still the viewer's.
                     failed = { value: next, requestId: run.requestId, reason: 'unavailable' };
                 }
             } finally {
@@ -821,6 +830,20 @@
             if (!this.watchFailedSources.has(movieId)) this.watchFailedSources.set(movieId, new Set());
             this.watchFailedSources.get(movieId).add(value);
         },
+        /**
+         * Sources that play the title, only not the chosen episode, in this page session: no
+         * failure of theirs, but a run says so and «Попробовать другой источник» passes them by.
+         */
+        noteEpisodeMissing(value) {
+            (this.watchMissingEpisodes ||= new Set()).add(this.episodeAt(value));
+        },
+        lacksEpisode(value) {
+            return Boolean(this.watchMissingEpisodes?.has(this.episodeAt(value)));
+        },
+        episodeAt(value) {
+            const selection = this.playbackController?.getSelection?.();
+            return [value, selection?.kinopoiskId, selection?.seasonNumber, selection?.episodeNumber].join();
+        },
         scheduleTimeoutFallback(value, requestId) {
             clearTimeout(this.watchTimeoutFallbackTimer);
             const next = this.peekNextWatchSource(value);
@@ -843,12 +866,13 @@
                 void this.handleWatchSourceFailure(value, requestId, 'stalled');
             }, TIMEOUT_FALLBACK_GRACE_MS);
         },
-        /** A new run without the sources that already failed for this title in this page session. */
+        /** A new run without the sources that already failed, or lack the episode, in this page session. */
         tryOtherWatchSource() {
             if (!this.proPlayerEnabled || this.watchRoomController?.room) return;
             const movieId = String(this.selectedMovie?.kinopoiskId ?? '');
             const run = global.WatchSourcePolicy.createRun(movieId);
             for (const failed of this.watchFailedSources?.get(movieId) || []) run.attempted.add(failed);
+            for (const value of this.getWatchInnerValues()) if (this.lacksEpisode(value)) run.attempted.add(value);
             this.watchSourceRun = run;
             void this.handleWatchSourceFailure(this.activeSourceValue, this.sourceSwitchRequestId, 'explicit-alternative');
         }
@@ -859,12 +883,15 @@
         Manager.prototype.handleWatchClick = async function(...args) {
             if (!this.proPlayerEnabled) return watch.apply(this, args);
             if (this.watchActivationPending) return false;
-            this.watchActivationPending = true;
+            const press = this.watchActivationPending = {};
             try { return await watch.apply(this, args); }
             finally {
-                this.watchActivationPending = false;
-                this.watchSearching = false;
-                this.syncWatchEntry();
+                // A press whose window was closed (closeVideoModal) leaves the state to the next one.
+                if (this.watchActivationPending === press || !this.watchActivationPending) {
+                    this.watchActivationPending = false;
+                    this.watchSearching = false;
+                    this.syncWatchEntry();
+                }
             }
         };
     };

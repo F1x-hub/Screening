@@ -6,6 +6,7 @@
  */
 
 import { countryCode, filmCountries, isHistoricalCountry } from '../../shared/data/countries.js';
+import { titleMatcher } from '../../shared/utils/titleSearch.js';
 
 export const PINNED_LIMIT = 5;
 export const LIKED_RATING = 8;
@@ -120,7 +121,6 @@ export function activityLevel(count) {
 }
 
 /** A title's genres by lower-case name: a name repeated in another case counts once. */
-/** A title's genres by lower-case name. */
 export function genreNames(movie) {
     const names = new Map();
     for (const genre of Array.isArray(movie?.genres) ? movie.genres : []) {
@@ -294,20 +294,12 @@ export function sortFilms(films = [], order = 'best') {
     return [...films].sort(compare);
 }
 
-function searchable(text) {
-    return String(text ?? '').toLowerCase().replaceAll('ё', 'е');
-}
-
-/** Ratings whose title, in any of its known names, holds every word of the query; «е» finds «ё». */
+/** Ratings whose title, in any of its known names, holds the query. */
 export function searchRatings(ratings = [], movies = {}, query = '') {
-    const words = searchable(query).split(/\s+/).filter(Boolean);
-    if (!words.length) return [...ratings];
+    const matches = titleMatcher(query);
     return ratings.filter(rating => {
         const movie = movieFor(movies, rating.movieId);
-        return [movie?.name, movie?.alternativeName, movie?.enName, movie?.originalName, rating.movieTitle].some(name => {
-            const text = searchable(name);
-            return words.every(word => text.includes(word));
-        });
+        return matches(movie?.name, movie?.alternativeName, movie?.enName, movie?.originalName, rating.movieTitle);
     });
 }
 

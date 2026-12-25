@@ -7,7 +7,8 @@ async function run() {
     global.window = dom.window;
     global.document = dom.window.document;
     global.chrome = { runtime: { getURL: path => `chrome-extension://test/${path}` } };
-    global.Utils = { extractKinopoiskId: value => value?.kinopoiskId || value?.movieId || null };
+    const { filmTitles, filmUrl, formatDecimal, genreNames } = require('../src/shared/utils/Utils.js');
+    global.Utils = { filmTitles, filmUrl, formatDecimal, genreNames, extractKinopoiskId: value => value?.kinopoiskId || value?.movieId || null };
     window.i18n = { get: key => key, currentLocale: 'ru' };
     const { MovieCard } = require('../src/shared/components/MovieCard.js');
     global.MovieCard = MovieCard;
@@ -30,8 +31,8 @@ async function run() {
     const assertBadges = (card, kp, imdb) => {
         assert.equal(card.dataset.kpRating, String(kp));
         assert.equal(card.dataset.imdbRating, String(imdb));
-        assert.match(card.querySelector('.mc-badge-kp').textContent, new RegExp(String(kp).replace('.', '\\.')));
-        assert.match(card.querySelector('.mc-badge-imdb').textContent, new RegExp(String(imdb).replace('.', '\\.')));
+        assert.match(card.querySelector('.mc-badge-kp').textContent, new RegExp(String(kp).replace('.', ',')));
+        assert.match(card.querySelector('.mc-badge-imdb').textContent, new RegExp(String(imdb).replace('.', ',')));
         assert.equal(card.querySelector('.mc-badge-loading'), null);
         assert.equal(card.querySelector('.mc-badge-unavailable'), null);
     };

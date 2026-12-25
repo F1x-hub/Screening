@@ -73,7 +73,6 @@ async function verifyMatrix(browser) {
 
             await page.screenshot({ path: path.join(output, `${theme}-${width}.png`), fullPage: true, animations: 'disabled' });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal overflow');
-            assert.equal(await page.locator('.settings-actions-footer').evaluate(footer => [...footer.children].every(button => button.scrollWidth <= button.clientWidth)), true, 'footer labels remain readable');
             assert.equal(await page.locator('.updates-action-buttons').evaluate(row => [...row.querySelectorAll('button:not([hidden])')].every(button => button.scrollWidth <= button.clientWidth)), true, 'update action labels remain readable');
 
             await emit(page, "state.components.mediaPlayerSuite.waitingFor = [{ id: 'playback', label: 'A video is playing' }];");
@@ -187,22 +186,24 @@ async function verifyExtensionInstall(browser) {
         [true, [{ id: 'starting', label: 'starting' }], 'Обновление ждёт, пока закончится: расширение запускается.', false]
     ]) {
         const { page, errors } = await mount(browser, { hub: hubState(), activePane: 'updates' });
-        await page.evaluate(({ confirmed, next, update }) => {
-            fixture.confirmations = [];
-            window.ConfirmDialog = { confirm: async options => { fixture.confirmations.push(options.message); return confirmed; } };
+        await page.evaluate(({ next, update }) => {
             fixture.hubAnswers.check = () => ({ ok: true, state: next });
             fixture.hubAnswers.update = new Function('return ' + update)();
             fixture.hubState = next;
-        }, { confirmed, next: available(), update: busyThenStarted(reasons) });
+        }, { next: available(), update: busyThenStarted(reasons) });
         await page.locator('#extensionUpdateInstallBtn').click();
+        const question = page.getByRole('alertdialog');
+        // Only playback can be waved through.
+        if (reasons[0].id !== 'starting') {
+            assert.match(await question.textContent(), /1\.9\.0/);
+            await question.locator(`[data-confirm-dialog="${confirmed ? 'confirm' : 'cancel'}"]`).click();
+        }
         await installIdle(page);
         await page.waitForFunction(text => document.querySelector('#extensionUpdateInstallStatus').textContent === text, expected);
         const calls = await actions(page);
         assert.deepEqual(calls.map(call => call.command), forced ? ['check', 'update', 'update'] : ['check', 'update']);
         if (forced) assert.deepEqual(calls[2], { command: 'update', force: true });
-        const asked = await page.evaluate(() => fixture.confirmations);
-        assert.equal(asked.length, reasons[0].id === 'starting' ? 0 : 1, 'only playback can be waved through');
-        if (asked.length) assert.match(asked[0], /1\.9\.0/);
+        await question.waitFor({ state: 'hidden' });
         assert.deepEqual(errors, []);
         await page.close();
     }
@@ -231,12 +232,18 @@ async function verifyExtensionInstall(browser) {
         await page.close();
     }
     {
-        // The automatic update toggle saves with the page, through the client.
+        // Automatic updates switch at once, through the client; refused, the switch goes back.
         const { page, errors } = await mount(browser, { hub: hubState(), activePane: 'updates' });
-        await page.locator('#extensionAutoUpdateToggle').evaluate(toggle => { toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true })); });
-        await page.locator('#saveBtn').click();
-        await page.waitForFunction(() => fixture.hubCalls.some(call => call.command === 'setAutoUpdate'));
-        assert.deepEqual((await actions(page)).filter(call => call.command === 'setAutoUpdate'), [{ command: 'setAutoUpdate', value: false }]);
+        const toggle = page.locator('#extensionAutoUpdateToggle');
+        const press = () => toggle.locator('..').click();
+        await press();
+        await page.waitForFunction(() => fixture.hubState.autoUpdate === false);
+        assert.equal(await toggle.isChecked(), false);
+        await page.evaluate(() => { fixture.hubAnswers.setAutoUpdate = { ok: false, code: 'HUB_FAILING' }; });
+        await press();
+        await page.locator('.utils-toast').waitFor();
+        assert.equal(await toggle.isChecked(), false);
+        assert.deepEqual(await actions(page), [{ command: 'setAutoUpdate', value: false }, { command: 'setAutoUpdate', value: true }]);
         assert.deepEqual(errors, []);
         await page.close();
     }
@@ -340,6 +347,6 @@ async function verifyRealClient() {
         await verifyExtensionInstall(browser);
         await verifyStaleReplies(browser);
         await verifyRealClient();
-        console.log('PASS Settings updates pane in Chromium: hub and player cards, commands, hub missing, absent/repair/failed player, playback override, restart, journal, Save toggle, stale replies, real client in an unpacked extension, dark/light × 1280/375');
+        console.log('PASS Settings updates pane in Chromium: hub and player cards, commands, hub missing, absent/repair/failed player, playback override, restart, journal, automatic updates, stale replies, real client in an unpacked extension, dark/light × 1280/375');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

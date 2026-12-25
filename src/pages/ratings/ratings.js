@@ -1,6 +1,8 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import { getTimestamp } from '../../shared/utils/dateUtils.js';
 import { buildProviderRatingCache, mergeProviderRatingsIntoMovies } from '../../shared/utils/providerRatings.js';
+import { nextPicture } from '../../shared/utils/repaint.js';
+import { titleMatcher } from '../../shared/utils/titleSearch.js';
 import { getRatingTheme } from '../../shared/config/franchiseRatingThemes.js';
 import { getRatingIconMarkup } from '../../shared/components/RatingIcons.js';
 
@@ -12,10 +14,12 @@ const REMOVE_ICON = globalThis.Icons?.CLOSE || '×';
  */
 class RatingsPageManager {
     static CACHE_KEY_PREFIX = 'ratings_cache_';
-    // Kinopoisk's GraphQL answers a page of films in about this long, so most cards
-    // can paint once, with their real values.
-    static PROVIDER_RATINGS_PAINT_WAIT_MS = 400;
+    static LEFT_LIST_KEY = 'ratings_left';
     static PROVIDER_RATINGS_CONCURRENCY = 6;
+    /** The next films are asked for, or drawn, this far ahead of the scroll. */
+    static LOAD_AHEAD_PX = 1200;
+    /** Cards are drawn this many at a time, as many as fill a window: the more of them, the later a press is answered. */
+    static SHOWN_STEP = 15;
 
     constructor() {
         this.filters = {
@@ -37,9 +41,7 @@ class RatingsPageManager {
         this.allUsers = []; // Store all users who have rated movies
         this.userProfilesMap = new Map(); // Store user profiles for display name formatting
         this.fetchedProfileIds = new Set(); // Profile IDs already fetched from Firestore this session
-        this.availableCollections = []; // Store for menu
         this.renderedMoviesState = new Map(); // Store rendered movie signatures for diffing
-        this.cardActions = null; // MovieCardActions, created on first use
         // Live updates (newest rated movies listener + revalidation on return)
         this.liveUnsubscribe = null;
         this.liveSeenTimestamps = null; // movieId -> lastRatingUpdatedAt ms; null until the baseline snapshot
@@ -49,18 +51,21 @@ class RatingsPageManager {
         this.applyingLive = false;
         this.lastRevalidateAt = 0;
         this.cacheSnapshot = null; // { timestamp, ids } of the cached first screen
-        this.nextBatchPromise = null;
+        this.loadedQuery = null; // what the server was asked for; null before the first load
+        this.isOutdated = false; // the cards on the screen are in the order chosen before
+        this.allFilms = { total: 0, years: [], genres: [] }; // the loaded films are a part of all rated ones
         this.BATCH_SIZE = 12;
-        // Client-only sorts read every page: larger pages, one render at the end
-        this.CLIENT_SORT_BATCH_SIZE = 40;
-        this.bulkLoading = false;
+        // A filter passes over most of the films, a sort of the page's own needs every one: larger parts.
+        this.FILTER_BATCH_SIZE = 100;
+        this.WHOLE_BATCH_SIZE = 500;
+        this.everyRating = null; // read once for all the large parts of a list
         this._moviesLoadTriggered = false;
+        // «Back» from a film: the films that were loaded, kept by this tab and then in one read, and as many cards as were drawn.
+        const left = Utils.keepPlace(() => ({ count: this.movies.length, shown: this.shownCount }));
+        window.addEventListener('pagehide', () => this.keepLeftList());
+        this.firstBatchSize = Math.max(this.BATCH_SIZE, left.count || 0);
+        this.shownCount = Math.max(RatingsPageManager.SHOWN_STEP, left.shown || 0);
         this.init();
-    }
-
-    /** Localized ratings page message (`ratings.toast.*`). */
-    t(key) {
-        return i18n.get(`ratings.toast.${key}`);
     }
 
     /** Localized ratings page text (`ratings.*`) with `{name}` placeholders filled in. */
@@ -78,14 +83,9 @@ class RatingsPageManager {
 
     buildRenderSignature(movieData) {
         if (!movieData) return '';
-        const movieId = movieData.movie?.kinopoiskId || movieData.movieId;
         const signatureObj = {
             rating: movieData.rating,
             comment: Utils.normalizeRatingComment(movieData.comment),
-            isFavorite: movieData.isFavorite,
-            isWatching: movieData.isWatching,
-            isInWatchlist: movieData.isInWatchlist,
-            status: movieData.status,
             averageRating: movieData.averageRating,
             ratingsCount: movieData.ratingsCount,
             movieName: movieData.movie?.name,
@@ -100,15 +100,13 @@ class RatingsPageManager {
             // Must match createMovieCard's userInfoLoading, or a profile that arrives with
             // the same name/photo as the fallback would leave the skeleton in place.
             userInfoLoading: this.isUserInfoLoading(movieData),
-            movieCollections: JSON.stringify(
-                (this.availableCollections || [])
-                    .filter(c => c.movieIds && (c.movieIds.includes(Number(movieId)) || c.movieIds.includes(String(movieId))))
-                    .map(c => c.id)
-            ),
+            hasReview: Boolean(movieData.hasReview),
+            isRatedByMe: this.getMyRating(movieData).rating > 0,
             allRaters: JSON.stringify(
                 (movieData.allRaters || []).map(r => ({
                     userId: r.userId || r.uid,
                     rating: r.rating,
+                    createdAt: getTimestamp(r.createdAt),
                     comment: Utils.normalizeRatingComment(r.comment),
                     userDisplayName: this.getDisplayNameForUser(r.userId || r.uid, r.userDisplayName, r.userName, r.userEmail),
                     userPhoto: this.getUserPhoto(r.userId || r.uid, r.userPhoto)
@@ -127,12 +125,7 @@ class RatingsPageManager {
         }
 
         this.initializeElements();
-        // Registered before Utils.bindMovieCardNavigation so card actions and profile
-        // links can stop the card's own navigation listener on the same grid.
         this.setupGridEventListeners();
-        // Standardized movie card navigation, bound before cached cards render.
-        // (Previously passed the undefined this.moviesGrid, so it never bound.)
-        Utils.bindMovieCardNavigation(this.elements.moviesGrid);
 
         await i18n.init();
         i18n.translatePage();
@@ -151,22 +144,10 @@ class RatingsPageManager {
 
         this.setupEventListeners();
 
-        await this.setupFirebase();
+        void this.setupFirebase();
 
         // Spoiler reveal logic
         Utils.bindSpoilerReveal(document);
-
-        // Load collections in parallel with initial ratings instead of blocking ratings behind collections.
-        if (typeof CollectionService !== 'undefined') {
-            this.collectionService = new CollectionService();
-            void this.collectionService.getCollections()
-                .then(collections => {
-                    this.availableCollections = collections;
-                })
-                .catch(e => {
-                    console.error('Error loading collections:', e);
-                });
-        }
 
         // Single controlled initial load
         this.ensureInitialLoad('init: end of initialization');
@@ -196,12 +177,10 @@ class RatingsPageManager {
             emptyStateSearchBtn: document.getElementById('emptyStateSearchBtn'),
             livePill: document.getElementById('ratingsLivePill'),
             livePillText: document.getElementById('ratingsLivePillText'),
-            errorState: document.getElementById('errorState'),
-            retryBtn: document.getElementById('retryBtn'),
+            moreLoader: document.getElementById('moreLoader'),
             
             // Results info
             resultsCount: document.getElementById('resultsCount'),
-            resultsMode: document.getElementById('resultsMode'),
 
             // Active Filters
             activeFiltersContainer: document.getElementById('activeFiltersContainer'),
@@ -215,9 +194,9 @@ class RatingsPageManager {
         // UI State Manager
         this.page = Utils.createPageStateManager({
             loader: this.elements.loadingSection,
-            errorScreen: this.elements.errorState,
-            errorMessage: document.getElementById('errorMessage'),
-            contentContainer: this.elements.moviesGrid
+            contentContainer: this.elements.moviesGrid,
+            extras: [this.elements.filtersSection, document.getElementById('resultsInfo')],
+            onRetry: () => this.loadMovies('userAction')
         });
     }
 
@@ -268,16 +247,14 @@ class RatingsPageManager {
             this.debounceFilter();
         });
         
-        this.elements.genreFilter?.addEventListener('change', (e) => {
-            this.filters.genre = e.target.value;
-            this.applyFilters();
-        });
-        
-        this.elements.yearFilter?.addEventListener('change', (e) => {
-            this.filters.year = e.target.value;
-            this.applyFilters();
-        });
-        
+        const selects = { genreFilter: 'genre', yearFilter: 'year', userFilter: 'user', myRatingFilter: 'myRating', sortFilter: 'sort' };
+        for (const [id, filter] of Object.entries(selects)) {
+            this.elements[id]?.addEventListener('change', (e) => {
+                this.filters[filter] = e.target.value;
+                this.applyChoice();
+            });
+        }
+
         // Rating Range Slider
         if (this.elements.avgRatingFrom && this.elements.avgRatingTo) {
             this.initDoubleSlider(
@@ -289,63 +266,28 @@ class RatingsPageManager {
                 (min, max) => {
                     this.filters.avgRatingFrom = parseFloat(min);
                     this.filters.avgRatingTo = parseFloat(max);
-                    this.loadMovies('filterChange');
+                    this.applyChoice();
                 }
             );
         }
-        
-        this.elements.userFilter?.addEventListener('change', (e) => {
-            this.filters.user = e.target.value;
-            this.applyFilters();
-        });
 
-        this.elements.myRatingFilter?.addEventListener('change', (e) => {
-            this.filters.myRating = e.target.value;
-            this.applyFilters();
-            this.loadAllForClientSort();
-        });
-        
-        this.elements.sortFilter?.addEventListener('change', (e) => {
-            const previousServerSort = this.getServerSortParams();
-            this.filters.sort = e.target.value;
-            const nextServerSort = this.getServerSortParams();
-
-            if (previousServerSort.sortBy !== nextServerSort.sortBy
-                || previousServerSort.sortDir !== nextServerSort.sortDir) {
-                // Server pagination order changed: reload from the first page.
-                this.loadMovies('filterChange');
-                return;
-            }
-
-            this.applyFilters();
-            this.loadAllForClientSort();
-        });
-        
         // `click` (not mousedown) so every control also works from the keyboard
         this.elements.clearFiltersBtn?.addEventListener('click', () => this.clearFilters());
         
         // Active Filter Tags Click (Event Delegation)
         this.elements.activeFiltersList?.addEventListener('click', (e) => {
             const removeBtn = e.target.closest('.chip__remove');
-            if (removeBtn) {
-                const filterType = removeBtn.dataset.filterType;
-                this.removeFilter(filterType);
-            }
+            if (!removeBtn) return;
+            this.removeFilter(removeBtn.dataset.filterType);
+            (this.elements.activeFiltersList.querySelector('.chip__remove') || this.elements.clearFiltersBtn)?.focus({ preventScroll: true });
         });
         
         // Toggle Filters
         this.elements.toggleFiltersBtn?.addEventListener('click', () => this.toggleFilters());
         
-        // Retry button
-        this.elements.retryBtn?.addEventListener('click', () => this.loadMovies('userAction'));
-        
         // Empty state: open Search (inline handlers are blocked by the extension CSP)
         this.elements.emptyStateSearchBtn?.addEventListener('click', () => {
-            if (window.navigation?.navigateToPage) {
-                window.navigation.navigateToPage('search');
-            } else {
-                window.location.href = chrome.runtime.getURL('src/pages/search/search.html');
-            }
+            window.location.href = chrome.runtime.getURL('src/pages/search/search.html');
         });
 
         // Live updates: show queued new ratings, refresh when the user comes back
@@ -366,78 +308,63 @@ class RatingsPageManager {
                 if (this.isNearTop()) this.processPendingLiveMovies();
             });
         }, { passive: true });
-        // Release the Firestore listener and observer so the page stays eligible for the back/forward cache
-        window.addEventListener('pagehide', () => {
-            this.stopLiveUpdates();
-            this.observer?.disconnect?.();
-        });
+        window.addEventListener('pagehide', () => this.stopLiveUpdates());
     }
 
+    /** The list belongs to a signed-in user; a guest is asked to sign in, and the page goes on after that. */
     async setupFirebase() {
+        window.addEventListener('authStateChanged', event => this.setVisitor(event.detail.user));
         try {
-            // Wait for firebaseManager to be available
-            let attempts = 0;
-            while (typeof firebaseManager === 'undefined' && attempts < 50) {
-                await new Promise(resolve => setTimeout(resolve, 100));
-                attempts++;
-            }
-            
-            if (typeof firebaseManager !== 'undefined') {
-                // Check if user is already authenticated
-                const currentUser = firebaseManager.getCurrentUser();
-                
-                if (currentUser) {
-                    this.currentUser = currentUser;
-                    this.ensureInitialLoad('setupFirebase: currentUser detected');
-                }
-                
-                // Listen for auth state changes via window event (dispatched by firestore.js)
-                window.addEventListener('authStateChanged', (e) => {
-                    const user = e.detail.user;
-                    const previousUid = this.currentUser?.uid;
-                    this.currentUser = user;
-                    
-                    if (user) {
-                        if (previousUid && previousUid !== user.uid) {
-                            // User account switched -> reset trigger and clear signature cache
-                            this._moviesLoadTriggered = false;
-                            this.renderedMoviesState.clear();
-                            this.userProfilesMap.clear();
-                            this.fetchedProfileIds.clear();
-                            this.stopLiveUpdates();
-                            this.cacheSnapshot = null;
-                            this.ensureInitialLoad('authStateChanged: user switched');
-                        } else {
-                            const loadAlreadyStarted = this._moviesLoadTriggered;
-                            this.ensureInitialLoad('authStateChanged: initial user event');
-                            // A load started from the cached mock user may have run before
-                            // auth was restored, when `users` profiles could not be read.
-                            if (loadAlreadyStarted) this.refreshMissingProfiles();
-                        }
-                    } else {
-                        this.page.showError(this.text('errors.sign_in'));
-                    }
-                });
-                
-                // If still no user after setup, show error or retry
-                setTimeout(() => {
-                    if (!this.currentUser) {
-                        const retryUser = firebaseManager.getCurrentUser();
-                        if (retryUser) {
-                            this.currentUser = retryUser;
-                            this.ensureInitialLoad('setupFirebase: retryUser');
-                        } else {
-                            this.page.showError(this.text('errors.sign_in'));
-                        }
-                    }
-                }, 2000);
-            } else {
-                this.page.showError(this.text('errors.firebase_init'));
-            }
+            this.setVisitor(await firebaseManager.getVisitor());
         } catch (error) {
-            console.error('Error setting up Firebase:', error);
-            this.page.showError(this.text('errors.firebase_setup', { message: error.message }));
+            this.showLoadFailure(error);
         }
+    }
+
+    setVisitor(user) {
+        const previousUid = this.currentUser?.uid;
+        this.currentUser = user;
+        if (previousUid && previousUid !== user?.uid) {
+            // Another account or none: the list with the previous one's ratings is dropped with its requests.
+            this._moviesLoadTriggered = false;
+            this.isLoading = false;
+            ++this.currentRequestId;
+            this.loadedQuery = null;
+            this.isOutdated = false;
+            this.movies = [];
+            this.filteredMovies = [];
+            this.allUsers = [];
+            this.renderedMoviesState.clear();
+            this.userProfilesMap.clear();
+            this.fetchedProfileIds.clear();
+            this.stopLiveUpdates();
+            this.cacheSnapshot = null;
+            this.retryBanner?.remove();
+        }
+        if (!user) {
+            this.hideEmptyState();
+            this.page.showSignIn('ratings.guest');
+            return;
+        }
+        const loadAlreadyStarted = this._moviesLoadTriggered;
+        this.ensureInitialLoad('setVisitor');
+        // A load started from the cached mock user may have run before
+        // auth was restored, when `users` profiles could not be read.
+        if (loadAlreadyStarted) this.refreshMissingProfiles();
+    }
+
+    /** The films that are here stay, as the present choice shows them: only a page without any is replaced by the error. */
+    showLoadFailure(error) {
+        this.isLoading = false;
+        this.isOutdated = false;
+        if (this.movies.length === 0) {
+            this.page.showError(error);
+            return;
+        }
+        this.retryBanner?.remove();
+        this.retryBanner = Utils.retryBanner('errors.refresh_failed', () => this.loadMovies('userAction'), 'warning');
+        this.elements.moviesGrid.before(this.retryBanner);
+        this.applyFilters();
     }
 
     ensureInitialLoad(callerContext = 'unspecified') {
@@ -449,27 +376,46 @@ class RatingsPageManager {
         }
         this._moviesLoadTriggered = true;
         this.loadMovies(callerContext);
+        this.learnAllFilms();
+    }
+
+    /** The number, the years and the genres of all rated films: the filters offer more than the loaded ones have. */
+    learnAllFilms() {
+        const learn = known => {
+            Object.assign(this.allFilms, known);
+            this.populateYearFilter();
+            this.populateGenreFilter();
+            this.updateResultsInfo();
+        };
+        firebaseManager.getMovieCacheService().getRatedScan()
+            .then(({ years, genres }) => learn({ years, genres }))
+            .catch(error => console.warn('RatingsPage: The years and genres of all films are not known:', error));
+        firebaseManager.countDocuments('movies', { field: 'hasCommunityRating', value: true })
+            .then(total => total && learn({ total }));
     }
 
     async loadCachedRatings() {
         try {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
 
-            // Get user ID
-            const userResult = await chrome.storage.local.get(['user']);
-            const userId = userResult.user?.uid;
+            const [{ user }, scan] = await Promise.all([
+                chrome.storage.local.get(['user']),
+                window.MovieCacheService?.keptRatedScan()
+            ]);
+            const userId = user?.uid;
             
             if (!userId) return;
+            if (scan) this.allFilms = { total: scan.total, years: scan.years, genres: scan.genres };
 
             const cacheKey = `${RatingsPageManager.CACHE_KEY_PREFIX}${userId}`;
-            const result = await chrome.storage.local.get([cacheKey]);
-            const cache = result[cacheKey];
+            const cache = this.readLeftList(userId) || (await chrome.storage.local.get([cacheKey]))[cacheKey];
             
             if (cache && cache.ratings) {
                 
                 // Restore rater profiles so cached cards render names/avatars instead of skeletons
                 this.restoreCachedProfiles(cache.profiles);
                 this.currentUser = { uid: userId }; // Temporary mock for current user
+                this.allUsers = cache.users || [];
                 this.extractAndPopulateUsers(cache.ratings);
                 // Lets the first network load mark films rated since this cache was saved
                 this.cacheSnapshot = {
@@ -477,16 +423,15 @@ class RatingsPageManager {
                     ids: new Set(cache.ratings.map(item => String(item.movieId || item.movie?.kinopoiskId)))
                 };
 
-                // The cache holds only the first page; pagination starts with the
-                // server load in loadMovies(), so no infinite scroll is set up here.
-                const enrichedStart = this.enrichFromLocalStorage(cache.ratings.slice(0, this.BATCH_SIZE));
+                // The copy holds the first page, on «Back» all that was loaded; pagination starts
+                // with the server load in loadMovies(), so no infinite scroll is set up here.
+                const enrichedStart = this.enrichFromLocalStorage(cache.ratings.slice(0, this.firstBatchSize));
                 if (enrichedStart.length > 0) {
                     this.movies = await this.mergeProviderRatingsForPage(enrichedStart);
 
                     this.populateYearFilter();
                     this.populateGenreFilter();
                     this.applyFilters();
-                    this.page.showContent(); // Ensure content shown
                 }
             }
         } catch (error) {
@@ -546,20 +491,12 @@ class RatingsPageManager {
         }
     }
 
-    async mergeProviderRatingsForPage(items, { waitForRatings = true } = {}) {
+    /** Kinopoisk and IMDb scores known in this browser; renderMovies() has the rest looked up. */
+    async mergeProviderRatingsForPage(items) {
         const previousRatings = buildProviderRatingCache(this.movies);
         const withPreviousRatings = mergeProviderRatingsIntoMovies(items, previousRatings);
         const sharedRatings = await this.loadSharedProviderRatings();
         const merged = mergeProviderRatingsIntoMovies(withPreviousRatings, sharedRatings);
-        // The shared card cache only has titles some page already enriched; the rest are
-        // read now. A short wait lets most cards paint with their real values at once;
-        // whatever takes longer reaches them through foundProviderRatings.
-        const backfill = this.backfillProviderRatings(merged).catch(error => {
-            console.warn('[RatingsPage] Provider rating backfill failed:', error?.message);
-        });
-        if (waitForRatings) {
-            await Promise.race([backfill, new Promise(resolve => setTimeout(resolve, RatingsPageManager.PROVIDER_RATINGS_PAINT_WAIT_MS))]);
-        }
         return mergeProviderRatingsIntoMovies(merged, this.foundProviderRatings || {});
     }
 
@@ -573,17 +510,15 @@ class RatingsPageManager {
     }
 
     /**
-     * Loads KP/IMDb ratings the shared cache lacks for films on this page, through
+     * Loads KP/IMDb ratings the shared cache lacks for the drawn films, through
      * the same path Movie Details uses (Kinopoisk GraphQL, hidden page fallback),
      * persists them to the shared card cache and patches the cards.
      */
     async backfillProviderRatings(items) {
         const kinopoiskService = typeof firebaseManager !== 'undefined' ? firebaseManager?.getKinopoiskService?.() : null;
-        if (!kinopoiskService?.scrapeMoviePageRatingsOffscreen || !Array.isArray(items)
-            || typeof ProviderRatingsBackfill !== 'function') return;
+        if (!kinopoiskService?.scrapeMoviePageRatingsOffscreen || typeof ProviderRatingsBackfill !== 'function') return;
         this.providerBackfillSeen ||= new Set();
-        const shared = await this.loadSharedProviderRatings();
-        const pending = ProviderRatingsBackfill.select(items.map(item => {
+        const entries = items.map(item => {
             const movie = item?.movie || item;
             return {
                 kinopoiskId: movie?.kinopoiskId || item?.movieId || item?.id,
@@ -591,9 +526,12 @@ class RatingsPageManager {
                 imdbRating: movie?.imdbRating ?? movie?.rating?.imdb,
                 mediaType: movie?.type || movie?.mediaType || null
             };
-        }), shared, this.providerBackfillSeen);
+        });
+        // Every repaint passes here: the shared cache is read only for films not looked at yet.
+        if (ProviderRatingsBackfill.select(entries, {}, this.providerBackfillSeen).length === 0) return;
+        const pending = ProviderRatingsBackfill.select(entries, await this.loadSharedProviderRatings(), this.providerBackfillSeen);
+        entries.forEach(({ kinopoiskId }) => this.providerBackfillSeen.add(Number(kinopoiskId)));
         if (pending.length === 0) return;
-        pending.forEach(({ kinopoiskId }) => this.providerBackfillSeen.add(kinopoiskId));
 
         const refreshService = typeof RatingsRefreshService === 'function' && typeof firebaseManager !== 'undefined'
             ? new RatingsRefreshService(firebaseManager)
@@ -649,32 +587,46 @@ class RatingsPageManager {
         });
     }
 
-    async saveRatingsToCache(ratings) {
+    /** The whole list for «Back» from a film: the copy for other visits holds its first page only. */
+    keepLeftList() {
+        if (!this.currentUser || this.movies.length <= this.BATCH_SIZE) return;
         try {
-            if (!this.currentUser || !this.currentUser.uid) return;
-            
-            const HEAVY_MOVIE_FIELDS = [
-                'credits', 'persons', 'tmdbCredits', 'displayFrames', 'frames', 'stills',
-                'facts', 'awards', 'videos', 'trailers', 'boxOffice', 'similarMovies',
-                'sequelsAndPrequels', 'watchability', 'productionCompanies', 'distributors',
-                'audience', 'seasons', 'seasonsInfo', 'fees', 'budget', 'premiere', 'networks', '_meta'
-            ];
-            const slimRatings = Array.isArray(ratings) ? ratings.map(item => {
-                if (!item || typeof item !== 'object') return item;
-                if (!item.movie || typeof item.movie !== 'object') return item;
+            sessionStorage.setItem(RatingsPageManager.LEFT_LIST_KEY,
+                JSON.stringify({ uid: this.currentUser.uid, ...this.copyOf(this.movies) }));
+        } catch { /* This tab's room is over: «Back» draws the first page and reads the rest. */ }
+    }
+
+    readLeftList(uid) {
+        if (this.firstBatchSize <= this.BATCH_SIZE) return null;
+        const left = JSON.parse(sessionStorage.getItem(RatingsPageManager.LEFT_LIST_KEY));
+        return left?.uid === uid ? left : null;
+    }
+
+    /** Films as this page keeps them: without what only the film's own page shows. */
+    copyOf(ratings) {
+        const HEAVY_MOVIE_FIELDS = [
+            'credits', 'persons', 'tmdbCredits', 'displayFrames', 'frames', 'stills',
+            'facts', 'awards', 'videos', 'trailers', 'boxOffice', 'similarMovies',
+            'sequelsAndPrequels', 'watchability', 'productionCompanies', 'distributors',
+            'audience', 'seasons', 'seasonsInfo', 'fees', 'budget', 'premiere', 'networks', '_meta'
+        ];
+        return {
+            ratings: ratings.map(item => {
+                if (!item?.movie || typeof item.movie !== 'object') return item;
                 const slimMovie = { ...item.movie };
                 for (const field of HEAVY_MOVIE_FIELDS) delete slimMovie[field];
                 return { ...item, movie: slimMovie };
-            }) : [];
+            }),
+            profiles: this.getCachedProfilesFor(ratings),
+            users: this.allUsers,
+            timestamp: Date.now()
+        };
+    }
 
-            const cacheKey = `${RatingsPageManager.CACHE_KEY_PREFIX}${this.currentUser.uid}`;
-            const cacheData = {
-                ratings: slimRatings,
-                profiles: this.getCachedProfilesFor(ratings),
-                timestamp: Date.now()
-            };
-            
-            await chrome.storage.local.set({ [cacheKey]: cacheData });
+    async saveRatingsToCache(ratings) {
+        if (!this.currentUser?.uid) return;
+        try {
+            await chrome.storage.local.set({ [`${RatingsPageManager.CACHE_KEY_PREFIX}${this.currentUser.uid}`]: this.copyOf(ratings) });
         } catch (e) {
             console.warn('RatingsPage: Failed to save cache', e);
         }
@@ -688,135 +640,71 @@ class RatingsPageManager {
         const requestId = ++this.currentRequestId;
 
         this.activeLoadPromise = (async () => {
-            const isBackgroundUpdate = this.movies.length > 0;
+            // Cards on the screen stay until the answer is here; a page without any shows the loader.
+            const hasCards = this.filteredMovies.length > 0;
 
-            // Reset pagination cursors & state. An in-flight next batch belongs to the
-            // previous request ID and discards its own result, so it must not keep the
-            // old cursor (a sort change would otherwise continue from the wrong order).
+            // Reset pagination cursors & state. A part that is still on its way belongs to
+            // the previous request ID and discards its own result.
+            this.loadedQuery = this.serverQuery();
+            this.everyRating = null;
             this.lastMovieDoc = null;
             this.hasMore = true;
             this.loadingMore = false;
-            this.nextBatchPromise = null;
-            if (!isBackgroundUpdate) {
-                this.movies = [];
-            }
-            this.renderedMoviesState.clear();
+            this.retryBanner?.remove();
             // A reload fetches fresh data; queued live updates would only duplicate it
             this.pendingLiveMovies.clear();
             this.updateLivePill();
             
             this.isLoading = true;
-            if (!isBackgroundUpdate) {
+            this.isOutdated = hasCards && callerContext === 'filterChange';
+            if (!hasCards) {
+                this.movies = [];
+                this.hideEmptyState();
                 this.page.showLoader();
             }
-            
+
             const loadingTimeout = setTimeout(() => {
                 if (this.isLoading && this.currentRequestId === requestId) {
                     console.warn('Loading timeout - forcing completion');
-                    this.isLoading = false;
-                    if (isBackgroundUpdate && this.movies.length > 0) {
-                        // Cards from the cache or an earlier load stay usable
-                        if (typeof Utils !== 'undefined') Utils.showToast(this.text('errors.refresh_timeout'), 'warning');
-                    } else {
-                        this.page.showError(this.text('errors.timeout'));
-                    }
+                    this.showLoadFailure(Object.assign(new Error('The list did not load in 30 seconds'), { code: 'unavailable' }));
                 }
             }, 30000);
             
             try {
-                const movieCacheService = firebaseManager.getMovieCacheService();
-                const ratingService = firebaseManager.getRatingService();
+                // The first part refreshes every rater profile (cached ones may be stale)
+                const part = await this.readPart(Math.max(this.firstBatchSize, this.partSize()), { refreshProfiles: true });
+                if (!part) return;
 
-                this.updateSortFilterUIState();
-
-                const { sortBy, sortDir } = this.getServerSortParams();
-                const pagedResult = await movieCacheService.getMoviesByAvgRating({
-                    minAvgRating: this.filters.avgRatingFrom,
-                    maxAvgRating: this.filters.avgRatingTo,
-                    sortBy,
-                    sortDir,
-                    limit: this.BATCH_SIZE || 8,
-                    lastDoc: this.lastMovieDoc
-                });
-
-                if (this.currentRequestId !== requestId) {
-                    clearTimeout(loadingTimeout);
-                    return;
-                }
-
-                const pagedMovies = this.mergeCachedMovieMetadata(pagedResult.movies, movieCacheService);
-                this.lastMovieDoc = pagedResult.lastDoc;
-                this.hasMore = pagedResult.hasMore;
-
-                if (pagedMovies.length === 0) {
-                    this.movies = [];
-                    this.filteredMovies = [];
-                    this.renderMovies();
-                    this.updateResultsInfo();
-                    this.renderActiveTags();
-                    clearTimeout(loadingTimeout);
-                    this.page.showContent();
-                    this.isLoading = false;
-                    // The very first rated film should still appear without a reload
-                    this.startLiveUpdates();
-                    return;
-                }
-
-                // First page refreshes every rater profile (cached ones may be stale)
-                const enrichedMovies = await this.enrichMoviePage(pagedMovies, ratingService, { refreshProfiles: true });
-
-                if (this.currentRequestId !== requestId) {
-                    clearTimeout(loadingTimeout);
-                    return;
-                }
-
+                const enrichedMovies = part.films;
+                this.lastMovieDoc = part.lastDoc;
+                this.hasMore = part.hasMore;
+                this.firstBatchSize = this.BATCH_SIZE;
                 this.movies = enrichedMovies;
-                this.extractAndPopulateUsers(this.movies);
-                this.populateYearFilter();
-                this.populateGenreFilter();
-
-                this.applyFilters();
-
-                if (this.hasMore) {
-                    this.setupInfiniteScroll();
-                } else {
-                    this.removeInfiniteScroll();
-                }
-
-                const isFilterActive = this.filters.avgRatingFrom > 1.0 || this.filters.avgRatingTo < 10.0;
-                if (!isFilterActive) {
-                    this.saveRatingsToCache(enrichedMovies);
-                }
-
-                clearTimeout(loadingTimeout);
-                this.page.showContent();
                 this.isLoading = false;
+                this.isOutdated = false;
+                this.retryBanner?.remove(); // an answer after the 30 seconds
+                this.refreshFilterOptionsAndRender();
+                this.setupInfiniteScroll();
 
                 // Films rated since the cached first screen was saved get the "new" mark once
                 this.highlightNewSinceCache(enrichedMovies);
+                // The very first rated film should appear without a reload too
                 this.startLiveUpdates();
                 // Fill cards whose movie document has no title/poster (does not block the page)
                 this.hydrateMissingMetadata(enrichedMovies);
-
-                // Sorts the server cannot order (my rating, title, year) and the
-                // "My rating" filter need every page.
-                this.loadAllForClientSort();
             } catch (error) {
-                if (this.currentRequestId !== requestId) {
-                    clearTimeout(loadingTimeout);
-                    return;
-                }
+                if (this.currentRequestId !== requestId) return;
                 console.error('Error loading movies:', error);
+                this.showLoadFailure(error);
+            } finally {
                 clearTimeout(loadingTimeout);
-                this.page.showError(this.text('errors.load_failed', { message: error.message }));
-                this.isLoading = false;
             }
         })();
 
         try {
             return await this.activeLoadPromise;
         } finally {
-            this.activeLoadPromise = null;
+            if (this.currentRequestId === requestId) this.activeLoadPromise = null;
         }
     }
 
@@ -848,65 +736,62 @@ class RatingsPageManager {
 
     /**
      * Firestore can only order rated movies by fields every aggregate document has:
-     * lastRatingUpdatedAt ('date') and avgRating ('avg'). "My rating" is per user and
-     * name/year may be missing (orderBy would drop those movies), so those sorts load
-     * pages in date order and are sorted on the client over the full list.
+     * lastRatingUpdatedAt ('date') and avgRating ('avg'), and the database has no index of
+     * dates from the oldest. "My rating" is per user and name/year may be missing (orderBy
+     * would drop those movies), so those sorts load pages in date order and are sorted on
+     * the client over the full list.
      */
     getServerSortParams() {
         const { field, direction } = this.parseSortKey();
-        if (field === 'date' || field === 'avg') {
+        if (field === 'avg' || (field === 'date' && direction === 'desc')) {
             return { sortBy: field, sortDir: direction, clientOnly: false };
         }
         return { sortBy: 'date', sortDir: 'desc', clientOnly: true };
     }
 
-    /**
-     * Load the remaining pages when the active sort is applied on the client only.
-     * Pages are read CLIENT_SORT_BATCH_SIZE at a time and the list is rendered once
-     * at the end (progress is shown in the results line), instead of re-rendering
-     * and rebuilding every filter after each small page.
-     */
-    /**
-     * Every page is needed when the server cannot order by the active sort, and
-     * for "My rating": a client-only filter over the first pages alone would report
-     * "nothing found" while matching films are still unloaded.
-     */
+    /** What the server is asked for: an order and a range of averages. Everything else is this page's own work. */
+    serverQuery() {
+        const { sortBy, sortDir } = this.getServerSortParams();
+        return { minAvgRating: this.filters.avgRatingFrom, maxAvgRating: this.filters.avgRatingTo, sortBy, sortDir };
+    }
+
+    /** The server cannot order by this sort: the list is right only when every film is here. */
     needsFullList() {
-        return this.getServerSortParams().clientOnly || Boolean(this.parseMyRatingRange(this.filters.myRating));
+        return this.getServerSortParams().clientOnly;
     }
 
-    async loadAllForClientSort() {
-        if (this.loadAllPromise) return this.loadAllPromise;
-        if (!this.hasMore || !this.needsFullList()) return;
-
-        this.loadAllPromise = (async () => {
-            const requestId = this.currentRequestId;
-            this.bulkLoading = true;
-            try {
-                while (this.hasMore && this.needsFullList() && this.currentRequestId === requestId) {
-                    const cursorBefore = this.lastMovieDoc;
-                    await this.loadNextBatch({ limit: this.CLIENT_SORT_BATCH_SIZE, render: false });
-                    // Stop if a batch failed or made no progress instead of retrying forever
-                    if (this.lastMovieDoc === cursorBefore) break;
-                    if (this.hasMore) this.showBulkProgress();
-                }
-            } finally {
-                this.bulkLoading = false;
-            }
-            if (this.currentRequestId === requestId) this.refreshFilterOptionsAndRender();
-        })();
-
-        try {
-            await this.loadAllPromise;
-        } finally {
-            this.loadAllPromise = null;
-        }
+    /** The server has given everything it was asked for. */
+    isListComplete() {
+        return Boolean(this.loadedQuery) && !this.hasMore;
     }
 
-    showBulkProgress() {
-        if (this.elements?.resultsCount) {
-            this.elements.resultsCount.textContent = this.text('results.loading_all', { count: this.movies.length });
+    /** Every film with such an average is here, so another order or filter needs no request. */
+    hasEveryFilm(from = 1, to = 10) {
+        return this.isListComplete() && from >= this.loadedQuery.minAvgRating && to <= this.loadedQuery.maxAvgRating;
+    }
+
+    /**
+     * The films of the present choice are still on their way: a list in another order, or the rest of one that only
+     * this page can sort. Nothing is drawn until then. After a failure what is here is shown.
+     */
+    isListPending() {
+        if (this.retryBanner?.isConnected) return false;
+        return Boolean(this.isOutdated || (this.loadedQuery && this.hasMore && this.needsFullList()));
+    }
+
+    /** Shows the list as it has just been chosen. The server is asked only for another order or a wider range. */
+    applyChoice() {
+        this.shownCount = RatingsPageManager.SHOWN_STEP;
+        this.updateSortFilterUIState();
+        // The cards of the last choice say that they are old, until this one is drawn.
+        this.elements.moviesGrid?.setAttribute('aria-busy', 'true');
+        if (this.loadedQuery && !this.hasEveryFilm(this.filters.avgRatingFrom, this.filters.avgRatingTo)
+            && JSON.stringify(this.loadedQuery) !== JSON.stringify(this.serverQuery())) {
+            this.loadMovies('filterChange');
         }
+        this.applyFilters();
+        this.saveFirstPageToCache();
+        this.checkToFillViewport();
     }
 
     /** Rebuild the filter options from the loaded films and render the list. */
@@ -917,90 +802,88 @@ class RatingsPageManager {
         this.applyFilters();
     }
 
-    loadNextBatch(options = {}) {
-        if (!this.hasMore) return Promise.resolve();
-        // Share one in-flight batch between the scroll observer and loadAllForClientSort
-        if (!this.nextBatchPromise) {
-            this.nextBatchPromise = this.fetchNextBatch(options).finally(() => {
-                this.nextBatchPromise = null;
-            });
-        }
-        return this.nextBatchPromise;
-    }
-
-    async fetchNextBatch({ limit = this.BATCH_SIZE || 8, render = true } = {}) {
-        const requestId = this.currentRequestId;
-        this.loadingMore = true;
-
-        try {
-            const movieCacheService = firebaseManager.getMovieCacheService();
-            const ratingService = firebaseManager.getRatingService();
-
-            const { sortBy, sortDir } = this.getServerSortParams();
-            const pagedResult = await movieCacheService.getMoviesByAvgRating({
-                minAvgRating: this.filters.avgRatingFrom,
-                maxAvgRating: this.filters.avgRatingTo,
-                sortBy,
-                sortDir,
-                limit,
-                lastDoc: this.lastMovieDoc
-            });
-
-            if (this.currentRequestId !== requestId) {
-                this.loadingMore = false;
-                return;
-            }
-
-            const pagedMovies = this.mergeCachedMovieMetadata(pagedResult.movies, movieCacheService);
-            this.lastMovieDoc = pagedResult.lastDoc;
-            this.hasMore = pagedResult.hasMore;
-
-            if (pagedMovies.length > 0) {
-                // A batch loaded in bulk for a client-side sort is not painted yet.
-                const enrichedBatch = await this.enrichMoviePage(pagedMovies, ratingService, { waitForRatings: render });
-
-                if (this.currentRequestId !== requestId) {
-                    this.loadingMore = false;
-                    return;
-                }
-
-                // Merge by ID: a film inserted live may come back in a later server page
-                this.mergeMoviesById(enrichedBatch);
-                this.hydrateMissingMetadata(enrichedBatch);
-                if (render) this.refreshFilterOptionsAndRender();
-            }
-
-            this.loadingMore = false;
-
-            if (!this.hasMore) {
-                this.removeInfiniteScroll();
-            }
-        } catch (error) {
-            console.error('Error loading next batch:', error);
-            this.loadingMore = false;
-        }
+    /** How many films the next request brings: few for a list read from its top, many where most are passed over. */
+    partSize() {
+        if (this.needsFullList()) return this.WHOLE_BATCH_SIZE;
+        if (!this.hasClientFilters()) return this.BATCH_SIZE;
+        const lookedThrough = this.lastMovieDoc ? this.movies.length : 0;
+        return lookedThrough < this.FILTER_BATCH_SIZE ? this.FILTER_BATCH_SIZE : this.WHOLE_BATCH_SIZE;
     }
 
     /**
-     * Turn one page of rated movie documents into card data. Provider ratings,
-     * community ratings (one batched query set), bookmarks and rater profiles are
-     * loaded in parallel; profiles start as soon as the rater list is known.
+     * The next films of the list, with their ratings.
+     * @returns {Promise<{films: Object[], lastDoc: *, hasMore: boolean}|null>} null: another list has been asked for since
      */
-    async enrichMoviePage(pagedMovies, ratingService, { refreshProfiles = false, waitForRatings = true } = {}) {
+    async readPart(limit, { refreshProfiles = false } = {}) {
+        const requestId = this.currentRequestId;
+        const movieCacheService = firebaseManager.getMovieCacheService();
+        const ratingService = firebaseManager.getRatingService();
+        const [{ movies, lastDoc, hasMore }, known] = await Promise.all([
+            movieCacheService.getMoviesByAvgRating({ ...this.loadedQuery, limit, lastDoc: this.lastMovieDoc }),
+            // Nearly every rating belongs to so large a part: they do not wait for the films.
+            limit >= this.WHOLE_BATCH_SIZE ? (this.everyRating ||= ratingService.readEveryRating()) : undefined
+        ]);
+        if (this.currentRequestId !== requestId) return null;
+        const films = movies.length === 0 ? [] : await this.enrichMoviePage(
+            this.mergeCachedMovieMetadata(movies, movieCacheService), ratingService, { refreshProfiles, known });
+        return this.currentRequestId === requestId ? { films, lastDoc, hasMore } : null;
+    }
+
+    async loadNextBatch() {
+        const requestId = this.currentRequestId;
+        this.loadingMore = true;
+        this.updateResultsInfo();
+
+        try {
+            const part = await this.readPart(this.partSize());
+            if (!part) return;
+
+            // The place in the list moves on only with the films: a failed part is asked for again.
+            const enrichedBatch = part.films;
+            this.lastMovieDoc = part.lastDoc;
+            this.hasMore = part.hasMore;
+            this.loadingMore = false;
+            // Merge by ID: a film inserted live may come back in a later server page
+            this.mergeMoviesById(enrichedBatch);
+            this.hydrateMissingMetadata(enrichedBatch);
+            this.refreshFilterOptionsAndRender();
+            if (!this.hasMore) this.saveFirstPageToCache();
+        } catch (error) {
+            if (this.currentRequestId !== requestId) return;
+            console.error('Error loading next batch:', error);
+            this.everyRating = null;
+            this.loadingMore = false;
+            this.retryBanner = Utils.retryBanner('errors.more_failed', () => this.checkToFillViewport());
+            this.elements.moviesGrid.after(this.retryBanner);
+            this.applyFilters();
+        }
+    }
+
+    /** After a failure the list waits for «Повторить». */
+    canLoadMore() {
+        return this.hasMore && !this.isLoading && !this.loadingMore && !this.retryBanner?.isConnected;
+    }
+
+    /**
+     * Turn one page of rated movie documents into card data: with the community ratings (one
+     * batched query set) and what this browser knows of Kinopoisk and IMDb scores. Names and
+     * photos of the raters are loaded after that and come to the cards by themselves.
+     */
+    async enrichMoviePage(pagedMovies, ratingService, { refreshProfiles = false, known } = {}) {
+        const requestId = this.currentRequestId;
         const movieIds = pagedMovies.map(m => parseInt(m.kinopoiskId || m.id)).filter(Boolean);
 
-        const ratingsPromise = ratingService.getMovieRatingsBatch(movieIds, 50);
-        const profilesPromise = ratingsPromise.then(({ ratersByMovie }) =>
-            this.loadUserProfiles([...ratersByMovie.values()].flat(), { refresh: refreshProfiles }));
-
-        const [moviesWithProviderRatings, { averages, ratersByMovie }, bookmarksMap] = await Promise.all([
-            this.mergeProviderRatingsForPage(pagedMovies, { waitForRatings }),
-            ratingsPromise,
-            this.fetchBookmarksMap(movieIds),
-            profilesPromise
+        const [moviesWithProviderRatings, { averages, ratersByMovie }] = await Promise.all([
+            this.mergeProviderRatingsForPage(pagedMovies),
+            ratingService.getMovieRatingsBatch(movieIds, 50, { known })
         ]);
+        this.loadUserProfiles([...ratersByMovie.values()].flat(), { refresh: refreshProfiles }).then(asked => {
+            if (!asked || requestId !== this.currentRequestId) return;
+            this.refreshFilterOptionsAndRender();
+            this.saveFirstPageToCache();
+        });
 
-        const enrichedMovies = moviesWithProviderRatings.map(movieObj => {
+        return moviesWithProviderRatings.map(movieObj => {
             const movieId = parseInt(movieObj.kinopoiskId || movieObj.id);
             const allRaters = ratersByMovie.get(movieId) || [];
 
@@ -1036,9 +919,6 @@ class RatingsPageManager {
                 allRaters: allRaters
             };
         });
-
-        this.applyWatchStatuses(enrichedMovies, bookmarksMap);
-        return enrichedMovies;
     }
 
     // ---------------------------------------------------------------------------
@@ -1130,12 +1010,10 @@ class RatingsPageManager {
             });
         });
 
-        // A bulk load for a client-only sort renders once when it finishes
-        if (this.bulkLoading) return;
         this.populateYearFilter();
         this.populateGenreFilter();
         this.applyFilters();
-        this.saveDefaultFirstPageToCache();
+        this.saveFirstPageToCache();
     }
 
     // ---------------------------------------------------------------------------
@@ -1229,10 +1107,10 @@ class RatingsPageManager {
         return field === 'date' && direction === 'desc';
     }
 
+    /** Filters this page applies itself, to the films it has; the range of averages is the server's. */
     hasClientFilters() {
-        return Boolean(this.filters.search || this.filters.genre || this.filters.year || this.filters.user)
-            || Boolean(this.parseMyRatingRange(this.filters.myRating))
-            || this.isAvgRatingFilterActive();
+        return Boolean(this.filters.search || this.filters.genre || this.filters.year || this.filters.user
+            || this.parseMyRatingRange(this.filters.myRating));
     }
 
     processPendingLiveMovies() {
@@ -1290,13 +1168,11 @@ class RatingsPageManager {
                 this.liveSeenTimestamps?.set(this.getMovieKey(item), this.getLastRatingMs(item));
             });
             this.mergeMoviesById(enriched);
-            this.extractAndPopulateUsers(this.movies);
-            this.populateYearFilter();
-            this.populateGenreFilter();
-            this.applyFilters();
-            this.saveDefaultFirstPageToCache();
+            this.refreshFilterOptionsAndRender();
+            this.saveFirstPageToCache();
 
             const keys = enriched.map(item => this.getMovieKey(item));
+            if (reveal) this.drawUpTo(keys);
             this.highlightMovies(keys);
             if (reveal) this.revealMovies(keys);
             this.hydrateMissingMetadata(enriched);
@@ -1325,9 +1201,9 @@ class RatingsPageManager {
         });
     }
 
-    /** The cache holds the default first screen; keep it current after live inserts. */
-    saveDefaultFirstPageToCache() {
-        if (!this.isDefaultNewestView() || this.hasClientFilters()) return;
+    /** The next visit starts with the first screen as it is now, in this order; a filtered or an old one is not kept. */
+    saveFirstPageToCache() {
+        if (this.hasClientFilters() || this.isAvgRatingFilterActive() || this.isListPending() || this.filteredMovies.length === 0) return;
         this.saveRatingsToCache(this.filteredMovies.slice(0, this.BATCH_SIZE));
     }
 
@@ -1357,6 +1233,14 @@ class RatingsPageManager {
                 card.querySelector('.ratings-new-badge')?.remove();
             }, RatingsPageManager.LIVE_HIGHLIGHT_MS);
         });
+    }
+
+    /** The first of the marked films may be far down the list, where no card is drawn yet. */
+    drawUpTo(keys) {
+        const index = this.filteredMovies.findIndex(item => keys.includes(this.getMovieKey(item)));
+        if (index < this.shownCount) return;
+        this.shownCount = index + 1;
+        this.renderMovies();
     }
 
     revealMovies(keys) {
@@ -1403,15 +1287,7 @@ class RatingsPageManager {
         const requestId = this.currentRequestId;
         try {
             const movieCacheService = firebaseManager.getMovieCacheService();
-            const { sortBy, sortDir } = this.getServerSortParams();
-            const { movies } = await movieCacheService.getMoviesByAvgRating({
-                minAvgRating: this.filters.avgRatingFrom,
-                maxAvgRating: this.filters.avgRatingTo,
-                sortBy,
-                sortDir,
-                limit: this.BATCH_SIZE,
-                lastDoc: null
-            });
+            const { movies } = await movieCacheService.getMoviesByAvgRating({ ...this.serverQuery(), limit: this.BATCH_SIZE, lastDoc: null });
             if (requestId !== this.currentRequestId) return;
 
             const known = new Map(this.movies.map(item => [this.getMovieKey(item), item]));
@@ -1432,64 +1308,42 @@ class RatingsPageManager {
     }
 
     setupInfiniteScroll() {
-        if (this.observer) this.observer.disconnect();
+        this.observer?.disconnect();
+        this.observer = new IntersectionObserver(() => this.checkToFillViewport(),
+            { rootMargin: `${RatingsPageManager.LOAD_AHEAD_PX}px` });
 
-        const options = {
-            root: null,
-            rootMargin: '300px',
-            threshold: 0.05
-        };
-
-        this.observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                // A bulk load for a client-only sort renders the full list itself
-                if (entry.isIntersecting && !this.loadingMore && this.hasMore && !this.bulkLoading) {
-                    this.loadNextBatch().then(() => {
-                        this.checkToFillViewport();
-                    });
-                }
-            });
-        }, options);
-
-        let sentinel = document.getElementById('scrollSentinel');
-        if (!sentinel) {
-            sentinel = document.createElement('div');
-            sentinel.id = 'scrollSentinel';
-            sentinel.style.height = '20px';
-            sentinel.style.width = '100%';
-            this.elements.moviesGrid.parentNode.insertBefore(sentinel, this.elements.moviesGrid.nextSibling);
-        }
-        
-        this.observer.observe(sentinel);
+        this.observer.observe(document.getElementById('scrollSentinel'));
         this.checkToFillViewport();
     }
 
-    checkToFillViewport() {
-        if (!this.hasMore || this.loadingMore || this.bulkLoading) return;
-        const sentinel = document.getElementById('scrollSentinel');
-        if (sentinel) {
-            const rect = sentinel.getBoundingClientRect();
-            if (rect.top <= window.innerHeight + 300) {
-                this.loadNextBatch().then(() => {
-                    this.checkToFillViewport();
-                });
-            }
+    /**
+     * More films while the end of the list is near, a step after every picture: the loaded ones that are not drawn yet,
+     * then the next part. A sort of the page's own has all of them read.
+     */
+    async checkToFillViewport() {
+        if (this.canLoadMore() && this.needsFullList()) {
+            await this.loadNextBatch();
+        } else {
+            if (this.isFilling) return;
+            this.isFilling = true;
+            await nextPicture();
+            this.isFilling = false;
+            const end = document.getElementById('scrollSentinel')?.getBoundingClientRect().top;
+            if (!(end <= window.innerHeight + RatingsPageManager.LOAD_AHEAD_PX)) return;
+            if (this.filteredMovies.length > this.shownCount) {
+                this.shownCount += RatingsPageManager.SHOWN_STEP;
+                this.renderMovies(this.shownCount - RatingsPageManager.SHOWN_STEP);
+            } else if (this.canLoadMore()) await this.loadNextBatch();
+            else return;
         }
-    }
-
-    removeInfiniteScroll() {
-        if (this.observer) {
-            this.observer.disconnect();
-            this.observer = null;
-        }
-        const sentinel = document.getElementById('scrollSentinel');
-        if (sentinel) sentinel.remove();
+        this.checkToFillViewport();
     }
 
     /**
      * Load rater profiles into userProfilesMap. Profiles accumulate across pages
      * (earlier cards keep their names/avatars); an ID is fetched once per session,
      * or again when `refresh` is set so profiles restored from cache get updated.
+     * @returns {Promise<boolean>} whether any had to be asked for
      */
     async loadUserProfiles(ratings, { refresh = false } = {}) {
         try {
@@ -1510,7 +1364,7 @@ class RatingsPageManager {
                 .filter(Boolean)
                 .filter(id => refresh || !this.fetchedProfileIds.has(id));
 
-            if (userIds.length === 0) return;
+            if (userIds.length === 0) return false;
 
             const userService = firebaseManager.getUserService();
             // `users` can only be read when signed in; failed lookups resolve to no
@@ -1550,6 +1404,7 @@ class RatingsPageManager {
         } catch (error) {
             console.error('[loadUserProfiles] Error loading user profiles:', error);
         }
+        return true;
     }
 
     /** Fetch profiles still missing for loaded cards and repaint those cards. */
@@ -1562,44 +1417,6 @@ class RatingsPageManager {
         const stateBefore = `${this.userProfilesMap.size}:${this.fetchedProfileIds.size}`;
         await this.loadUserProfiles(this.movies || []);
         if (`${this.userProfilesMap.size}:${this.fetchedProfileIds.size}` !== stateBefore) this.applyFilters();
-    }
-
-    async fetchBookmarksMap(movieIds) {
-        if (!this.currentUser || movieIds.length === 0) return {};
-
-        try {
-            const favoriteService = firebaseManager.getFavoriteService();
-            return await favoriteService.getBookmarksBatch(this.currentUser.uid, movieIds) || {};
-        } catch (error) {
-            console.error('Error loading watch statuses:', error);
-            return {};
-        }
-    }
-
-    applyWatchStatuses(movies, bookmarksMap) {
-        movies.forEach((movie) => {
-            const movieId = movie.movie?.kinopoiskId || movie.movieId;
-            const bookmark = bookmarksMap[movieId];
-
-            // Reset flags
-            movie.isWatching = false;
-            movie.isInWatchlist = false;
-            movie.isFavorite = false;
-            movie.isWatched = false;
-            movie.status = null;
-
-            if (bookmark) {
-                // A legacy «favorite» status reads as watched with the heart.
-                const normalized = bookmark.status === 'favorite'
-                    ? { ...bookmark, status: 'watched', isFavorite: true }
-                    : bookmark;
-                movie.status = normalized.status;
-                movie.isWatched = normalized.status === 'watched';
-                if (normalized.status === 'watching') movie.isWatching = true;
-                if (normalized.status === 'plan_to_watch') movie.isInWatchlist = true;
-                movie.isFavorite = normalized.isFavorite === true;
-            }
-        });
     }
 
     /** Compact profile fields needed for display names/avatars, for the page cache. */
@@ -1637,7 +1454,7 @@ class RatingsPageManager {
     }
 
     populateYearFilter() {
-        const years = new Set();
+        const years = new Set(this.allFilms.years);
         this.movies.forEach(movie => {
             if (movie.movie?.year) {
                 years.add(String(movie.movie.year));
@@ -1659,32 +1476,23 @@ class RatingsPageManager {
     }
 
     populateGenreFilter() {
-        const genres = new Set();
-        this.movies.forEach(movie => {
-            if (movie.movie?.genres && Array.isArray(movie.movie.genres)) {
-                movie.movie.genres.forEach(genre => {
-                    const name = typeof Utils !== 'undefined' && Utils.extractGenreName
-                        ? Utils.extractGenreName(genre)
-                        : (typeof genre === 'string' ? genre.trim() : (genre?.name ? String(genre.name).trim() : (genre?.genre ? String(genre.genre).trim() : '')));
-                    if (name) genres.add(name);
-                });
-            }
-        });
-        // Keep an active (e.g. restored) genre selectable even before its films load
-        if (this.filters.genre) genres.add(this.filters.genre);
+        // One genre in two spellings is one choice. The active one goes first: it stays selectable even before its films load.
+        const genres = new Map();
+        for (const genre of [this.filters.genre, ...this.allFilms.genres, ...this.movies.flatMap(({ movie }) => Utils.normalizeGenres(movie?.genres))]) {
+            const name = Utils.genreName(genre);
+            if (name && !genres.has(name)) genres.set(name, genre);
+        }
 
-        const sortedGenres = Array.from(genres).sort();
         const rebuilt = this.setDropdownOptions(
             'genreFilter',
             this.elements.genreFilter,
             i18n.get('ratings.filters.all_genres'),
-            sortedGenres.map(genre => ({ value: genre, label: genre }))
+            [...genres].map(([name, value]) => ({ value, label: name.charAt(0).toUpperCase() + name.slice(1) }))
+                .sort((a, b) => a.label.localeCompare(b.label, i18n.currentLocale))
         );
 
         // Restores both the hidden select and the visible dropdown label
-        if (rebuilt && this.filters.genre && genres.has(this.filters.genre)) {
-            this.updateDropdownValue('genreFilter', this.filters.genre);
-        }
+        if (rebuilt && this.filters.genre) this.updateDropdownValue('genreFilter', this.filters.genre);
     }
 
     getDisplayNameForUser(userId, userDisplayName, userName, userEmail) {
@@ -1721,11 +1529,12 @@ class RatingsPageManager {
                 return userProfile.photoURL;
             }
         }
-        return userPhoto || '/src/shared/assets/icons/app/icon48.png';
+        return userPhoto || '';
     }
 
     extractAndPopulateUsers(ratings) {
-        const usersMap = new Map();
+        // A person met once stays in the list: the loaded films are often a part of all.
+        const usersMap = new Map(this.allUsers.map(user => [user.id, user]));
         
         ratings.forEach(rating => {
             const raters = rating.allRaters || [rating];
@@ -1762,6 +1571,14 @@ class RatingsPageManager {
     }
 
     applyFilters() {
+        if (!this.currentUser) return; // a guest has a card in the place of the list
+        this.renderActiveTags();
+        this.saveFiltersToStorage();
+        if (this.isListPending()) {
+            this.updateResultsInfo();
+            return;
+        }
+
         // Ratings found while a film's batch was still loading are not lost to the order
         // in which the requests finished.
         if (this.foundProviderRatings) {
@@ -1771,23 +1588,14 @@ class RatingsPageManager {
 
         // Search filter
         if (this.filters.search) {
-            const searchTerm = this.filters.search.toLowerCase();
-            filtered = filtered.filter(movie => 
-                movie.movie?.name?.toLowerCase().includes(searchTerm)
-            );
+            const matches = titleMatcher(this.filters.search);
+            filtered = filtered.filter(({ movie }) => matches(movie?.name, movie?.alternativeName, movie?.enName, movie?.englishTitle));
         }
         
         // Genre filter
         if (this.filters.genre) {
-            const filterGenreLower = this.filters.genre.toLowerCase();
-            filtered = filtered.filter(movie => 
-                movie.movie?.genres?.some(genre => {
-                    const name = typeof Utils !== 'undefined' && Utils.extractGenreName
-                        ? Utils.extractGenreName(genre)
-                        : (typeof genre === 'string' ? genre : (genre?.name || genre?.genre || ''));
-                    return typeof name === 'string' && name.toLowerCase().includes(filterGenreLower);
-                })
-            );
+            const genre = Utils.genreName(this.filters.genre);
+            filtered = filtered.filter(({ movie }) => Utils.genreNames(movie?.genres).includes(genre));
         }
         
         // Year filter
@@ -1827,10 +1635,9 @@ class RatingsPageManager {
         this.sortMovies(filtered);
         
         this.filteredMovies = filtered;
+        this.elements.moviesGrid?.removeAttribute('aria-busy');
         this.renderMovies();
         this.updateResultsInfo();
-        this.renderActiveTags();
-        this.saveFiltersToStorage();
     }
 
     parseMyRatingRange(value) {
@@ -1849,7 +1656,7 @@ class RatingsPageManager {
         }
         
         if (this.filters.genre) {
-            tags.push({ type: 'genre', label: this.text('active_filters.genre', { value: this.filters.genre }) });
+            tags.push({ type: 'genre', label: this.text('active_filters.genre', { value: Utils.genreName(this.filters.genre) }) });
         }
         
         if (this.filters.year) {
@@ -1859,7 +1666,7 @@ class RatingsPageManager {
         if (this.filters.avgRatingFrom !== 1.0 || this.filters.avgRatingTo !== 10.0) {
             tags.push({ 
                 type: 'avgRating', 
-                label: this.text('active_filters.rating', { from: this.filters.avgRatingFrom.toFixed(1), to: this.filters.avgRatingTo.toFixed(1) })
+                label: this.text('active_filters.rating', { from: Utils.formatDecimal(this.filters.avgRatingFrom), to: Utils.formatDecimal(this.filters.avgRatingTo) })
             });
         }
         
@@ -1873,7 +1680,10 @@ class RatingsPageManager {
             tags.push({ type: 'myRating', label: this.text('active_filters.my_rating', { value: option?.textContent || this.filters.myRating }) });
         }
         
-        // Render tags
+        // Render tags; the same ones stay, with the focus one of them may have
+        const drawn = JSON.stringify(tags);
+        if (this.drawnTags === drawn) return;
+        this.drawnTags = drawn;
         this.elements.activeFiltersList.innerHTML = '';
         
         if (tags.length > 0) {
@@ -1923,8 +1733,7 @@ class RatingsPageManager {
                 // Trigger slider update visually
                 const event = new Event('input');
                 this.elements.avgRatingFrom?.dispatchEvent(event);
-                this.loadMovies('filterChange');
-                return;
+                break;
             }
             case 'user':
                 this.filters.user = '';
@@ -1935,12 +1744,12 @@ class RatingsPageManager {
                 this.updateDropdownValue('myRatingFilter', '');
                 break;
         }
-        this.applyFilters();
+        this.applyChoice();
     }
 
     initDoubleSlider(fromInput, toInput, fromDisplay, toDisplay, sliderRange, onChange) {
         this.avgRangeControl = RangeControl.enhance(fromInput, toInput, {
-            fromDisplay, toDisplay, rangeBar: sliderRange, formatValue: value => Number(value).toFixed(1),
+            fromDisplay, toDisplay, rangeBar: sliderRange, formatValue: value => Utils.formatDecimal(value),
             fromLabel: i18n.get('ratings.filters.avg_from'), toLabel: i18n.get('ratings.filters.avg_to'),
             onCommit: onChange
         });
@@ -1966,6 +1775,7 @@ class RatingsPageManager {
 
     sortMovies(movies) {
         const { field, direction } = this.parseSortKey();
+        const titles = field === 'title' && new Map(movies.map(entry => [entry, Utils.filmTitles(entry.movie).title.toLowerCase()]));
 
         movies.sort((a, b) => {
             let valueA, valueB;
@@ -1985,8 +1795,8 @@ class RatingsPageManager {
                     valueB = b.averageRating || 0;
                     break;
                 case 'title':
-                    valueA = a.movie?.name?.toLowerCase() || '';
-                    valueB = b.movie?.name?.toLowerCase() || '';
+                    valueA = titles.get(a);
+                    valueB = titles.get(b);
                     break;
                 case 'year':
                     valueA = a.movie?.year || 0;
@@ -2024,26 +1834,35 @@ class RatingsPageManager {
 
         const focused = current.contains(document.activeElement) ? document.activeElement : null;
         const raterId = focused?.closest('.mc-rater-row')?.dataset.userId;
+        const onName = focused?.matches('.mc-user-link');
         current.innerHTML = fresh.innerHTML;
         if (focused) {
             const row = raterId && [...current.querySelectorAll('.mc-rater-row')].find(item => item.dataset.userId === raterId);
-            (row || button(current))?.focus({ preventScroll: true });
+            (row || (onName ? current.querySelector('.mc-user-link') : button(current)))?.focus({ preventScroll: true });
         }
         // The focus leaving the old markup closes the list.
         if (isOpen) button(current)?.setAttribute('aria-expanded', 'true');
     }
 
-    renderMovies() {
+    /** @param {number} [from] - the cards before this one are on the page as they should be */
+    renderMovies(from = 0) {
         const grid = this.elements.moviesGrid;
         if (!grid) return;
         
         if (this.filteredMovies.length === 0) {
             grid.innerHTML = ''; // Safe to clear if empty
-            this.showEmptyState();
+            // «Nothing found» is said once every film has been looked through.
+            if (this.isListComplete()) this.showEmptyState();
+            else {
+                this.hideEmptyState();
+                if (this.retryBanner?.isConnected) this.page.showContent();
+                else this.page.showLoader();
+            }
             return;
         }
         
         this.hideEmptyState();
+        this.page.showContent();
         
         // DOM Reconciliation (Diffing) to prevent flickering
         const existingCards = new Map();
@@ -2058,10 +1877,11 @@ class RatingsPageManager {
         // Use a document fragment for new items if we were clearing, but here we update in place
         // Actually, for list reconciliation, we can just iterate and insertBefore
         
-        let currentIdx = 0;
+        let currentIdx = from;
         
-        this.filteredMovies.forEach((movieData, listIndex) => {
-            this._renderingCardIndex = listIndex;
+        const shown = this.filteredMovies.slice(from, this.shownCount);
+        shown.forEach(movieData => {
+            this._renderingCardIndex = currentIdx;
             const key = (movieData.movieId || movieData.movie?.kinopoiskId || movieData.id).toString();
             let card = existingCards.get(key);
             
@@ -2109,6 +1929,11 @@ class RatingsPageManager {
                     card.replaceWith(newCardHTML);
                     card = newCardHTML;
                 } else {
+                    // What the card's menu is drawn from
+                    for (const name of ['hasReview', 'editRating']) {
+                        if (newCardHTML.dataset[name]) card.dataset[name] = newCardHTML.dataset[name];
+                        else delete card.dataset[name];
+                    }
 
                     // Update movie title if changed (cache → enriched)
                     const titleEl = card.querySelector('.mc-title');
@@ -2122,6 +1947,12 @@ class RatingsPageManager {
                             titleEl.classList.remove('mc-skeleton');
                         }
                     }
+
+                    // The mark of a review comes and goes with the rating
+                    const reviewMark = card.querySelector('.mc-review-indicator');
+                    const newReviewMark = newCardHTML.querySelector('.mc-review-indicator');
+                    if (reviewMark && !newReviewMark) reviewMark.remove();
+                    else if (newReviewMark && !reviewMark) titleEl?.after(newReviewMark);
 
                     // Update movie poster if changed
                     const posterContainer = card.querySelector('.mc-poster-container');
@@ -2140,30 +1971,13 @@ class RatingsPageManager {
                         }
                     }
 
-                    // Update movie year
-                    const yearEl = card.querySelector('.mc-year');
-                    const newYearEl = newCardHTML.querySelector('.mc-year');
-                    if (yearEl && newYearEl) {
-                        if (yearEl.textContent.trim() !== newYearEl.textContent.trim()) {
-                            yearEl.textContent = newYearEl.textContent;
-                        }
-                        if (!newYearEl.classList.contains('mc-skeleton')) {
-                            yearEl.classList.remove('mc-skeleton');
-                        }
-                    }
-
-                    // Update movie genres
-                    const genresEl = card.querySelector('.mc-genres');
-                    const newGenresEl = newCardHTML.querySelector('.mc-genres');
-                    if (genresEl && newGenresEl) {
-                        if (genresEl.innerHTML !== newGenresEl.innerHTML) {
-                            genresEl.innerHTML = newGenresEl.innerHTML;
-                        }
-                        if (!newGenresEl.classList.contains('mc-skeleton')) {
-                            genresEl.classList.remove('mc-skeleton');
-                            genresEl.style.height = '';
-                            genresEl.style.borderRadius = '';
-                        }
+                    // Update the line of the year and the genres
+                    const factsEl = card.querySelector('.mc-meta-subtitle');
+                    const newFactsEl = newCardHTML.querySelector('.mc-meta-subtitle');
+                    if (factsEl && newFactsEl) {
+                        const facts = newFactsEl.textContent.trim();
+                        if (factsEl.textContent.trim() !== facts) factsEl.textContent = facts;
+                        if (!newFactsEl.classList.contains('mc-skeleton')) factsEl.classList.remove('mc-skeleton');
                     }
 
                     // Update the ratings row as a whole: a value that arrives also changes the
@@ -2183,16 +1997,7 @@ class RatingsPageManager {
                                 descEl.textContent = newDescEl.textContent;
                             }
                         } else {
-                            // If description was missing but now exists, insert it after genres
-                            const genresArea = card.querySelector('.mc-genres');
-                            if (genresArea) {
-                                genresArea.insertAdjacentHTML('afterend', newDescEl.outerHTML);
-                            } else {
-                                const titleRow = card.querySelector('.mc-title-row');
-                                if (titleRow) {
-                                    titleRow.insertAdjacentHTML('afterend', newDescEl.outerHTML);
-                                }
-                            }
+                            factsEl?.insertAdjacentHTML('afterend', newDescEl.outerHTML);
                         }
                     } else if (descEl) {
                         descEl.remove();
@@ -2229,66 +2034,24 @@ class RatingsPageManager {
         });
         
         // Remove any remaining cards (items that are no longer in the filtered list)
-        existingCards.forEach(card => card.remove());
+        if (!from) existingCards.forEach(card => card.remove());
+        this.backfillProviderRatings(shown).catch(error => {
+            console.warn('[RatingsPage] Provider rating backfill failed:', error?.message);
+        });
     }
 
-    /**
-     * Single delegated click handler for card actions and profile links. Card
-     * navigation itself belongs to Utils.bindMovieCardNavigation (registered later
-     * on the same grid), so handled clicks stop it with stopImmediatePropagation.
-     * Uses click (not mousedown) so each action runs once and works from the keyboard.
-     */
+    /** The items of the card menu; films, people and reviews are links of their own. */
     setupGridEventListeners() {
         const grid = this.elements.moviesGrid;
         if (!grid) return;
 
-        const openProfile = (userId) => {
-            window.location.href = chrome.runtime.getURL(`src/pages/profile/profile.html?userId=${encodeURIComponent(userId)}`);
-        };
-
-        grid.addEventListener('click', (e) => {
-            if (e.button !== 0) return;
-
-            const profileEl = e.target.closest('.clickable-username, .mc-rater-row.clickable-rater');
-            if (profileEl) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                const userId = profileEl.getAttribute('data-user-id');
-                if (userId) openProfile(userId);
-                return;
-            }
-
-            const target = e.target.closest('[data-action]');
-            if (!target) return;
-
-            const action = target.getAttribute('data-action');
-            // view-details is handled by Utils.bindMovieCardNavigation
-            if (action === 'stop-propagation' || action === 'view-details') return;
-
-            const movieId = target.getAttribute('data-movie-id')
-                || target.closest('.movie-card-component')?.getAttribute('data-movie-id');
-            if (!movieId) return;
-
-            e.preventDefault();
-            e.stopImmediatePropagation();
-
-            // Status and collection items: the shared quick-action handler
-            if ((this.cardActions ||= this.createCardActions()).handle(target)) return;
-
-            switch (action) {
-                case 'edit-rating':
-                    this.editRating(movieId);
-                    break;
-                case 'open-review': {
-                    const params = new URLSearchParams({ movieId: String(movieId) });
-                    const ratingId = target.getAttribute('data-rating-id');
-                    if (ratingId) params.set('reviewId', String(ratingId));
-                    window.location.href = chrome.runtime.getURL(
-                        `src/pages/movie-details/movie-details.html?${params.toString()}`
-                    );
-                    break;
-                }
-            }
+        new MovieCardActions({
+            getUser: () => this.currentUser,
+            getMovie: movieId => this.findMovieData(movieId)?.movie || null
+        }).bind(grid);
+        grid.addEventListener('click', event => {
+            const button = event.target.closest('[data-action="edit-rating"]');
+            if (button) this.editRating(button.closest('.movie-card-component').dataset.movieId);
         });
     }
 
@@ -2321,31 +2084,14 @@ class RatingsPageManager {
         // Use the new MovieCard component
         const card = MovieCard.create(enrichedData, {
             lazyPoster: (this._renderingCardIndex ?? 0) >= 8,
-            showFavorite: !!movieData.rating,
-            showWatching: !!movieData.rating,
-            showWatchlist: !!movieData.rating,
-            showWatched: true,
             showUserInfo: true,
             // Only the signed-in user's own rating can be edited here
             showEditRating: this.getMyRating(movieData).rating > 0,
-            showAddToCollection: false,
-            isWatching: movieData.isWatching || movieData.status === 'watching' || false,
-            isInWatchlist: movieData.isInWatchlist || movieData.status === 'plan_to_watch' || false,
-            isWatched: movieData.status === 'watched',
-            userInfoLoading: this.isUserInfoLoading(movieData),
-            
-            // Collections
-            availableCollections: this.availableCollections || [],
-            movieCollections: (this.availableCollections || [])
-                .filter(c => c.movieIds && (c.movieIds.includes(Number(movieData.movie?.kinopoiskId || movieData.movieId)) || c.movieIds.includes(String(movieData.movie?.kinopoiskId || movieData.movieId))))
-                .map(c => c.id)
+            userInfoLoading: this.isUserInfoLoading(movieData)
         });
 
         this.markRatingSources(card);
 
-        // Make entire card clickable
-        card.style.cursor = 'var(--cursor-pointer, pointer)';
-        card.setAttribute('data-action', 'view-details');
         card.setAttribute('data-movie-id', movieData.kinopoiskId || movieData.movieId || (movieData.movie && movieData.movie.kinopoiskId));
 
         return card;
@@ -2353,7 +2099,7 @@ class RatingsPageManager {
 
     /** Each score is named by its source's short sign; the full name stays in the tooltip. */
     markRatingSources(card) {
-        for (const [source, sign] of [['kp', 'КП'], ['imdb', 'IMDb'], ['avg', i18n.get('ratings.average_sign')]]) {
+        for (const [source, sign] of [['kp', MovieCard.sourceSign('kp')], ['imdb', MovieCard.sourceSign('imdb')], ['avg', i18n.get('ratings.average_sign')]]) {
             const item = card.querySelector?.(`.mc-rating-${source}`)?.closest('.mc-rating-item');
             const label = item?.querySelector('.mc-rating-label');
             if (!label) continue;
@@ -2361,37 +2107,6 @@ class RatingsPageManager {
             label.className = `source-badge source-badge--${source}`;
             label.textContent = sign;
         }
-    }
-
-    /** Card menu quick actions; this page keeps its own film list in step. */
-    createCardActions() {
-        return new MovieCardActions({
-            getUser: () => this.currentUser,
-            getMovie: movieId => this.findMovieData(movieId)?.movie || null,
-            getStatus: movieId => {
-                const movieData = this.findMovieData(movieId);
-                return movieData ? (movieData.status || null) : undefined;
-            },
-            onStatusChange: (movieId, status) => {
-                const movieData = this.findMovieData(movieId);
-                if (!movieData) return;
-                movieData.status = status;
-                if (status === null) movieData.isFavorite = false;
-                movieData.isWatching = status === 'watching';
-                movieData.isWatched = status === 'watched';
-                movieData.isInWatchlist = status === 'plan_to_watch';
-            },
-            getFavorite: movieId => {
-                const movieData = this.findMovieData(movieId);
-                return movieData ? movieData.isFavorite === true : undefined;
-            },
-            onFavoriteChange: (movieId, isFavorite) => {
-                const movieData = this.findMovieData(movieId);
-                if (movieData) movieData.isFavorite = isFavorite;
-            },
-            getCollectionService: () => this.collectionService || null,
-            getCollections: () => this.availableCollections
-        });
     }
 
     findMovieData(movieId) {
@@ -2430,18 +2145,18 @@ class RatingsPageManager {
         if (!personalRating.rating) return;
 
         const movie = movieData.movie;
-        const id = Number(movieData.movieId || movie?.kinopoiskId);
-        const uid = this.currentUser.uid;
         const theme = getRatingTheme(movie);
         window.RatingDialog.shared().open({
             movie,
+            user: this.currentUser,
+            service: firebaseManager.getRatingService(),
             theme,
             iconMarkup: getRatingIconMarkup(theme),
-            // The card has no review and no document ID; the read below brings both.
-            known: { id: null, rating: personalRating.rating, comment: personalRating.comment },
-            load: () => firebaseManager.getRatingService().getRating(uid, id),
             episodeLink: this.getEpisodeRatingLink(movieData),
-            save: request => this.saveRating(movie, request)
+            // The card has no review and no document ID; the dialog reads both.
+            known: { id: null, rating: personalRating.rating, comment: personalRating.comment },
+            show: request => this.showRating(movie, request),
+            onSaved: saved => this.adoptRatingId(movie, saved.id)
         });
     }
 
@@ -2464,39 +2179,23 @@ class RatingsPageManager {
     }
 
     /**
-     * The dialog's save: updates the card at once, then writes in the background and
-     * rolls only this card back if the write fails.
+     * Puts the dialog's rating on its card before it is stored.
      * @param {Object} movie
      * @param {Object} request - from RatingDialog
+     * @returns {Function} takes it off that card again
      */
-    async saveRating(movie, request) {
-        if (!movie || !this.currentUser) throw new Error('No film or user to save a rating for');
+    showRating(movie, request) {
         const { rating, comment } = request;
-        const ratingService = firebaseManager.getRatingService();
         const uid = this.currentUser.uid;
-
-        // The signed-in user's profile is normally already loaded for the cards;
-        // only fetch it when it is not, instead of on every save.
-        let userProfile = this.userProfilesMap.get(String(uid)) || null;
-        if (!userProfile) {
-            userProfile = await firebaseManager.getUserService().getUserProfile(uid);
-            if (userProfile) this.userProfilesMap.set(String(uid), userProfile);
-        }
-
-        // Get display name based on user preference
-        const displayName = typeof Utils !== 'undefined' && Utils.getDisplayName
-            ? Utils.getDisplayName(userProfile, this.currentUser)
-            : (userProfile?.displayName || this.currentUser.displayName || this.currentUser.email);
-
+        const userProfile = this.userProfilesMap.get(String(uid)) || null;
+        const displayName = Utils.getDisplayName(userProfile, this.currentUser);
         const photoURL = userProfile?.photoURL || this.currentUser.photoURL || '';
         const movieId = Number(movie.kinopoiskId || movie.movieId);
 
-        let addedNew = false;
         // Rollback restores only this card, so pages or live updates that arrive
         // while the write is in flight are kept.
         let backupItem = null;
 
-        // 1. Update this.movies
         const movieIndex = this.movies.findIndex(m => Number(m.movie?.kinopoiskId || m.movieId) === movieId);
         if (movieIndex > -1) {
             const movieItem = this.movies[movieIndex];
@@ -2523,10 +2222,16 @@ class RatingsPageManager {
                 this.recentLocalEdits.set(String(movieId), Date.now());
             }
 
-            let raterIndex = movieItem.allRaters.findIndex(r => r.userId === uid);
+            const raterIndex = movieItem.allRaters.findIndex(r => r.userId === uid);
+            // The mark follows the featured rating, which is now this one
+            const hasReview = Boolean(request.reviewChanged
+                ? request.review
+                : movieItem.allRaters[raterIndex]?.hasReview);
+            movieItem.hasReview = hasReview;
             if (raterIndex > -1) {
                 movieItem.allRaters[raterIndex].rating = rating;
                 movieItem.allRaters[raterIndex].comment = comment;
+                movieItem.allRaters[raterIndex].hasReview = hasReview;
                 movieItem.allRaters[raterIndex].updatedAt = new Date();
             } else {
                 movieItem.allRaters.push({
@@ -2536,6 +2241,7 @@ class RatingsPageManager {
                     movieId: movieId,
                     rating: rating,
                     comment: comment,
+                    hasReview,
                     createdAt: new Date(),
                     updatedAt: new Date()
                 });
@@ -2544,13 +2250,13 @@ class RatingsPageManager {
             movieItem.averageRating = Math.round((sum / movieItem.allRaters.length) * 10) / 10;
             movieItem.ratingsCount = movieItem.allRaters.length;
         } else {
-            addedNew = true;
             this.recentLocalEdits.set(String(movieId), Date.now());
             const newMovieItem = {
                 id: `opt_${Date.now()}`,
                 movieId: movieId,
                 rating: rating,
                 comment: comment,
+                hasReview: Boolean(request.review),
                 createdAt: new Date(),
                 updatedAt: new Date(),
                 allRaters: [
@@ -2575,27 +2281,16 @@ class RatingsPageManager {
         }
 
         this.applyFilters();
-        if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('rating_dialog.saved'), 'success');
-
-        // Perform Firestore write in background
-        window.RatingDialog.write(ratingService, { uid, displayName, photoURL, movie }, request).then((actualRating) => {
-            // Update temporary opt_ IDs with real ones
-            if (addedNew && actualRating?.id) {
-                const freshIndex = this.movies.findIndex(m => Number(m.movie?.kinopoiskId || m.movieId) === movieId);
-                if (freshIndex > -1) {
-                    this.movies[freshIndex].id = actualRating.id;
-                }
-            }
-        }).catch((err) => {
-            console.error('Optimistic rating failed:', err);
-            if (typeof Utils !== 'undefined') {
-                Utils.showToast(this.t('rating_save_failed'), 'error');
-            }
-            this.rollbackRating(movieId, backupItem);
-        });
+        return () => this.rollbackRating(movieId, backupItem);
     }
 
-    /** Copy of a card item deep enough to undo the optimistic edit in saveRating(). */
+    /** A card added by showRating() has a temporary ID until its rating is stored. */
+    adoptRatingId(movie, ratingId) {
+        const movieData = this.findMovieData(movie.kinopoiskId || movie.movieId);
+        if (String(movieData?.id).startsWith('opt_')) movieData.id = ratingId;
+    }
+
+    /** Copy of a card item deep enough to undo the optimistic edit in showRating(). */
     cloneMovieItem(item) {
         return {
             ...item,
@@ -2621,13 +2316,12 @@ class RatingsPageManager {
     }
 
     showEmptyState() {
+        this.page.showContent();
         if (this.elements.emptyState) this.elements.emptyState.style.display = 'flex';
-        if (this.elements.moviesGrid) this.elements.moviesGrid.style.display = 'none';
     }
 
     hideEmptyState() {
         if (this.elements.emptyState) this.elements.emptyState.style.display = 'none';
-        // Grid visibility is handled by this.page.showContent()
     }
 
     clearFilters() {
@@ -2655,25 +2349,31 @@ class RatingsPageManager {
         this.avgRangeControl?.syncFromNative();
         const event = new Event('input');
         this.elements.avgRatingFrom?.dispatchEvent(event);
-
-        // Persist now: an empty result skips applyFilters(), which normally saves
-        this.saveFiltersToStorage();
-        this.loadMovies('filterChange');
+        this.applyChoice();
     }
 
     debounceFilter() {
         clearTimeout(this.searchTimeout);
-        this.searchTimeout = setTimeout(() => {
-            this.applyFilters();
-        }, 300);
+        this.searchTimeout = setTimeout(() => this.applyChoice(), 150);
     }
 
+    /** The line over the list and the loader at its end: how many films are shown, and whether more are looked for. */
     updateResultsInfo() {
         const count = this.filteredMovies.length;
-        const total = this.movies.length;
-        
-        this.elements.resultsCount.textContent = this.text('results.count', { count, total });
-        this.elements.resultsMode.textContent = this.text('results.mode');
+        const total = this.hasEveryFilm() ? this.movies.length : this.allFilms.total;
+        const isPending = this.isListPending();
+        const isFiltered = this.hasClientFilters() || this.isAvgRatingFilterActive();
+
+        let line;
+        if (this.isListComplete()) line = this.text('results.count', { count, total: Math.max(count, total) });
+        else if (isPending && this.needsFullList()) line = this.text('results.loading_all', { count: this.movies.length });
+        else if (isFiltered && (this.isLoading || this.loadingMore)) line = this.text('results.searching', { count });
+        else if (!count && !this.retryBanner?.isConnected) line = this.text('results.loading');
+        else if (isFiltered || !total) line = this.text('results.shown', { count });
+        else line = this.text('results.count', { count, total: Math.max(count, total) });
+
+        this.elements.resultsCount.textContent = line;
+        this.elements.moreLoader.hidden = !this.loadingMore || isPending || !count;
     }
 
     setupViewToggle() {
@@ -2820,19 +2520,22 @@ class RatingsPageManager {
     }
 
     toggleFilters() {
-        if (!this.elements.filtersSection) return;
-        
-        const isCollapsed = this.elements.filtersSection.classList.toggle('collapsed');
-        this.elements.toggleFiltersBtn?.setAttribute('aria-expanded', String(!isCollapsed));
+        const isCollapsed = this.elements.toggleFiltersBtn.getAttribute('aria-expanded') === 'true';
+        this.showFilters(!isCollapsed);
         localStorage.setItem('ratingsFiltersCollapsed', isCollapsed);
     }
 
+    /** Without a choice of the user's the panel is open, and folded in a narrow window (ratings.css). */
     loadFiltersCollapseState() {
-        const isCollapsed = localStorage.getItem('ratingsFiltersCollapsed') === 'true';
-        if (isCollapsed && this.elements.filtersSection) {
-            this.elements.filtersSection.classList.add('collapsed');
-            this.elements.toggleFiltersBtn?.setAttribute('aria-expanded', 'false');
-        }
+        const saved = localStorage.getItem('ratingsFiltersCollapsed');
+        if (saved) this.showFilters(saved !== 'true');
+        else this.elements.toggleFiltersBtn?.setAttribute('aria-expanded', String(!matchMedia('(max-width: 640px)').matches));
+    }
+
+    showFilters(isOpen) {
+        this.elements.filtersSection?.classList.toggle('collapsed', !isOpen);
+        this.elements.filtersSection?.classList.toggle('expanded', isOpen);
+        this.elements.toggleFiltersBtn?.setAttribute('aria-expanded', String(isOpen));
     }
 }
 

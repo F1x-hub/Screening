@@ -36,7 +36,7 @@ test('ranking follows the measured order and moves a source that keeps failing b
 });
 
 test('each kind of title gets its own best-first order', () => {
-    const values = ['parser:veoveo', 'parser:rutube', 'parser:seasonvar', 'parser:exfs', 'parser:kinogo', 'parser:alloha', 'parser:collaps', 'parser:animego', 'parser:hdrezka'];
+    const values = ['parser:veoveo', 'parser:rutube', 'parser:seasonvar', 'parser:exfs', 'parser:kinogo', 'parser:alloha', 'parser:collaps', 'parser:animego'];
     assert.deepEqual([...policy.rank(values, { film: true })].slice(0, 3), ['parser:alloha', 'parser:collaps', 'parser:kinogo']);
     assert.deepEqual([...policy.rank(values, {})].slice(0, 3), ['parser:alloha', 'parser:collaps', 'parser:kinogo'], 'series');
     assert.deepEqual([...policy.rank(values, { anime: true })].slice(0, 3), ['parser:animego', 'parser:alloha', 'parser:kinogo']);

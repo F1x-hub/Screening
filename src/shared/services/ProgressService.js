@@ -64,6 +64,8 @@ function normalizeProgressRecord(record) {
 
 const PROGRESS_CLOUD_COLLECTION = 'watchProgress';
 const PROGRESS_CLOUD_TIMEOUT_MS = 2500;
+// Opening a title, «Смотреть» and the frame's resume ask for one position in a row: within this time they share one read.
+const PROGRESS_CLOUD_REUSE_MS = 20000;
 
 /**
  * Resolves after `ms` with `fallback`, or with the promise's value if it settles first.
@@ -124,6 +126,19 @@ function isCloudProgressNewer(cloud, local) {
     return true;
 }
 
+/*
+ * «Досмотрено»: what is left is the closing credits. An episode counts from 90% of its length or
+ * with no more left than the credits' tail: an anime ending (about 1:30) plus the preview and a dub
+ * studio's closing card is 2.5-3 min, so 3 min, but never more than 15% of the episode (a 10-minute
+ * short keeps 1:30). A film's credits are longer, and leaving it a little before them is not
+ * finishing it: 95%, or the same tail. Nothing of 2 min or less is judged by its place.
+ */
+const EPISODE_WATCHED_RATIO = 0.9;
+const FILM_WATCHED_RATIO = 0.95;
+const CREDITS_TAIL_S = 180;
+const CREDITS_TAIL_MAX_SHARE = 0.15;
+const MIN_JUDGED_DURATION_S = 120;
+
 /**
  * Service for managing viewing progress of TV shows.
  * Handles storage and retrieval of season/episode data.
@@ -135,6 +150,32 @@ class ProgressService {
         this._writeGenerations = new Map();
         this._droppedCompletions = new Map();
         this._lastCloudPush = new Map();
+        this._cloudReads = new Map(); // {uid}_{kpId} -> { askedAt, answer }
+    }
+
+    /**
+     * Whether a stored place is in the closing credits, one rule for every page that offers to go on.
+     * A finished episode is marked `completed`. A film keeps that mark for ever, also while it is
+     * watched again, so with a known length its place decides. Without a length only the mark counts:
+     * a place is never guessed into a finished title.
+     * @param {Object|null} progress
+     * @param {number|null} [durationSeconds] the catalogue's runtime, for a record without a length
+     * @returns {boolean}
+     */
+    static isWatchedThrough(progress, durationSeconds = null) {
+        if (!progress) return false;
+        const isFilm = progress.season == null && progress.episode == null;
+        const isMarked = progress.completed === true;
+        const duration = Number(progress.duration) > 0 ? Number(progress.duration) : Number(durationSeconds) || 0;
+        if ((isMarked && !isFilm) || !(duration > MIN_JUDGED_DURATION_S)) return isMarked;
+        const position = Number(progress.timestamp) || 0;
+        return position >= duration * (isFilm && !isMarked ? FILM_WATCHED_RATIO : EPISODE_WATCHED_RATIO)
+            || duration - position <= Math.min(CREDITS_TAIL_S, duration * CREDITS_TAIL_MAX_SHARE);
+    }
+
+    /** A film in its credits leaves nothing to go on with; a finished episode still leads to the next one. */
+    static isFilmOver(progress, durationSeconds = null) {
+        return progress?.season == null && progress?.episode == null && ProgressService.isWatchedThrough(progress, durationSeconds);
     }
 
     /**
@@ -200,6 +241,18 @@ class ProgressService {
         }
     }
 
+    /** A title's document, waited for PROGRESS_CLOUD_TIMEOUT_MS from the moment it was first asked for. */
+    _readCloudDoc({ db, uid }, kp) {
+        const key = `${uid}_${kp}`;
+        let read = this._cloudReads.get(key);
+        if (!read || Date.now() - read.askedAt > PROGRESS_CLOUD_REUSE_MS) {
+            read = { askedAt: Date.now(), answer: db.collection(PROGRESS_CLOUD_COLLECTION).doc(key).get() };
+            this._cloudReads.set(key, read);
+            read.answer.catch(() => { if (this._cloudReads.get(key) === read) this._cloudReads.delete(key); });
+        }
+        return withProgressTimeout(read.answer, Math.max(0, read.askedAt + PROGRESS_CLOUD_TIMEOUT_MS - Date.now()), null);
+    }
+
     /**
      * Reads the cloud position of one title and stores it locally when it is newer.
      * @returns {Promise<Object|null>} the cloud record when it replaced the local one
@@ -209,11 +262,7 @@ class ProgressService {
         if (!Number.isInteger(kp) || kp <= 0) return null;
         const context = await this._cloudContext(true);
         if (!context) return null;
-        const snapshot = await withProgressTimeout(
-            context.db.collection(PROGRESS_CLOUD_COLLECTION).doc(`${context.uid}_${kp}`).get(),
-            PROGRESS_CLOUD_TIMEOUT_MS,
-            null
-        );
+        const snapshot = await this._readCloudDoc(context, kp);
         if (!snapshot || !snapshot.exists) return null;
         const cloud = cloudDocToProgressRecord(snapshot.data());
         if (!isCloudProgressNewer(cloud, local)) return null;
@@ -341,11 +390,12 @@ class ProgressService {
      * @param {string|number} movieId 
      * @returns {Promise<Object|null>}
      */
-    async getProgress(movieId) {
+    async getProgress(movieId, { localOnly = false } = {}) {
         if (!movieId) {
             return null;
         }
         const local = await this._getLocalProgress(movieId);
+        if (localOnly) return local;
         const cloud = await this._pullCloud(movieId, local).catch(() => null);
         return cloud ? normalizeProgressRecord(cloud) : local;
     }
@@ -381,31 +431,26 @@ class ProgressService {
     }
 
     /**
-     * Get progress for all movies (useful for lists)
+     * Progress of every title as this browser has it. The cloud's newer positions come into it
+     * through `syncAllFromCloud()`.
      * @returns {Promise<Object>} Map of movieId -> progress object
      */
-    async getAllProgress() {
+    async getLocalProgress() {
         const storage = typeof chrome !== 'undefined' ? chrome.storage?.local : null;
         if (!storage) return {};
+        // Read only the progress keys. Local storage also holds tens of megabytes
+        // of movie and poster caches, and reading all of it took most of a second.
+        const keys = (await storage.getKeys()).filter(key => key.startsWith(this.STORAGE_PREFIX));
+        const items = keys.length > 0 ? await storage.get(keys) : {};
+        return Object.fromEntries(Object.entries(items)
+            .map(([key, record]) => [key.slice(this.STORAGE_PREFIX.length), normalizeProgressRecord(record)]));
+    }
+
+    /** The same after asking the cloud (useful for lists). */
+    async getAllProgress() {
         try {
-            // Read only the progress keys. Local storage also holds tens of megabytes
-            // of movie and poster caches, and reading all of it took most of a second.
-            let items;
-            if (typeof storage.getKeys === 'function') {
-                const keys = (await storage.getKeys()).filter(key => key.startsWith(this.STORAGE_PREFIX));
-                items = keys.length > 0 ? await storage.get(keys) : {};
-            } else {
-                items = await storage.get(null);
-            }
-            const allProgress = {};
-            Object.keys(items || {}).forEach(key => {
-                if (key.startsWith(this.STORAGE_PREFIX)) {
-                    const movieId = key.replace(this.STORAGE_PREFIX, '');
-                    allProgress[movieId] = normalizeProgressRecord(items[key]);
-                }
-            });
-            const fromCloud = await this.syncAllFromCloud().catch(() => ({}));
-            return { ...allProgress, ...fromCloud };
+            const progress = await this.getLocalProgress();
+            return { ...progress, ...await this.syncAllFromCloud().catch(() => ({})) };
         } catch (error) {
             console.error('[ProgressService] getAllProgress FAILED:', error);
             throw error;

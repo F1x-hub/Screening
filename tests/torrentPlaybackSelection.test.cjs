@@ -6,6 +6,13 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
 const { MovieDetailsTorrentPanelMethods: Panel } = require('../src/pages/movie-details/TorrentSourcePanel.js');
 // Movie Details loads Utils.js; the panel calls it as a global.
 globalThis.Utils ??= require('../src/shared/utils/Utils.js');
+globalThis.window = {};
+require('../src/shared/services/player/PlayerLocale.js');
+// What the viewer reads over the film: a notice goes away («-») when its reason is over.
+let notices = [];
+Utils.showToast = message => { notices.push(message); return { dismiss: () => notices.push('-') }; };
+const OPENING = dub => `Готовим озвучку «${dub}». Пока играет прежняя.`;
+const NOT_OPENED = dub => `Озвучка «${dub}» не открылась.`;
 const { PlaybackController } = require('../src/shared/services/player/PlaybackController');
 const { TorrentAdapter } = require('../src/shared/services/player/adapters/TorrentAdapter');
 
@@ -16,7 +23,7 @@ function fixture(files) {
         selectedMovie: { id: 1 }, torrentSources: [{ sourceId: 'source', title: 'Series' }],
         elements: {}, torrentRequestId: 1, torrentDownloads: [],
         getTorrentPlaybackIdentity: () => ({ mediaType: 'tv', tmdbId: 2, seasonNumber: 1, episodeNumber: 2 }),
-        getTorrentMovieKey: () => 'tv:2', isTorrentRequestCurrent: () => true,
+        getTorrentMovieKey: () => 'tv:2', isTorrentRequestCurrent: () => true, getMediaPlayerTmdbId: () => 2, isTorrentMovie: () => false,
         setTorrentActiveContext: () => {}, cancelActiveTorrentSearch: () => {},
         setTorrentSourceStatus: message => calls.push(['status', message]),
         showTorrentFileSelection: (_source, values, _identity, recommended) => calls.push(['files', values, recommended]),
@@ -64,9 +71,9 @@ function audioSwitchFixture(paused = false) {
         currentHls: video._movieExtensionHls,
         torrentTracksSnapshot: { audio: [{ streamIndex: 1 }, { streamIndex: 2 }, { streamIndex: 3 }], selectedAudioStreamIndex: 1 },
         getMatchingTorrentDownloads() { return this.torrentDownloads; }, getTorrentMovieKey: () => '1',
-        isTorrentRequestCurrent: () => true, isTorrentMovie: () => true,
+        isTorrentRequestCurrent: () => true, isTorrentMovie: () => true, getMediaPlayerTmdbId: () => 1,
         setTorrentActiveContext() {}, setTorrentSourceStatus() {}, renderTorrentPlaybackStatus() {},
-        beginSourceSwitchRequest() {}, unmountActivePlayer() {}, resetHlsRecoveryState() {}, focusTorrentRegion() {},
+        beginSourceSwitchRequest() {}, unmountActivePlayer() {}, focusTorrentRegion() {},
         refreshTorrentDownloads: async () => [], startTorrentProgressMonitoring() {},
         formatTorrentError: error => error.message,
         async renderCustomPlayer() {
@@ -146,17 +153,21 @@ function audioSwitchFixture(paused = false) {
     assert.equal(await audio.manager.changeTorrentAudioTrack(2), true);
     assert.equal(audio.options.resume.currentTime, 3600);
     assert.equal(audio.options.resume.paused, true);
+    assert.deepEqual(notices, [OPENING('Дорожка 3'), '-']);
+    notices = [];
     let resumed = false;
     audio.manager.torrentPlaybackVideo.paused = false;
     audio.manager.torrentPlaybackVideo.play = async () => { resumed = true; };
     audio.manager.playSavedTorrent = async () => false;
     assert.equal(await audio.manager.changeTorrentAudioTrack(2), false);
+    assert.deepEqual(notices, [OPENING('Дорожка 3'), NOT_OPENED('Дорожка 3'), '-']);
     assert.equal(resumed, false, 'A rejected replacement must not issue a stale play command');
     assert.equal(audio.manager.torrentPlaybackVideo.paused, false, 'The previous active audio keeps playing');
 
     for (const paused of [false, true]) {
         for (const staleFailure of [false, true]) {
             const overlap = audioSwitchFixture(paused);
+            notices = [];
             const first = overlap.manager.changeTorrentAudioTrack(2);
             const latest = overlap.manager.changeTorrentAudioTrack(3);
             assert.equal(overlap.pending[0].options.resume, overlap.pending[1].options.resume,
@@ -178,6 +189,8 @@ function audioSwitchFixture(paused = false) {
             assert.equal(overlap.events.filter(event => event === 'old:destroy').length, 1);
             assert.equal(overlap.events.filter(event => event === 'revoke:old').length, 1);
             assert.equal(overlap.manager.torrentAudioSwitch, null);
+            assert.deepEqual(notices.filter(message => message !== '-'), [OPENING('Дорожка 3'), OPENING('Дорожка 4')],
+                'A choice overtaken by a newer one is no failure');
         }
         const failure = audioSwitchFixture(paused);
         const failedSwitch = failure.manager.changeTorrentAudioTrack(2);
@@ -265,6 +278,7 @@ function audioSwitchFixture(paused = false) {
             flushProgress: () => revoked.events.push('flush'),
             detachExternalVideo: () => revoked.events.push('detach')
         };
+        notices = [];
         const obsoleteRequest = revoked.manager.changeTorrentAudioTrack(2);
         await revoked.manager.revokeTorrentPlaybackSession();
         assert.equal(revoked.video.paused, true);
@@ -277,6 +291,7 @@ function audioSwitchFixture(paused = false) {
         assert.notEqual(revoked.video._movieExtensionHls, oldHls);
         revoked.pending[0].resolve({ sessionId: 'revoked-replacement', downloadId: 'saved' });
         assert.equal(await obsoleteRequest, false, 'Full revocation invalidates pending audio sessions');
+        assert.equal(notices.some(message => message.includes('не открылась')), false, 'A closed player has nothing to report');
         assert.equal(revoked.events.includes('old:play'), false);
         assert.ok(revoked.events.includes('revoke:revoked-replacement'));
         await revoked.manager.revokeTorrentPlaybackSession();
@@ -302,7 +317,7 @@ function audioSwitchFixture(paused = false) {
     assert.equal(await choosing, false);
     assert.equal(chosen.manager.torrentStartingFileId, null, 'A failed start clears the starting mark');
 
-    // The file already on screen closes the list instead of restarting from zero.
+    // The file already on screen brings the viewer back to the film instead of restarting from zero.
     const onScreen = fixture(files);
     onScreen.manager.torrentPreparedSource = { sourceId: 'source', files, identity: { mediaType: 'tv' } };
     onScreen.manager.torrentPlaybackSession = { sessionId: 'live' };
@@ -338,7 +353,7 @@ function audioSwitchFixture(paused = false) {
     assert.equal(labels.formatTorrentFileDuration(7200), '2 ч');
     assert.equal(labels.formatTorrentFileDuration(3260), '54 мин');
     assert.equal(labels.getTorrentFileTracksText({ audioTracks: [{ language: null }, { language: null }, { language: null }] }),
-        'Озвучка: 3 дорожки, язык не указан');
+        'Озвучка: язык не указан ×3');
     assert.equal(labels.getTorrentFileTracksText({ audioTracks: [{ language: 'rus' }, { language: null }, { language: null }],
         subtitleLanguages: ['eng'] }), 'Озвучка: русский, ещё 2 без языка · Субтитры: английский');
     assert.equal(labels.getTorrentFileTracksText({ name: 'movie.mkv' }), '');
@@ -389,6 +404,33 @@ function audioSwitchFixture(paused = false) {
     sourceSwitch.manager.openTorrentPicker = async () => true;
     assert.equal(await changeVideoSource.call(sourceSwitch.manager, 'mediaplayer:torrent'), true,
         'Reopening the current torrent workspace does not revoke playback');
+
+    // A mounted file goes on from the place of its own film or episode, and the controller knows it:
+    // until the video gets there its first seconds must not be saved over that place.
+    async function mounted({ movie = false, selection, file = null, resume = null }) {
+        const { manager } = audioSwitchFixture();
+        manager.torrentPlaybackSession = null;
+        manager.torrentPlaybackVideo = null;
+        manager.torrentPlaybackResume = resume;
+        manager.isTorrentMovie = () => movie;
+        manager.playbackController = new PlaybackController();
+        manager.playbackController.registerAdapter(new TorrentAdapter());
+        manager.playbackController.setSelection({ kinopoiskId: 1, title: 'Title', mediaType: movie ? 'movie' : 'tv', ...selection });
+        let started = null;
+        manager.renderCustomPlayer = async () => { started = manager.torrentPlaybackResume?.currentTime || 0; };
+        assert.equal(await manager.mountTorrentPlaybackSession({ sessionId: 'new', selectedFile: file }, 1, manager.selectedMovie), true);
+        const { seasonNumber, episodeNumber, initialTimestamp } = manager.playbackController.getSelection();
+        return { started, seasonNumber, episodeNumber, initialTimestamp };
+    }
+    const second = { seasonNumber: 1, episodeNumber: 2 };
+    assert.deepEqual(await mounted({ selection: { ...second, initialTimestamp: 720 }, file: second }),
+        { started: 720, ...second, initialTimestamp: 720 });
+    assert.deepEqual(await mounted({ selection: { ...second, initialTimestamp: 720 }, file: { seasonNumber: 1, episodeNumber: 3 } }),
+        { started: 0, seasonNumber: 1, episodeNumber: 3, initialTimestamp: 0 }, 'another episode of the release starts at its beginning');
+    assert.deepEqual(await mounted({ movie: true, selection: { initialTimestamp: 2700 } }),
+        { started: 2700, seasonNumber: null, episodeNumber: null, initialTimestamp: 2700 });
+    assert.deepEqual(await mounted({ selection: { ...second, initialTimestamp: 720 }, file: second, resume: { currentTime: 900 } }),
+        { started: 900, ...second, initialTimestamp: 900 }, 'another dub goes on from the moment it was changed');
 
     const saved = [];
     const controller = new PlaybackController({ progressService: { saveProgress: async (_id, value) => saved.push(value) } });

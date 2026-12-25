@@ -13,39 +13,11 @@ class SearchHistoryService {
      * @param {string} query - Search query to add
      */
     async addToHistory(query) {
-        if (!query || query.trim().length === 0) {
-            return;
-        }
-
-        const trimmedQuery = query.trim();
-        
+        const trimmedQuery = query?.trim();
+        if (!trimmedQuery) return;
         try {
-            const history = await this.getHistory();
-            
-            // Remove existing instance of this query (to avoid duplicates)
-            const filteredHistory = history.filter(item => 
-                item.query.toLowerCase() !== trimmedQuery.toLowerCase()
-            );
-            
-            // Add new query at the beginning
-            const newHistoryItem = {
-                query: trimmedQuery,
-                timestamp: Date.now(),
-                id: this.generateId()
-            };
-            
-            filteredHistory.unshift(newHistoryItem);
-            
-            // Keep only the latest maxHistoryItems
-            const limitedHistory = filteredHistory.slice(0, this.maxHistoryItems);
-            
-            // Save to storage
-            await chrome.storage.local.set({
-                [this.storageKey]: limitedHistory
-            });
-            
-            console.log('SearchHistoryService: Added query to history:', trimmedQuery);
-            
+            const history = (await this.getHistory()).filter(item => item.query.toLowerCase() !== trimmedQuery.toLowerCase());
+            await this.save([{ query: trimmedQuery, timestamp: Date.now(), id: this.generateId() }, ...history]);
         } catch (error) {
             console.error('SearchHistoryService: Error adding to history:', error);
         }
@@ -53,55 +25,62 @@ class SearchHistoryService {
 
     /**
      * Get search history
-     * @returns {Promise<Array>} Array of history items
+     * @returns {Promise<Array>} Array of history items, the newest first
      */
     async getHistory() {
         try {
             const result = await chrome.storage.local.get([this.storageKey]);
-            const history = result[this.storageKey] || [];
-            
-            // Sort by timestamp (newest first)
-            return history.sort((a, b) => b.timestamp - a.timestamp);
-            
+            return (result[this.storageKey] || []).sort((a, b) => b.timestamp - a.timestamp);
         } catch (error) {
             console.error('SearchHistoryService: Error getting history:', error);
             return [];
         }
     }
 
+    save(history) {
+        return chrome.storage.local.set({ [this.storageKey]: history.slice(0, this.maxHistoryItems) });
+    }
+
     /**
      * Remove a specific item from history
      * @param {string} itemId - ID of the item to remove
+     * @returns {Promise<Array>} what was removed, for `restore`
      */
-    async removeFromHistory(itemId) {
-        try {
-            const history = await this.getHistory();
-            const filteredHistory = history.filter(item => item.id !== itemId);
-            
-            await chrome.storage.local.set({
-                [this.storageKey]: filteredHistory
-            });
-            
-            console.log('SearchHistoryService: Removed item from history:', itemId);
-            
-        } catch (error) {
-            console.error('SearchHistoryService: Error removing from history:', error);
-        }
+    removeFromHistory(itemId) {
+        return this.remove(item => item.id === itemId);
     }
 
     /**
      * Clear all search history
+     * @returns {Promise<Array>} what was removed, for `restore`
      */
-    async clearHistory() {
+    clearHistory() {
+        return this.remove(() => true);
+    }
+
+    async remove(isUnwanted) {
         try {
-            await chrome.storage.local.set({
-                [this.storageKey]: []
-            });
-            
-            console.log('SearchHistoryService: Cleared all history');
-            
+            const history = await this.getHistory();
+            await this.save(history.filter(item => !isUnwanted(item)));
+            return history.filter(isUnwanted);
         } catch (error) {
-            console.error('SearchHistoryService: Error clearing history:', error);
+            console.error('SearchHistoryService: Error removing from history:', error);
+            return [];
+        }
+    }
+
+    /**
+     * Puts removed items back in their places; a query searched for again meanwhile stays the newer.
+     * @param {Array} items
+     */
+    async restore(items) {
+        try {
+            const history = await this.getHistory();
+            const known = new Set(history.map(item => item.query.toLowerCase()));
+            await this.save([...history, ...items.filter(item => !known.has(item.query.toLowerCase()))]
+                .sort((a, b) => b.timestamp - a.timestamp));
+        } catch (error) {
+            console.error('SearchHistoryService: Error restoring history:', error);
         }
     }
 
@@ -111,19 +90,6 @@ class SearchHistoryService {
      */
     generateId() {
         return Date.now().toString(36) + Math.random().toString(36).substr(2);
-    }
-
-    /**
-     * Get formatted history for display
-     * @returns {Promise<Array>} Formatted history items
-     */
-    async getFormattedHistory() {
-        const history = await this.getHistory();
-        
-        return history.map(item => ({
-            ...item,
-            displayText: item.query
-        }));
     }
 }
 

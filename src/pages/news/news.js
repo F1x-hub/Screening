@@ -1,4 +1,6 @@
 import { i18n } from '../../shared/i18n/I18n.js';
+import { intl } from '../../shared/utils/intl.js';
+import { nextPicture, repaint, repaintRow, repaintRows } from '../../shared/utils/repaint.js';
 import { NewsSettingsPane } from '../settings/NewsSettingsPane.js';
 import { articleSupported, fetchArticle, joinBlock, splitBlock } from './newsArticle.js';
 
@@ -11,8 +13,8 @@ import { articleSupported, fetchArticle, joinBlock, splitBlock } from './newsArt
  * NewsFeedService owns reading, caching and filtering; this file only draws and keeps the
  * page's own state: the quick filters and the search (they never change the saved settings),
  * the read marks and the time of the last visit, both in chrome.storage.local. Everything
- * saved is in one place, the side panel (NewsSettingsPane in autosave mode, the same pane as
- * Settings → «Новости»); the item menu and the fold of «Главное» save at once too. Settings
+ * saved is in one place, the side panel (NewsSettingsPane, the same pane as Settings →
+ * «Новости»); the item menu and the fold of «Главное» save at once too. Settings
  * saved anywhere reach an open tab through chrome.storage.onChanged.
  */
 
@@ -21,7 +23,6 @@ const READ_KEY = 'news_read_v1';
 const READ_LIMIT = 3000;
 // A reopen within this time continues the same visit, so a reload keeps the «new» mark.
 const VISIT_GAP_MS = 30 * 60 * 1000;
-const AUTH_TIMEOUT_MS = 15000;
 const TMDB_IMAGE = 'https://image.tmdb.org/t/p/';
 // Quick type choices; «Продление» also catches «Закрытие».
 const QUICK_TYPES = ['trailer', 'casting', 'release_date', 'renewal', 'box_office', 'review', 'festival', 'rumor'];
@@ -40,6 +41,7 @@ const state = {
     nextDay: 0,
     dayCount: 0,
     loadingMore: false,
+    reads: 0, // grows with every new list of days, so a day asked for an older one is dropped
     settings: Service.normalizeNewsSettings(null),
     topCollapsed: false,
     quick: { category: 'all', types: new Set(), mineOnly: false, search: '' },
@@ -74,7 +76,7 @@ function t(key, vars = {}) {
 const localeTag = () => (i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-US');
 
 function plural(key, n) {
-    const form = new Intl.PluralRules(localeTag()).select(n);
+    const form = intl('PluralRules', localeTag()).select(n);
     const exact = i18n.get(`news.${key}_${form}`);
     const text = exact && exact !== `news.${key}_${form}` ? exact : i18n.get(`news.${key}_other`);
     return text.replaceAll('{n}', String(n));
@@ -87,15 +89,13 @@ const icon = (name, size = 16) => {
 };
 
 function clockTime(ms) {
-    return new Intl.DateTimeFormat(localeTag(), { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+    return intl('DateTimeFormat', localeTag(), { hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
 }
 
 function timeAgo(iso) {
     const at = Date.parse(iso);
     if (!Number.isFinite(at)) return '';
-    const minutes = Math.max(1, Math.round((Date.now() - at) / 60000));
-    if (minutes < 60) return t('minutes_ago', { n: minutes });
-    if (minutes < 12 * 60) return t('hours_ago', { n: Math.round(minutes / 60) });
+    if (Date.now() - at < 12 * 3600000) return i18n.formatRelativeTime(at);
     const today = new Date();
     const day = new Date(at);
     const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
@@ -111,13 +111,13 @@ function dayTitle(day) {
     const diff = Math.round((start - value) / 86400000);
     if (diff === 0) return t('today');
     if (diff === 1) return t('yesterday');
-    const text = new Intl.DateTimeFormat(localeTag(), { weekday: 'long', day: 'numeric', month: 'long' }).format(value);
+    const text = intl('DateTimeFormat', localeTag(), { weekday: 'long', day: 'numeric', month: 'long' }).format(value);
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function dayShort(day) {
     const [year, month, date] = day.split('-').map(Number);
-    return new Intl.DateTimeFormat(localeTag(), { day: 'numeric', month: 'long' }).format(new Date(year, month - 1, date));
+    return intl('DateTimeFormat', localeTag(), { day: 'numeric', month: 'long' }).format(new Date(year, month - 1, date));
 }
 
 // ----- sources, pictures, titles -----
@@ -576,21 +576,20 @@ let visibleById = new Map();
 
 const itemNode = id => document.querySelector(`.news-item[data-key="${CSS.escape(id)}"]`);
 
-/** Repaints one item in place (a playing trailer elsewhere keeps playing). */
+/** Draws one item anew in its place: a trailer running in it plays on. */
 function renderItem(id) {
-    const node = itemNode(id);
     const item = visibleById.get(id);
-    if (!node || !item) return;
-    const hadFocus = node.contains(document.activeElement) ? document.activeElement.dataset.action : null;
-    node.outerHTML = itemHtml(item);
-    if (hadFocus) itemNode(id)?.querySelector(`[data-action="${hadFocus}"]`)?.focus({ preventScroll: true });
-    observeRead();
+    if (!item) return;
+    const node = itemNode(id);
+    if (node) repaintRow(node, itemHtml(item));
+    // The rows of a new list below the window are on their way, drawn as they were (see repaintRows).
+    else render();
 }
 
 // ----- drawing the feed -----
 
 function resumeHtml(newer) {
-    return `<div class="news-resume" role="separator" aria-label="${esc(t('resume'))}">
+    return `<div class="news-resume" data-key="resume" role="separator" aria-label="${esc(t('resume'))}">
         <span>${t('resume')}</span><small>${esc(t('resume_note', { time: clockTime(state.previousVisit) }))}${newer ? ` · ${esc(plural('new_count', newer))}` : ''}</small></div>`;
 }
 
@@ -614,6 +613,7 @@ function topHtml(visible) {
 }
 
 function loadMoreHtml() {
+    if (state.moreFailed) return `<div class="banner banner--danger banner--list" role="alert"><span class="banner__icon">${icon('WARNING')}</span><span class="banner__body">${esc(i18n.get('errors.more_failed'))}</span><button type="button" class="btn btn-sm" data-action="more" data-retry>${esc(t('retry'))}</button></div>`;
     if (state.nextDay >= state.dayCount) return `<div class="news-loadmore news-loadmore--end" role="status"><span>${t('end')}</span><span class="news-keys">${esc(t('keys_hint'))}</span></div>`;
     const next = state.head?.days?.[state.nextDay]?.day;
     return `<div class="news-loadmore" id="newsSentinel" role="status" aria-live="polite">
@@ -630,63 +630,50 @@ function stateCard(kind, iconName, title, text, actions = '') {
     </div>`;
 }
 
-/** Puts focus back on the control a repaint replaced (the same data-* key). */
-function keepFocus(container, paint) {
-    const active = container.contains(document.activeElement) ? document.activeElement : null;
-    const key = active && ['data-category', 'data-type', 'data-action']
-        .map(name => (active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name))}"]` : ''))
-        .join('');
-    paint();
-    if (key) container.querySelector(key)?.focus({ preventScroll: true });
-}
+/** «Прочитать все» stands beside the count of what it marks: all the news here, the filtered ones in the quiet line. */
+const markAllButton = items => items.some(item => !state.read.has(item.id))
+    ? `<button type="button" class="news-linkbtn" data-action="mark-all">${esc(t('mark_all_read'))}</button>` : '';
 
 function renderSubtitle(baseVisible) {
-    const subtitle = document.getElementById('newsSubtitle');
     const fresh = Service.countNewItems(baseVisible, state.previousVisit);
     const updated = Number(state.head?.updatedAtMs) || 0;
-    subtitle.innerHTML = `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong> ${esc(t('new_since'))}` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}`;
+    const markAll = quickActive() ? '' : markAllButton(baseVisible);
+    repaint(document.getElementById('newsSubtitle'), `${fresh ? `<strong>${esc(plural('new_count', fresh))}</strong> ${esc(t('new_since'))}` : esc(t('no_new'))}${updated ? ` · ${esc(t('updated', { time: clockTime(updated) }))}` : ''}${markAll ? ` · ${markAll}` : ''}`);
 }
 
 /** Sections with counts, then «Моё», a switch at the end of the same row. */
 function renderTabs(baseVisible) {
-    const row = document.getElementById('newsCategories');
     const counts = { all: baseVisible.length, movie: 0, tv: 0, anime: 0 };
     for (const item of baseVisible) if (item.category in counts) counts[item.category] += 1;
     const mineCount = baseVisible.filter(item => item.isMine).length;
-    keepFocus(row, () => {
-        row.innerHTML = `${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" data-action="category" data-category="${category}" aria-current="${state.quick.category === category}">
-                <span>${esc(t(`cat_${category}`))}</span><span class="tabs__count">${counts[category]}</span></button>`).join('')}
-            <button type="button" class="news-tab--mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
-                ${icon(state.quick.mineOnly ? 'BOOKMARK_FILLED' : 'BOOKMARK', 16)}<span>${esc(t('mine_only'))}</span><span class="tabs__count">${mineCount}</span>
-            </button>`;
-    });
+    const count = number => `<span class="tabs__count${state.phase === 'ready' ? '' : ' holds-place'}">${number}</span>`;
+    repaint(document.getElementById('newsCategories'), `${['all', 'movie', 'tv', 'anime'].map(category => `<button type="button" data-action="category" data-category="${category}" aria-current="${state.quick.category === category}">
+            <span>${esc(t(`cat_${category}`))}</span>${count(counts[category])}</button>`).join('')}
+        <button type="button" class="news-tab--mine" data-action="mine" aria-pressed="${state.quick.mineOnly}" title="${esc(t('mine_hint'))}"${state.uid ? '' : ' disabled'}>
+            ${icon(state.quick.mineOnly ? 'BOOKMARK_FILLED' : 'BOOKMARK', 16)}<span>${esc(t('mine_only'))}</span>${count(mineCount)}
+        </button>`);
 }
 
 /** Story types: «Все темы» and one chip per type that has news (or is chosen). */
 function renderTypes(baseVisible) {
-    const row = document.getElementById('newsTypes');
     const typeCounts = Object.fromEntries(QUICK_TYPES.map(type => [type, baseVisible.filter(item => (item.types || []).some(entry => entry === type || (type === 'renewal' && entry === 'cancellation'))).length]));
     const types = QUICK_TYPES.filter(type => typeCounts[type] > 0 || state.quick.types.has(type));
-    keepFocus(row, () => {
-        row.innerHTML = types.length ? `<button type="button" class="chip" data-action="types-clear" aria-pressed="${state.quick.types.size === 0}">${esc(t('types_all'))}</button>
-            ${types.map(type => `<button type="button" class="chip" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">${esc(t(`type_${type}`))}<span class="chip__count">${typeCounts[type]}</span></button>`).join('')}` : '';
-    });
+    repaint(document.getElementById('newsTypes'), types.length ? `<button type="button" class="chip" data-key="all" data-action="types-clear" aria-pressed="${state.quick.types.size === 0}">${esc(t('types_all'))}</button>
+        ${types.map(type => `<button type="button" class="chip" data-key="${type}" data-action="type" data-type="${type}" aria-pressed="${state.quick.types.has(type)}">${esc(t(`type_${type}`))}<span class="chip__count">${typeCounts[type]}</span></button>`).join('')}` : '');
 }
 
-/** What the quick filters show or what the settings hide, and «Прочитать все». */
+/** What the quick filters show or what the settings hide. */
 function renderQuietLine(baseResult, shownItems) {
     const line = document.getElementById('newsActive');
-    const unread = shownItems.some(item => !state.read.has(item.id));
-    const markAll = unread ? `<button type="button" class="news-linkbtn news-active__end" data-action="mark-all">${esc(t('mark_all_read'))}</button>` : '';
     if (quickActive()) {
         const query = state.quick.search.trim();
-        line.innerHTML = `<span>${esc(query ? t('found', { n: shownItems.length, query }) : t('shown_of', { n: shownItems.length, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>${markAll}`;
+        repaint(line, `<span>${esc(query ? t('found', { n: shownItems.length, query }) : t('shown_of', { n: shownItems.length, total: baseResult.items.length }))}</span><button type="button" class="news-linkbtn" data-action="reset">${t('reset')}</button>${markAllButton(shownItems)}`);
         return;
     }
     const hidden = baseResult.hidden;
     const hiddenTotal = hidden.source + hidden.category + hidden.type + hidden.kind + hidden.keyword + hidden.origin;
     const detail = t('hidden_detail', { source: hidden.source, type: hidden.category + hidden.type + hidden.kind, keyword: hidden.keyword, origin: hidden.origin });
-    line.innerHTML = `${hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><button type="button" class="news-linkbtn" data-action="settings">${t('change')}</button>` : ''}${markAll}`;
+    repaint(line, hiddenTotal ? `<span title="${esc(detail)}">${esc(t('hidden_by_settings', { n: hiddenTotal }))}</span><button type="button" class="news-linkbtn" data-action="settings">${t('change')}</button>` : '');
 }
 
 /** The page reads the view from the settings: text size and spacing are attributes for CSS. */
@@ -699,63 +686,64 @@ function applyView() {
 function render() {
     const feed = document.getElementById('newsFeed');
     const side = document.getElementById('newsTopStories');
-    const scrollY = window.scrollY;
     feed.setAttribute('aria-busy', String(state.phase === 'loading'));
+    document.getElementById('newsPage').dataset.phase = state.phase;
     applyView();
     const stale = document.getElementById('newsStale');
     stale.hidden = !state.stale;
     if (state.stale) {
-        stale.innerHTML = `<span class="banner__icon">${icon('WARNING')}</span><span class="banner__body">${esc(t('stale', { time: clockTime(service.headReadAt || Number(state.head?.updatedAtMs) || Date.now()) }))}</span><button type="button" class="btn btn-sm" data-action="retry">${t('retry')}</button>`;
+        repaint(stale, `<span class="banner__icon">${icon('WARNING')}</span><span class="banner__body">${esc(t('stale', { time: clockTime(service.headReadAt || Number(state.head?.updatedAtMs) || Date.now()) }))}</span><button type="button" class="btn btn-sm" data-action="retry" data-retry>${t('retry')}</button>`);
     }
 
     if (state.phase !== 'ready') {
-        renderSubtitle([]);
+        repaint(document.getElementById('newsSubtitle'), '');
         renderTabs([]);
         renderTypes([]);
-        document.getElementById('newsActive').textContent = '';
-        side.innerHTML = '';
+        repaint(document.getElementById('newsActive'), '');
+        repaint(side, '');
     }
     if (state.phase === 'loading') {
-        feed.innerHTML = `<div class="app-loader app-loader--skeleton" role="status">
+        repaint(feed, `<div class="app-loader app-loader--skeleton" role="status">
             <p class="app-loader__label">${t('loading')}</p>
             <div class="news-skeleton">${'<div class="news-skeleton__card"><div class="news-skeleton__lines"><span></span><span></span><span></span><span></span></div><span></span></div>'.repeat(4)}</div>
-        </div>`;
+        </div>`);
         return;
     }
     if (state.phase === 'signed-out') {
-        feed.innerHTML = stateCard('empty', 'USER', t('signed_out_title'), t('signed_out_text'),
-            `<button type="button" class="btn btn-primary" data-action="sign-in">${t('sign_in')}</button>`);
+        repaint(feed, Utils.guestHtml('news.guest', 'rows'));
         return;
     }
     if (state.phase === 'collecting') {
-        feed.innerHTML = stateCard('empty', 'CLOCK', t('collecting_title'), t('collecting_text'),
-            `<button type="button" class="btn" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
+        repaint(feed, stateCard('empty', 'CLOCK', t('collecting_title'), t('collecting_text'),
+            `<button type="button" class="btn" data-action="retry" data-retry>${icon('REFRESH')}${t('retry')}</button>`));
         return;
     }
     if (state.phase === 'error') {
-        feed.innerHTML = stateCard('error', 'PLUG', t('error_title'), t('error_text'),
-            `<button type="button" class="btn btn-primary" data-action="retry">${icon('REFRESH')}${t('retry')}</button>`);
+        repaint(feed, stateCard('error', 'PLUG', t('error_title'), t('error_text'),
+            `<button type="button" class="btn btn-primary" data-action="retry" data-retry>${icon('REFRESH')}${t('retry')}</button>`));
         return;
     }
 
     const base = filtered({});
     const result = quickActive() ? filtered() : base;
     visibleById = new Map(result.items.map(item => [item.id, item]));
+    // A trailer whose item was filtered out does not start by itself when the item is back.
+    for (const id of state.playing) if (!visibleById.has(id)) state.playing.delete(id);
     renderSubtitle(base.items);
     renderTabs(base.items);
     renderTypes(base.items);
     renderQuietLine(base, result.items);
-    side.innerHTML = topHtml(base.items);
+    repaint(side, topHtml(base.items));
 
     if (!result.items.length) {
         const allHidden = !base.items.length && allItems().length > 0;
         const done = state.nextDay >= state.dayCount;
         const searching = searchWords(state.quick.search).length > 0;
-        feed.innerHTML = (allHidden
+        repaint(feed, (allHidden
             ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<button type="button" class="btn btn-primary" data-action="settings">${t('change')}</button>`)
             : stateCard('empty', searching ? 'SEARCH' : 'FILTER', searching ? t('search_empty_title') : t('empty_title'), searching ? t('search_empty_text') : t('empty_text'),
                 `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
-            + (done ? '' : loadMoreHtml());
+            + (done ? '' : loadMoreHtml()));
         observeSentinel();
         return;
     }
@@ -764,13 +752,20 @@ function render() {
     // «Вы остановились здесь»: before the first item the user could have seen on the last visit.
     const firstOld = state.previousVisit ? result.items.find(item => Date.parse(item.publishedAt) <= state.previousVisit) : null;
     const newer = firstOld ? result.items.filter(item => Date.parse(item.publishedAt) > state.previousVisit).length : 0;
-    feed.innerHTML = groups.map(group => `<section class="news-day">
+    repaint(feed, groups.map(group => `<section class="news-day" data-key="${group.day}">
         <div class="section-header"><h2>${esc(dayTitle(group.day))}</h2><span class="section-header__count">${group.items.length}</span></div>
-        <div class="news-feed">${group.items.map(item => (newer && firstOld?.id === item.id ? resumeHtml(newer) : '') + itemHtml(item)).join('')}</div>
-    </section>`).join('') + loadMoreHtml();
-    window.scrollTo(0, scrollY);
-    observeSentinel();
-    observeRead();
+        <div class="news-feed" data-rows></div>
+    </section>`).join('') + loadMoreHtml());
+    // Rows that fill the window; the rest of the feed comes right after that picture.
+    let room = Utils.isReturning ? Infinity : Math.ceil(window.innerHeight / 90);
+    feed.querySelectorAll('[data-rows]').forEach((list, index) => {
+        room -= repaintRows(list, groups[index].items.flatMap(item => (newer && firstOld.id === item.id ? [resumeHtml(newer), itemHtml(item)] : [itemHtml(item)])), room);
+    });
+    // The end of the feed and the items passed by are watched when every row has its place.
+    nextPicture().then(() => {
+        observeSentinel();
+        observeRead();
+    });
     void autoTranslateTitles(result.items.slice(0, 30));
 }
 
@@ -803,8 +798,7 @@ function observeRead() {
             const id = entry.target.dataset.key;
             if (!entry.isIntersecting && entry.boundingClientRect.bottom < 0 && !state.read.has(id)) {
                 markRead(id);
-                entry.target.dataset.read = 'true';
-                entry.target.querySelector('.news-unread')?.remove();
+                renderItem(id);
             }
         }
     });
@@ -814,26 +808,55 @@ function observeRead() {
 async function loadNextDay() {
     if (state.loadingMore || state.nextDay >= state.dayCount) return;
     state.loadingMore = true;
+    const { reads } = state;
+    let next = null;
     try {
-        const { day, items } = await service.getDay(state.nextDay);
-        state.days.push({ day, items });
-        state.nextDay += 1;
+        next = await service.getDay(state.nextDay);
     } catch (error) {
         console.warn('[News] day not loaded', error);
-        state.stale = true;
-        state.dayCount = state.nextDay; // stop the sentinel until a retry
-    } finally {
-        state.loadingMore = false;
+    }
+    state.loadingMore = false;
+    // The days were read anew meanwhile: their own end asks for the next one.
+    if (reads !== state.reads) return observeSentinel();
+    if (next) {
+        state.days.push({ day: next.day, items: next.items });
+        state.nextDay += 1;
+    } else {
+        state.moreFailed = true;
     }
     render();
 }
 
-async function loadFeed() {
-    state.phase = 'loading';
-    state.stale = false;
-    state.days = [];
-    state.nextDay = 0;
+function setDays(days) {
+    state.reads += 1;
+    state.days = days;
+    state.nextDay = days.length;
+}
+
+/** The feed this browser keeps, on screen while the sign-in and the fresh feed are on their way. */
+function showKept({ head, days }) {
+    if (!days.length) return;
+    state.head = head;
+    state.dayCount = head.days.length;
+    setDays(days);
+    state.phase = 'ready';
     render();
+}
+
+/**
+ * Reads the feed; days already on screen stay there until the fresh ones come.
+ * @param {number} [openDays] - «Back» returns to that many days of the feed
+ */
+async function loadFeed(openDays = 1) {
+    const isShown = state.phase === 'ready';
+    if (!isShown || state.stale || state.moreFailed) {
+        Object.assign(state, { stale: false, moreFailed: false });
+        if (!isShown) {
+            state.phase = 'loading';
+            setDays([]);
+        }
+        render();
+    }
     try {
         state.head = await service.getHead();
     } catch (error) {
@@ -853,34 +876,41 @@ async function loadFeed() {
     }
     state.dayCount = (state.head.days || []).length;
     if (!state.dayCount) { state.phase = 'collecting'; render(); return; }
-    try {
-        const { day, items } = await service.getDay(0);
-        state.days.push({ day, items });
-        state.nextDay = 1;
-        state.phase = 'ready';
-    } catch (error) {
-        console.warn('[News] first day not loaded', error);
-        state.phase = 'error';
-    }
+    const wanted = Math.min(Math.max(openDays, state.nextDay), state.dayCount);
+    const days = await Promise.allSettled(Array.from({ length: wanted }, (_, index) => service.getDay(index)));
+    const failed = days.findIndex(day => day.status === 'rejected');
+    if (failed >= 0) console.warn('[News] day not loaded', days[failed].reason);
+    const read = days.slice(0, failed < 0 ? days.length : failed).map(({ value }) => ({ day: value.day, items: value.items }));
+    if (read.length || !isShown) setDays(read);
+    else state.stale = true;
+    state.phase = state.nextDay ? 'ready' : 'error';
     render();
     if (state.phase === 'ready') {
         chrome.storage.local.set({ [LAST_VISIT_KEY]: { at: Date.now(), previous: state.previousVisit } }).catch(() => {});
     }
 }
 
-/** «Моё»: the user's bookmarks (one query), for «Только моё», the list chip and spoilers. */
+/** «Моё» of these bookmarks: for «Только моё», the list chip and spoilers. */
+function setMine(favorites) {
+    state.context = Service.buildMineContext({ favorites, settings: state.settings });
+    const allLists = { mine: { lists: { plan_to_watch: true, watching: true, favorite: true, watched: true } } };
+    // «Избранное» is the heart (`isFavorite`), not a status of its own.
+    const inList = (entry, status) => (status === 'favorite' ? entry.isFavorite === true : entry.status === status);
+    state.listContexts = LIST_ORDER.map(status => ({
+        status,
+        context: Service.buildMineContext({ favorites: favorites.filter(entry => inList(entry, status)), settings: allLists })
+    }));
+}
+
+/** Brings the kept bookmarks up to date: the page starts from them. */
 async function loadMine() {
-    if (!state.uid || typeof FavoriteService !== 'function') return;
+    const { uid } = state;
     try {
-        const favorites = await new FavoriteService(firebaseManager).getFavorites(state.uid, 'all', 'createdAt', 'desc', { throwOnError: true });
-        state.context = Service.buildMineContext({ favorites, settings: state.settings });
-        const allLists = { mine: { lists: { plan_to_watch: true, watching: true, favorite: true, watched: true } } };
-        // «Избранное» is the heart (`isFavorite`), not a status of its own.
-        const inList = (entry, status) => (status === 'favorite' ? entry.isFavorite === true : entry.status === status);
-        state.listContexts = LIST_ORDER.map(status => ({
-            status,
-            context: Service.buildMineContext({ favorites: favorites.filter(entry => inList(entry, status)), settings: allLists })
-        }));
+        let favorites = await firebaseManager.getFavoriteService().refreshCopy(uid);
+        // The copy holds, and the page may have opened with nobody's lists.
+        if (!favorites && !state.context) favorites = (await FavoriteService.readCopy('bookmarks', uid))?.items;
+        if (!favorites || uid !== state.uid) return;
+        setMine(favorites);
         if (state.phase === 'ready') render();
     } catch (error) {
         console.warn('[News] bookmarks not loaded', error);
@@ -932,13 +962,14 @@ function openPanel(opener) {
         panel.pane = new NewsSettingsPane({
             root: document.getElementById('newsPanelPane'),
             i18n,
-            autosave: true,
+            lastSettings: state.settings,
             showHeader: false,
             onChange: settings => applySettings(Service.normalizeNewsSettings(settings)),
-            getUser: () => firebaseManager?.getCurrentUser?.() || null,
+            getUser: () => state.uid && { uid: state.uid },
             getDb: () => firebaseManager?.db || null
         });
         void panel.pane.load();
+        void panel.pane.syncAccount();
     } else {
         panel.pane.applyExternal(state.settings);
     }
@@ -953,10 +984,6 @@ function closePanel() {
 function bindPanel() {
     const dialog = document.getElementById('newsSettingsPanel');
     if (!dialog) return;
-    // A press on the dimmed page outside the panel closes it (the panel fills the dialog box).
-    dialog.addEventListener('click', event => {
-        if (event.target === dialog) closePanel();
-    });
     document.getElementById('newsPanelClose')?.addEventListener('click', closePanel);
     dialog.addEventListener('close', () => {
         void panel.pane?.flush();
@@ -1037,6 +1064,27 @@ function resetQuick() {
     document.getElementById('newsSearch').value = '';
 }
 
+/**
+ * «Не показывать» of an item's menu: the stories go at once, the toast brings them back.
+ * @param {(settings: object) => ((latest: object) => void)} hide - changes the settings and gives back its undoing
+ * @param {string} text
+ */
+function hideNews(hide, text) {
+    let undo;
+    closeMenu();
+    void updateSettings(settings => { undo = hide(settings); });
+    showUndo(text, 'info', () => void updateSettings(undo));
+}
+
+const showUndo = (text, type, onAction) => Utils.showToast(text, type, 3000, { actionLabel: i18n.get('confirm_dialog.undo'), onAction });
+
+/** Switches off some of a group of the settings. */
+const switchOff = (group, keys) => settings => {
+    const before = keys.map(key => [key, settings[group][key]]);
+    for (const key of keys) settings[group][key] = false;
+    return latest => { for (const [key, value] of before) latest[group][key] = value; };
+};
+
 // Inside an open item these keep their own press; anywhere else a press closes the item.
 const KEEPS_OPEN = 'a, button, input, video, iframe, .news-menu, .news-outlets, .news-film';
 
@@ -1073,36 +1121,26 @@ async function handle(target, event) {
             if (!name) break;
             // Both names of the title: outlets in the other language use the other one.
             const words = [...new Set([title.title, title.titleRu, name].filter(Boolean).map(word => String(word).trim()))];
-            state.menu = '';
-            await updateSettings(settings => {
-                const known = new Set(settings.keywords.hide.map(word => word.toLocaleLowerCase()));
-                for (const word of words) if (!known.has(word.toLocaleLowerCase())) settings.keywords.hide.push(word);
-            });
-            Utils.showToast(t('hidden_title_toast', { title: name }), 'info');
-            render();
+            hideNews(settings => {
+                const known = new Set(settings.keywords.hide);
+                settings.keywords.hide.push(...words);
+                return latest => { latest.keywords.hide = latest.keywords.hide.filter(word => known.has(word) || !words.some(own => own.startsWith(word))); };
+            }, t('hidden_title_toast', { title: name }));
             break;
         }
         case 'hide-type': {
             const item = itemById(id);
             const type = item ? itemType(item) : 'other';
-            state.menu = '';
-            await updateSettings(settings => {
-                settings.types[type] = false;
-                // «Продление и закрытие» is one choice in the settings.
-                if (type === 'renewal' || type === 'cancellation') { settings.types.renewal = false; settings.types.cancellation = false; }
-            });
-            Utils.showToast(t('hidden_type_toast', { type: t(`type_${type === 'cancellation' ? 'renewal' : type}`) }), 'info');
-            render();
+            // «Продление и закрытие» is one choice in the settings.
+            const isPair = type === 'renewal' || type === 'cancellation';
+            hideNews(switchOff('types', isPair ? ['renewal', 'cancellation'] : [type]),
+                t('hidden_type_toast', { type: t(`type_${isPair ? 'renewal' : type}`) }));
             break;
         }
         case 'hide-source': {
             const item = itemById(id);
             const sourceId = item?.displaySourceId;
-            if (!sourceId) break;
-            state.menu = '';
-            await updateSettings(settings => { settings.sources[sourceId] = false; });
-            Utils.showToast(t('hidden_source_toast', { source: sourceOf(sourceId).name }), 'info');
-            render();
+            if (sourceId) hideNews(switchOff('sources', [sourceId]), t('hidden_source_toast', { source: sourceOf(sourceId).name }));
             break;
         }
         case 'toggle-read':
@@ -1137,7 +1175,6 @@ async function handle(target, event) {
         case 'top-fold':
             state.topCollapsed = !state.topCollapsed;
             render();
-            document.querySelector('[data-action="top-fold"]')?.focus({ preventScroll: true });
             await updateSettings(settings => { settings.topCollapsed = state.topCollapsed; });
             break;
         case 'category': state.quick.category = target.dataset.category; render(); break;
@@ -1153,32 +1190,20 @@ async function handle(target, event) {
             resetQuick();
             render();
             break;
-        case 'mark-all':
-            for (const item of visibleById.values()) markRead(item.id);
-            render();
+        case 'mark-all': {
+            const unread = [...visibleById.keys()].filter(itemId => !state.read.has(itemId));
+            const markUnread = read => {
+                for (const itemId of unread) markRead(itemId, read);
+                render();
+            };
+            markUnread(true);
+            showUndo(t('marked_all_toast', { n: unread.length }), 'success', () => markUnread(false));
             break;
+        }
         case 'retry': await loadFeed(); break;
+        case 'more': state.moreFailed = false; render(); break;
         case 'settings': openPanel(target); break;
-        case 'sign-in': window.navigation?.showAuthModal?.('login'); break;
         default: break;
-    }
-}
-
-/** The head's controls: their icons and words come from code (they follow the language). */
-function renderTools() {
-    const search = document.getElementById('newsSearch');
-    search.setAttribute('aria-label', t('search_placeholder'));
-    search.placeholder = t('search_placeholder');
-    document.getElementById('newsSearchIcon').innerHTML = icon('SEARCH');
-    const settings = document.getElementById('newsOpenSettings');
-    settings.dataset.action = 'settings';
-    settings.innerHTML = `${icon('SLIDERS')}<span>${esc(t('settings_button'))}</span>`;
-    settings.title = t('settings');
-    const close = document.getElementById('newsPanelClose');
-    if (close) {
-        close.innerHTML = icon('CLOSE');
-        close.setAttribute('aria-label', t('panel_close'));
-        close.title = t('panel_close');
     }
 }
 
@@ -1193,6 +1218,9 @@ function bindEvents() {
         }
         if (!target || target.disabled) return;
         void handle(target, event);
+    });
+    document.addEventListener('click', event => {
+        if (state.menu && !page.contains(event.target) && event.target.isConnected) closeMenu();
     });
     // Search over the loaded days, as you type.
     let typing = 0;
@@ -1215,11 +1243,25 @@ function bindEvents() {
         if (id) renderItem(id);
     }, true);
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && state.menu) {
-            const menuId = state.menu;
-            closeMenu();
-            itemNode(menuId)?.querySelector('[data-action="menu"]')?.focus();
-            return;
+        if (state.menu) {
+            const menuNode = itemNode(state.menu)?.querySelector('.news-menu');
+            if (event.key === 'Escape' || event.key === 'Tab') {
+                const menuId = state.menu;
+                closeMenu();
+                // From the menu button, Tab itself goes on to the next control.
+                if (menuNode?.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body) {
+                    itemNode(menuId)?.querySelector('[data-action="menu"]')?.focus();
+                }
+                return;
+            }
+            const entries = [...menuNode?.querySelectorAll('[role="menuitem"]') || []];
+            const at = entries.indexOf(document.activeElement);
+            const next = { ArrowDown: at + 1, ArrowUp: at < 0 ? -1 : at - 1, Home: 0, End: -1 }[event.key];
+            if (next !== undefined) {
+                event.preventDefault();
+                entries.at(next % entries.length)?.focus();
+                return;
+            }
         }
         if (document.getElementById('newsSettingsPanel')?.open) return;
         const typingNow = Boolean(event.target.closest?.('input, textarea, select, [contenteditable="true"]'));
@@ -1230,8 +1272,9 @@ function bindEvents() {
             return;
         }
         if (typingNow || event.ctrlKey || event.metaKey || event.altKey) return;
-        const key = event.key.toLowerCase();
-        if (!['j', 'k', 'o', 'm'].includes(key) || state.phase !== 'ready') return;
+        // By place on the keyboard: the letters work in the Russian layout too.
+        const key = { KeyJ: 'j', KeyK: 'k', KeyO: 'o', KeyM: 'm' }[event.code];
+        if (!key || state.phase !== 'ready') return;
         const keys = [...document.querySelectorAll('.news-item')].map(node => node.dataset.key);
         if (!keys.length) return;
         event.preventDefault();
@@ -1261,22 +1304,18 @@ function ensureNavigation() {
     if (typeof Navigation !== 'undefined') window.navigation = new Navigation('news');
 }
 
-async function waitForUser() {
-    const manager = typeof firebaseManager === 'undefined' ? null : firebaseManager;
-    if (!manager) return null;
-    try { await manager.waitForAuthReady?.(AUTH_TIMEOUT_MS); } catch { /* Answered below. */ }
-    return manager.getCurrentUser?.() || null;
-}
-
 async function start() {
+    const left = Utils.keepPlace(() => ({
+        days: state.nextDay,
+        quick: { ...state.quick, types: [...state.quick.types] },
+        open: [...state.open]
+    }));
     await i18n.init();
     i18n.translatePage();
     document.title = t('page_title');
     ensureNavigation();
-    renderTools();
     bindEvents();
     bindPanel();
-    render();
     await loadLocalState();
     // Settings saved in Settings, the panel, another «Новости» tab or by the profile sync.
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -1286,17 +1325,56 @@ async function start() {
         applySettings(next);
         panel.pane?.applyExternal(next);
     });
-    const user = await waitForUser();
-    state.uid = user?.uid || null;
-    if (!state.uid) {
-        state.phase = 'signed-out';
+    // «Back» from a film: the same filters, days and open stories.
+    let toOpen = left.open || [];
+    const reopen = () => {
+        const found = toOpen.filter(itemById);
+        toOpen = toOpen.filter(id => !found.includes(id));
+        found.forEach(id => void openItem(id));
+    };
+    const useSettings = settings => {
+        state.settings = settings;
+        state.topCollapsed = settings.topCollapsed;
+        state.quick.mineOnly = settings.mine.openWithMineOnly;
+        if (!left.quick) return;
+        state.quick = { ...left.quick, types: new Set(left.quick.types) };
+        document.getElementById('newsSearch').value = state.quick.search;
+    };
+    const days = left.days || 1;
+    try {
+        state.uid = await firebaseManager.savedUserId();
+        if (state.uid) {
+            const [settings, bookmarks, kept] = await Promise.all([Service.loadSettings(), FavoriteService.readCopy('bookmarks', state.uid), service.getKept(days)]);
+            useSettings(settings);
+            // Spoilers are hidden by the bookmarks: without them the feed waits.
+            if (bookmarks) {
+                setMine(bookmarks.items);
+                showKept(kept);
+                reopen();
+            }
+        }
+        // Drawn after the kept feed was asked for: nothing on the page has to give way to it.
+        const isShown = state.phase === 'ready';
+        if (!isShown) render();
+        const uid = (await firebaseManager.getVisitor())?.uid || null;
+        if (uid !== state.uid) state.context = null;
+        state.uid = uid;
+        if (uid) {
+            const settings = await Service.loadSettings({ uid, db: firebaseManager.db });
+            if (isShown) applySettings(settings);
+            else useSettings(settings);
+            void loadMine();
+            await loadFeed(days);
+            reopen();
+        } else {
+            state.phase = 'signed-out';
+            render();
+        }
+    } catch (error) {
+        console.warn('[News] not opened', error);
+        if (state.phase === 'ready') state.stale = true;
+        else state.phase = 'error';
         render();
-    } else {
-        state.settings = await Service.loadSettings({ uid: state.uid, db: firebaseManager?.db || null });
-        state.topCollapsed = state.settings.topCollapsed;
-        state.quick.mineOnly = state.settings.mine.openWithMineOnly;
-        void loadMine();
-        await loadFeed();
     }
     window.addEventListener('authStateChanged', event => {
         const uid = event.detail?.user?.uid || null;
@@ -1304,8 +1382,7 @@ async function start() {
         location.reload();
     });
     i18n.onLocaleChange?.(() => {
-        document.title = t('page_title');
-        renderTools();
+        i18n.translatePage();
         render();
     });
 }

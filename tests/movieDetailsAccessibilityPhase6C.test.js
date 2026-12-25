@@ -25,7 +25,7 @@ assert(Number.isFinite(layerOrder('announce')), 'announcement dialog participate
 assert(/register\('announce'[\s\S]*?close: \(\) => this\.closeAnnounceModal\(\)/.test(js), 'Escape closes announcement dialog');
 assert(/showAnnounceModal[\s\S]*?this\.openAccessibleDialog\(modal\);/.test(js), 'announcement dialog receives focus on entry');
 assert(/closeAnnounceModal[\s\S]*?this\.closeAccessibleDialog\(modal\);/.test(js), 'announcement dialog restores focus on close');
-assert(layerOrder('episode-picker') < layerOrder('video-player'), 'Escape closes picker before player');
+assert(layerOrder('player-list') < layerOrder('video-player'), 'Escape closes the episodes, the sources and «Вместе» before the player');
 assert(layerOrder('trailer') < layerOrder('video-player'), 'Escape closes topmost trailer modal');
 assert(layerOrder('rating') < layerOrder('video-player'), 'Escape closes rating modal');
 console.log('✅ MovieDetails Phase 6C accessibility contract tests passed');

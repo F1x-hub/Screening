@@ -30,7 +30,7 @@ export function runAnnounce({ movie, date, time, scheduledAt, rawDateStr, settin
                 : { ok: false, error: response?.error || 'Ошибка при планировании' };
         } catch (error) {
             console.error('[MovieDetails] Announce send error:', error);
-            result = { ok: false, error: error?.name === 'RangeError' ? 'Картинка со штампом больше 3 МБ' : 'Не удалось отправить задание. Убедитесь, что бот запущен.' };
+            result = { ok: false, error: error?.name === 'RangeError' ? 'Картинка со штампом больше 3 МБ' : 'Не удалось отправить анонс. Повторите попытку.' };
         }
         // Closed while the send was running: the scene cannot show the outcome.
         if (!sceneOpen) onHiddenResult(result);

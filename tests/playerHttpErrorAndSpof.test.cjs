@@ -117,7 +117,7 @@ test('BaseParserService failed-host tracking and KpBalancerParser 5xx prevent Al
     const rendered = stub.renderPlayer(container, [
         { name: 'Stub', url: 'https://rarity-as.stravers.live/?token_movie=abc&token=123', type: 'iframe' },
         { name: 'Stub', url: 'https://cinemar.cc/embed/53864/+token', type: 'iframe' }
-    ], { frameHello: false });
+    ]);
     assert.equal(rendered, true);
     const iframe = container.querySelector('iframe');
     assert.ok(iframe?.src.includes('cinemar.cc/embed/53864/'), `expected cinemar.cc fallback, got ${iframe?.src}`);

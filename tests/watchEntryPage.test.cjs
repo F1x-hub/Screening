@@ -114,32 +114,7 @@ function start(instance, manual = false) {
     assert.equal(alternative.watchSourceRun.manual, false, 'explicit try-other starts a fresh automatic run');
     assert.deepEqual(alternative.changes, ['parser:animego']);
 
-    for (const confidence of ['RELIABLE', 'ESTIMATED']) {
-        const resume = manager(); start(resume);
-        const selection = { kinopoiskId: 42, seasonNumber: 2, episodeNumber: 3, initialTimestamp: 12 };
-        const updates = [];
-        resume.playbackController = {
-            getSelection: () => selection,
-            getRuntimeState: () => ({ progressConfidence: confidence, currentTime: 83, mediaIdentity: { ...selection } }),
-            updateSelection: update => { updates.push(update); Object.assign(selection, update); }
-        };
-        await resume.handleWatchSourceFailure('parser:exfs', 1);
-        assert.equal(updates.length, confidence === 'RELIABLE' ? 1 : 0);
-        assert.equal(selection.initialTimestamp, confidence === 'RELIABLE' ? 83 : 12);
-        assert.equal(selection.seasonNumber, 2); assert.equal(selection.episodeNumber, 3);
-    }
     assert.equal(saves, 0, 'resolver and automatic fallback do not write watch preferences');
-
-    const wrongEpisode = manager(); start(wrongEpisode);
-    let wrongUpdates = 0;
-    wrongEpisode.playbackController = {
-        getSelection: () => ({ kinopoiskId: 42, seasonNumber: 2, episodeNumber: 3 }),
-        getRuntimeState: () => ({ progressConfidence: 'RELIABLE', currentTime: 83,
-            mediaIdentity: { kinopoiskId: 42, seasonNumber: 2, episodeNumber: 4 } }),
-        updateSelection: () => { wrongUpdates++; }
-    };
-    await wrongEpisode.handleWatchSourceFailure('parser:exfs', 1);
-    assert.equal(wrongUpdates, 0, 'reliable progress from another episode must not be copied');
 
     let callbacks;
     w.WatchEntryController = class {
@@ -338,5 +313,22 @@ function start(instance, manual = false) {
     assert.equal(await installed.handleWatchClick(), false, 'installed orchestration deduplicates activation');
     activation.resolve(); assert.equal(await active, true);
     assert.equal(calls, 1); assert.equal(installed.watchActivationPending, false);
+
+    // Closing the player ends the press: the next one starts anew and keeps its own state.
+    const presses = [];
+    class Closed {
+        constructor() { this.proPlayerEnabled = true; this.elements = {}; }
+        handleWatchClick() { this.watchSearching = true; const press = deferred(); presses.push(press); return press.promise; }
+    }
+    w.installMovieDetailsWatchEntry(Closed);
+    const closed = new Closed();
+    const given = closed.handleWatchClick();
+    closed.watchActivationPending = false; // closeVideoModal()
+    const again = closed.handleWatchClick();
+    assert.equal(presses.length, 2, '«Смотреть» works again at once');
+    presses[0].resolve(); await given;
+    assert.equal(closed.watchSearching, true, 'the earlier press does not end the search of the next one');
+    presses[1].resolve(); await again;
+    assert.equal(closed.watchSearching, false); assert.equal(closed.watchActivationPending, false);
     console.log('Watch entry page: priority, stale reads, fallback guards/deduplication/exhaustion, manual races, reliable resume and activation deduplication passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => w.close());

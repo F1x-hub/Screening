@@ -123,7 +123,13 @@ const realUtilsContext = vm.createContext({ module: { exports: {} } });
 vm.runInContext(fs.readFileSync(new URL('../src/shared/utils/Utils.js', import.meta.url), 'utf8'), realUtilsContext);
 const utilsStub = {
     formatCompactNumber: realUtilsContext.module.exports.formatCompactNumber,
+    formatDecimal: realUtilsContext.module.exports.formatDecimal,
+    filmTitles: realUtilsContext.module.exports.filmTitles,
+    formatGenres: realUtilsContext.module.exports.formatGenres,
+    formatMoney: realUtilsContext.module.exports.formatMoney,
     selectRussianPlural: realUtilsContext.module.exports.selectRussianPlural,
+    pictureAt: realUtilsContext.module.exports.pictureAt,
+    resolveTmdbImageUrl: realUtilsContext.module.exports.resolveTmdbImageUrl,
     createPageStateManager: () => ({}),
     escapeHtml: escapeHtmlHelper,
     normalizeRatingComment: (v) => (typeof v === 'string' ? v.trim() : ''),
@@ -151,7 +157,9 @@ const context = vm.createContext({
     Event: class {}
 });
 
+vm.runInContext(fs.readFileSync(new URL('../src/shared/components/MovieCard.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/MetaRenderer.js', import.meta.url), 'utf8'), context);
+vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/UserRatingsPanel.js', import.meta.url), 'utf8'), context);
 for (const source of managerSources) vm.runInContext(source, context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
@@ -267,13 +275,12 @@ console.log('--- 6, 7 & 8: Testing Status Badge Contract & CSS Rules ---');
     // 6. Status badge classes
     const movieReleased = { kinopoiskId: 1, name: 'T1', status: 'released' };
     const htmlReleased = manager.createDetailedMovieCard(movieReleased);
-    assert(htmlReleased.includes('status-badge status-badge--released'), 'Released status class');
-    assert(htmlReleased.includes('Выпущен'), 'Released label');
+    assert(!htmlReleased.includes('status-badge'), 'a film that is out has no status');
 
     const movieOngoing = { kinopoiskId: 2, name: 'T2', status: 'returning series' };
     const htmlOngoing = manager.createDetailedMovieCard(movieOngoing);
     assert(htmlOngoing.includes('status-badge status-badge--ongoing'), 'Ongoing status class');
-    assert(htmlOngoing.includes('Онгоинг'), 'Ongoing label');
+    assert(htmlOngoing.includes('Продолжается'), 'Ongoing label');
 
     const movieEnded = { kinopoiskId: 3, name: 'T3', status: 'ended' };
     const htmlEnded = manager.createDetailedMovieCard(movieEnded);
@@ -292,7 +299,7 @@ console.log('--- 6, 7 & 8: Testing Status Badge Contract & CSS Rules ---');
 
     const moviePostProd = { kinopoiskId: 5, name: 'T5', status: 'post production' };
     const htmlPostProd = manager.createDetailedMovieCard(moviePostProd);
-    assert(htmlPostProd.includes('Постпродакшн'), 'Translates post production status');
+    assert(htmlPostProd.includes('На монтаже'), 'Translates post production status');
     assert(htmlPostProd.includes('status-badge status-badge--upcoming'), 'Upcoming badge for post production');
 
     console.log('  ✅ 6. Status badge classes correctly generated for all statuses');
@@ -325,12 +332,12 @@ console.log('--- 9 & 18: Testing Crew Separator & Overflow Bounds ---');
     // 9. Clean separator
     assert(html.includes('>Producer 1</a>, <a href='), 'Crew members cleanly separated by comma');
     
-    // 18. Max 5 visible + overflow count
-    assert(html.includes('>Producer 5</a> +1'), 'Sixth producer bounded to +1 overflow count');
-    assert(!html.includes('>Producer 6</a>'), 'Sixth producer name excluded from initial list');
+    // 18. Four are named, the rest are counted in words
+    assert(html.includes('>Producer 4</a> и ещё 2'), 'The other producers are counted in words');
+    assert(!html.includes('>Producer 5</a>'), 'and not named');
 
     console.log('  ✅ 9. Multiple crew links separated by clean plain-text comma');
-    console.log('  ✅ 18. Long crew lists bounded to max 5 + overflow count');
+    console.log('  ✅ 18. Long crew lists name four people and count the rest');
 }
 
 // =========================================================================
@@ -373,12 +380,11 @@ console.log('--- 12: Testing Studios & Production Companies ---');
 
     const html = manager.createDetailedMovieCard(studioMovie);
     assert(html.includes('meta-item--companies'), 'Contains companies row');
-    assert(html.includes('production-company-pill'), 'Contains studio pills');
-    assert(html.includes('Warner Bros. Pictures'), 'Contains studio name');
-    assert(html.includes('Legendary Pictures'), 'Contains secondary studio');
-    assert(html.includes('production-company-logo'), 'Contains company logo img');
+    const studios = [...html.matchAll(/<span class="production-company"[^>]*>(?:, )?([^<]*)<\/span>/g)].map(([, name]) => name);
+    assert.deepEqual(studios, ['Warner Bros. Pictures', 'Legendary Pictures'], 'Studios are names like the people above them');
+    assert(!html.includes('logo.png'), 'with no logos');
 
-    console.log('  ✅ 12. Studio row renders cleanly with pills and CDN logo fallbacks');
+    console.log('  ✅ 12. Studio row renders as links with names');
 }
 
 // =========================================================================
@@ -398,11 +404,11 @@ console.log('--- 13 & 14: Testing Rating Hierarchy & Isolation ---');
     assert(html.includes('rating-item-large imdb'), 'IMDb rating card present in left rail');
     assert(!html.includes('rating-item-large tmdb'), 'TMDB rating card removed from left rail');
     assert(html.includes('meta-item--tmdb'), 'TMDB rating row present in About tab');
-    assert(html.includes('7.9'), 'TMDB score 7.9 present in About tab');
+    assert(html.includes('7,9'), 'TMDB score 7.9 present in About tab');
     assert(/15\s*тыс\./.test(html), 'TMDB votes 15 тыс. formatted in About tab');
 
     const css = readText('src/pages/movie-details/movie-details.css');
-    assert(/\.movie-detail-ratings-container \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/.test(css), 'Kinopoisk and IMDb share the plate equally');
+    assert(/\.movie-detail-ratings-container \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/.test(css), 'Kinopoisk, IMDb and «Сеанс» share the plate equally');
 
     // Isolation check: zero TMDB rating
     const zeroTmdb = { kinopoiskId: 601, name: 'Zero TMDB', rating: { kp: 7.5, tmdb: 0 } };
@@ -480,16 +486,10 @@ console.log('--- 19: Testing Phase UI-1 / UI-2 Presentation Contracts ---');
     assert(!css.includes('hero-backdrop'), 'The page draws no backdrop of its own');
     assert(/Utils\.setPageAtmosphere\(/.test(readText('src/pages/movie-details/movie-details.js')), 'The still behind the page goes through Utils.setPageAtmosphere');
 
-    // UI-2: preserve provider pixels and use a presentation-level contrast well.
-    assert(!css.includes('.light-theme .production-company-logo {\n    filter:'),
-        'Light theme no longer applies a blanket logo filter');
-    assert(/\.production-company-logo \{[^}]*background: /.test(css),
-        'Logos stand on a light plate in both themes');
-    const rendererSource = readText('src/pages/movie-details/MetaRenderer.js');
-    assert(rendererSource.includes('data-fallback="company-logo"'),
-        'Company logo failed-image fallback contract remains in the renderer');
+    // UI-2: studios are names in a line, so no logo needs a plate or a filter in either theme.
+    assert(!css.includes('production-company-logo'), 'The page has no studio logos to fit to a theme');
 
-    console.log('  ✅ 19. Shared atmosphere, original logo pixels, and fallback contract verified');
+    console.log('  ✅ 19. Shared atmosphere and studios without logos verified');
 }
 
 // =========================================================================
@@ -549,7 +549,7 @@ console.log('--- 20: Testing Movie Detail Poster Fallback & Placeholder Containm
         getAttribute(k) { return this.attributes[k] || ''; },
         removeAttribute(k) { delete this.attributes[k]; },
         nextElementSibling: placeholder,
-        parentElement: { querySelector: (sel) => (sel === '.movie-detail-poster-glow' ? glow : null) }
+        closest: (sel) => sel === '.movie-detail-poster-frame' ? { querySelector: (child) => child === '.movie-detail-poster-glow' ? glow : placeholder } : null
     };
 
     // 1st error (TMDB failed) -> switches to film_big and syncs glow

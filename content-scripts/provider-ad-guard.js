@@ -19,6 +19,10 @@
     const STUCK_MS = 20000;
     const STUCK_SHARE_MS = 20000;
     const MIN_COUNTED_STALL_MS = 250;
+    const SMOOTH_MS = 180000;
+    const SMOOTH_AGAIN_MS = 60000;
+    const CLIMB_MARGIN = 1.3;
+    const MAX_FAILURES = 2;
     // Heard by player-cleaner, which owns the messages to the page.
     const PLAYBACK_STALLED_EVENT = 'movie-extension-playback-stalled';
     const SOURCE_BLOCKED_EVENT = 'movie-extension-source-blocked';
@@ -114,15 +118,20 @@
             if (!event.target?.closest?.('[data-allplay="quality"]')) return;
             try { window.localStorage.setItem(ALLPLAY_CHOSEN_KEY, '1'); } catch { /* Not kept. */ }
         }, true);
-        watchStalls(document, video => video.classList.contains('allplay__video'), () => {
+        watchStalls(document, video => video.classList.contains('allplay__video'), qualityLadder(() => {
             const player = window.player;
-            const lower = Math.max(...(player?.options?.quality || []).map(Number).filter(value => value < Number(player.quality)));
-            if (chosen() || !Number.isFinite(lower)) return false;
-            player.quality = lower;
-            // The next episode starts from the best one again.
-            setTimeout(remember, 0);
-            return true;
-        });
+            if (chosen() || !Array.isArray(player?.options?.quality)) return null;
+            return {
+                playing: Number(player.quality),
+                rungs: namedRungs(player.options.quality, heightRungs(player.hls?.levels)),
+                speed: player.hls?.bandwidthEstimate,
+                play: quality => {
+                    player.quality = quality;
+                    // The next episode starts from the best one again.
+                    setTimeout(remember, 0);
+                }
+            };
+        }));
     }
 
     // When every Allplay CDN mirror answers 403, its HLS engine cycles mirror 1 -> 2 -> 3 -> 1
@@ -261,36 +270,106 @@
         });
     }
 
-    // One step down when the connection cannot keep the best quality (see watchStalls).
-    // A quality the viewer chose stays.
+    // Venom's quality follows the connection (see watchStalls). A quality the viewer chose stays.
     function keepPlaybackSmooth(player, options) {
         const container = options?.container || document.body;
         // player-cleaner moves the film into its own wrapper, out of Venom's container;
         // Venom's adverts never go there.
         const owns = video => Boolean(container?.contains?.(video) || video.closest?.('.native-player-wrapper'));
-        watchStalls(document, owns, () => {
+        // Only the internal player, which Venom hands to listeners as `this`, has the engine.
+        let engine = null;
+        document.addEventListener('playing', () => {
+            player?.once?.('timeupdate', function captureEngine() { engine = this?.source || null; });
+        }, true);
+        watchStalls(document, owns, qualityLadder(() => {
             const settings = player?.cp?.settings;
-            if (hasSavedQuality() || !Array.isArray(settings?.qualities) || typeof settings.changeQuality !== 'function') return false;
-            const current = Number(settings.currentQuality);
-            const lower = Math.max(...settings.qualities.map(Number).filter(value => value < current));
-            if (!Number.isFinite(lower)) return false;
-            settings.changeQuality(lower);
-            player.updateQuality?.(lower);
-            settings.currentQuality = lower;
-            return true;
+            if (hasSavedQuality() || !Array.isArray(settings?.qualities) || typeof settings.changeQuality !== 'function') return null;
+            const { rungs, speed } = readEngine(engine);
+            return {
+                playing: Number(settings.currentQuality),
+                rungs: namedRungs(settings.qualities, rungs),
+                speed,
+                play: quality => {
+                    settings.changeQuality(quality);
+                    player.updateQuality?.(quality);
+                    settings.currentQuality = quality;
+                }
+            };
+        }));
+    }
+
+    /** One rung per height of an engine's levels, the richest variant of it, best first. */
+    function heightRungs(levels) {
+        const byHeight = new Map();
+        (Array.isArray(levels) ? levels : []).forEach((level, index) => {
+            const height = Math.round(Number(level?.height));
+            const bitrate = Number(level?.bitrate) || 0;
+            if (height > 0 && !(byHeight.get(height)?.bitrate >= bitrate)) byHeight.set(height, { height, index, bitrate });
         });
+        return [...byHeight.values()].sort((a, b) => b.height - a.height);
+    }
+
+    /** The qualities a player names (1080, 720), best first, with its stream's bitrates when the two pair up. */
+    function namedRungs(names, rungs) {
+        const heights = [...new Set(names.map(Number).filter(height => height > 0))].sort((a, b) => b - a);
+        return heights.map((height, index) => ({ height, bitrate: heights.length === rungs.length ? rungs[index].bitrate : 0 }));
+    }
+
+    /** The rungs of a Venom engine (hls.js or dash.js) and the speed it measured, in bit/s. */
+    function readEngine(engine) {
+        try {
+            if (engine?.hls?.levels?.length) return { rungs: heightRungs(engine.hls.levels), speed: engine.hls.bandwidthEstimate };
+        } catch { /* No HLS engine. */ }
+        for (const name of ['dash', 'player', null]) {
+            try {
+                const dash = name ? engine?.[name] : engine;
+                const rungs = heightRungs(dash?.getBitrateInfoListFor?.('video'));
+                if (rungs.length) return { rungs, speed: dash.getAverageThroughput?.('video') * 1000 };
+            } catch { /* Not a dash.js player. */ }
+        }
+        return { rungs: [], speed: NaN };
+    }
+
+    // The two steps of watchStalls: the next lower quality, or the best one above that has not
+    // failed MAX_FAILURES times in this film and whose bitrate fits the measured speed with a
+    // margin (lowerStream and betterStream of HlsPlaybackFactory). `read()` tells what plays:
+    // its height, the rungs best first (a rung without a known bitrate is never climbed to),
+    // the speed in bit/s and how to change; null leaves a quality the viewer chose alone.
+    function qualityLadder(read) {
+        const failures = new Map();
+        return {
+            down() {
+                const film = read();
+                const lower = film?.rungs.find(rung => rung.height < film.playing);
+                if (!lower) return false;
+                failures.set(film.playing, (failures.get(film.playing) || 0) + 1);
+                film.play(lower.height);
+                return true;
+            },
+            up() {
+                const film = read();
+                const better = film?.rungs.find(rung => rung.height > film.playing && rung.bitrate > 0
+                    && !(failures.get(rung.height) >= MAX_FAILURES) && film.speed >= rung.bitrate * CLIMB_MARGIN);
+                if (!better) return false;
+                film.play(better.height, true);
+                return true;
+            },
+            forget: () => failures.clear()
+        };
     }
 
     // Buffering after the start, as a ladder (the same rules as HlsPlaybackFactory.watchStalls
-    // on extension pages): `onPersistent()` steps one quality down on two stops of STALL_MS
+    // on extension pages): `ladder.down()` steps one quality down on two stops of STALL_MS
     // within STALL_WINDOW_MS, one stop of LONG_STALL_MS, STALL_SHARE_MS stopped in all within
     // the window, or a slow start; it returns false when it cannot (lowest quality, a quality
     // the viewer chose). After a false, one stop of STUCK_MS (from its start or the last
     // step down) or STUCK_SHARE_MS stopped in the window gives the source up once
     // (`reportPlaybackStalled`): player-cleaner tells the page, which continues on another
-    // source at the same moment. The viewer's pause, seeks, a hidden page and anything
-    // before the film first plays never count; adverts are other elements (`owns`).
-    function watchStalls(root, owns, onPersistent) {
+    // source at the same moment. `ladder.up()` is asked once the film has played SMOOTH_MS
+    // without a stop, and again after SMOOTH_AGAIN_MS when it has nothing better to offer.
+    // The viewer's pause, seeks, a hidden page and anything before the film first plays never
+    // count; adverts are other elements (`owns`).
+    function watchStalls(root, owns, ladder) {
         const stalls = [];
         const spans = [];
         let film = null;
@@ -302,6 +381,9 @@
         let shortTimer = null;
         let checkTimer = null;
         let startTimer = null;
+        let smoothMs = 0;
+        let smoothSince = null;
+        let smoothTimer = null;
         const stalled = () => Boolean(film) && !film.paused && !film.seeking && !film.ended && film.readyState <= 2;
         const clearStallTimers = () => {
             clearTimeout(shortTimer);
@@ -315,18 +397,35 @@
             stallSince = null;
             reportPlaybackStalled();
         };
+        const change = step => { try { return step(); } catch { return false; } };
         const stepDown = () => {
             stalls.length = 0;
-            let result;
-            try { result = onPersistent(); } catch { result = false; }
-            if (result === false) {
-                floor = true;
-                return false;
-            }
+            floor = !change(ladder.down);
+            if (floor) return false;
             spans.length = 0;
             lastStepAt = Date.now();
             return true;
         };
+        // The time played without a stop: a pause or a seek only interrupts it.
+        const pauseSmooth = () => {
+            clearTimeout(smoothTimer);
+            if (smoothSince !== null) smoothMs += Date.now() - smoothSince;
+            smoothSince = null;
+        };
+        const resumeSmooth = () => {
+            if (smoothSince !== null || document.hidden) return;
+            smoothSince = Date.now();
+            smoothTimer = setTimeout(stepUp, Math.max(0, SMOOTH_MS - smoothMs));
+        };
+        function stepUp() {
+            pauseSmooth();
+            // The closing minutes are not worth a change.
+            if ((film.duration - film.currentTime) * 1000 < SMOOTH_MS) return;
+            const isBetter = change(ladder.up);
+            if (isBetter) floor = false;
+            smoothMs = isBetter ? 0 : SMOOTH_MS - SMOOTH_AGAIN_MS;
+            resumeSmooth();
+        }
         // Only the part of each stop inside the last STALL_WINDOW_MS counts.
         const stoppedInWindow = now => {
             const from = now - STALL_WINDOW_MS;
@@ -376,10 +475,12 @@
         const endStall = (keep = true) => {
             if (stallSince === null) return;
             const now = Date.now();
-            const ms = now - stallSince;
+            // A quality is judged by its own stops, not by the one that brought it.
+            const ms = now - Math.max(stallSince, lastStepAt);
             stallSince = null;
             clearStallTimers();
             if (!keep || ms < MIN_COUNTED_STALL_MS) return;
+            smoothMs = 0;
             spans.push({ end: now, ms });
             judgeShare(now);
         };
@@ -387,6 +488,13 @@
         const on = (type, handler) => root.addEventListener(type, event => {
             if (isFilm(event.target)) handler(event.target);
         }, true);
+        // Another episode, or Venom's other engine: its qualities have not failed yet.
+        on('loadstart', () => {
+            pauseSmooth();
+            smoothMs = 0;
+            floor = false;
+            ladder.forget();
+        });
         on('play', () => {
             if (started || startTimer) return;
             startTimer = setTimeout(() => { startTimer = null; stepDown(); }, START_LIMIT_MS);
@@ -399,14 +507,17 @@
             clearTimeout(startTimer);
             startTimer = null;
             endStall();
+            resumeSmooth();
         });
         on('pause', () => {
             clearTimeout(startTimer);
             startTimer = null;
             endStall(false);
+            pauseSmooth();
         });
         on('seeking', () => endStall(false));
         on('waiting', video => {
+            pauseSmooth();
             if (video.seeking) return;
             // Venom's engine switch builds a new element for the same film.
             if (video !== film) endStall(false);
@@ -414,8 +525,11 @@
             beginStall();
         });
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) endStall(false);
-            else if (stalled()) beginStall();
+            if (document.hidden) {
+                endStall(false);
+                pauseSmooth();
+            } else if (stalled()) beginStall();
+            else if (started && !film.paused) resumeSmooth();
         });
     }
 
@@ -687,19 +801,6 @@
     // «Стальной алхимик» plays 1280×720 and 720×414 under «720p» and «480p». The real
     // height of each rung goes to `<html data-movie-extension-quality-heights>`, which the
     // extension's quality menu reads; only when the rungs and the stream's heights pair up.
-    function levelHeights(engine) {
-        const lists = [];
-        try { lists.push(engine?.hls?.levels); } catch { /* No HLS engine. */ }
-        for (const owner of [engine?.dash, engine?.player, engine]) {
-            try { if (typeof owner?.getBitrateInfoListFor === 'function') lists.push(owner.getBitrateInfoListFor('video')); }
-            catch { /* Not a dash.js player. */ }
-        }
-        const list = lists.find(item => Array.isArray(item) && item.length);
-        if (!list) return [];
-        return [...new Set(list.map(level => Math.round(Number(level?.height))).filter(height => height > 0))]
-            .sort((a, b) => b - a);
-    }
-
     function venomQualityHeights(rungs, heights) {
         const steps = [...new Set((rungs || []).map(Number).filter(value => value > 0 && value < BEST_QUALITY))]
             .sort((a, b) => b - a);
@@ -714,7 +815,7 @@
             let map = null;
             try {
                 const settings = facade.cp?.settings || this?.cp?.settings;
-                map = venomQualityHeights(settings?.qualities, levelHeights(this?.source));
+                map = venomQualityHeights(settings?.qualities, readEngine(this?.source).rungs.map(rung => rung.height));
             } catch { /* The menu keeps Venom's labels. */ }
             const text = map ? JSON.stringify(map) : '';
             if (text === published) return;
@@ -728,7 +829,7 @@
     // Cinemar's PlayerJS plays HLS through the page's hls.js and stayed on its lowest rung
     // (240p of 240…1080 for a whole film). It starts at the highest one, a viewer's choice
     // (`movieExtension_qualityHeight`, kept only for a press, never for «Автоматически»)
-    // wins, and a connection that cannot keep up steps down once. Its qualities reach the
+    // wins, and otherwise it follows the connection (see watchStalls). Its qualities reach the
     // extension's menu through the hidden `[data-player-quality-source]` list.
     function controlPlayerJsQuality() {
         // Called while the guard starts, before the constants further down are set.
@@ -742,19 +843,8 @@
                 return value > 0 ? value : null;
             } catch { return null; }
         };
-        // One entry per height, the richest variant of it, best first.
-        const rungs = hls => {
-            const byHeight = new Map();
-            (Array.isArray(hls?.levels) ? hls.levels : []).forEach((level, index) => {
-                const height = Math.round(Number(level?.height));
-                if (!(height > 0)) return;
-                const known = byHeight.get(height);
-                if (!known || Number(level?.bitrate || 0) > Number(hls.levels[known.index]?.bitrate || 0)) byHeight.set(height, { height, index });
-            });
-            return [...byHeight.values()].sort((a, b) => b.height - a.height);
-        };
         const wantedIndex = hls => {
-            const list = rungs(hls);
+            const list = heightRungs(hls?.levels);
             if (!list.length) return -1;
             const height = savedHeight();
             if (!height) return list[0].index;
@@ -762,12 +852,12 @@
         };
         const state = new WeakMap();
         const stateOf = hls => {
-            if (!state.has(hls)) state.set(hls, { holdUntil: 0, auto: false, steppedDown: false });
+            if (!state.has(hls)) state.set(hls, { holdUntil: 0, auto: false, onLadder: false });
             return state.get(hls);
         };
         const apply = hls => {
             const own = stateOf(hls);
-            if (own.auto || own.steppedDown) return;
+            if (own.auto || own.onLadder) return;
             const index = wantedIndex(hls);
             if (index < 0) return;
             if (hls.autoLevelEnabled || hls.loadLevel !== index) hls.currentLevel = index;
@@ -776,7 +866,7 @@
         const render = () => {
             const hls = active;
             let root = document.querySelector('[data-player-quality-source][data-movie-extension-owner="provider-ad-guard"]');
-            const list = hls ? rungs(hls) : [];
+            const list = heightRungs(hls?.levels);
             if (list.length < 2) { root?.remove(); return; }
             if (!root) {
                 root = document.createElement('div');
@@ -804,7 +894,7 @@
                 }),
                 ...list.map(({ height, index }) => item(`${height}p`, !hls.autoLevelEnabled && hls.loadLevel === index, () => {
                     own.auto = false;
-                    own.steppedDown = false;
+                    own.onLadder = false;
                     try { window.localStorage.setItem(QUALITY_HEIGHT_KEY, String(height)); } catch { /* Not kept. */ }
                     hls.currentLevel = index;
                     render();
@@ -864,19 +954,24 @@
             });
         } else hook(window.Hls);
 
-        watchStalls(document, video => Boolean(active?.media) && video === active.media, () => {
+        watchStalls(document, video => Boolean(active?.media) && video === active.media, qualityLadder(() => {
             const hls = active;
-            const own = hls && stateOf(hls);
-            if (!hls || !own || savedHeight() || own.auto || hls.autoLevelEnabled) return false;
-            const list = rungs(hls);
-            const current = list.findIndex(item => item.index === hls.loadLevel);
-            const lower = current >= 0 ? list[current + 1] : null;
-            if (!lower) return false;
-            own.steppedDown = true;
-            hls.currentLevel = lower.index;
-            render();
-            return true;
-        });
+            if (!hls || savedHeight() || stateOf(hls).auto || hls.autoLevelEnabled) return null;
+            const rungs = heightRungs(hls.levels);
+            return {
+                playing: rungs.find(rung => rung.index === hls.loadLevel)?.height,
+                rungs,
+                speed: hls.bandwidthEstimate,
+                play: (height, isBetter) => {
+                    const { index } = rungs.find(rung => rung.height === height);
+                    stateOf(hls).onLadder = true;
+                    // Up with the next fragments: what is loaded already plays on without a stop.
+                    if (isBetter) hls.loadLevel = index;
+                    else hls.currentLevel = index;
+                    render();
+                }
+            };
+        }));
     }
 
     function installVenomFactoryGuard() {

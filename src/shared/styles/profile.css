@@ -28,19 +28,22 @@
     background-size: cover;
 }
 
-/* The avatar stands half over the cover; the name and the button begin below it. */
+/* The avatar stands half over the cover; the name, the button and the numbers begin below it. */
 .profile-identity.profile-identity {
+    --profile-indent: round(var(--profile-avatar-size) * 0.27, 1px);
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr;
     align-items: start;
     gap: 0 var(--space-lg);
     margin: 0;
-    padding-left: 28px;
+    padding-left: var(--profile-indent);
 }
 
 .profile-photo-wrapper {
     position: relative;
     z-index: 2;
+    grid-row: 1 / span 2;
     margin-top: calc(-1 * var(--profile-avatar-size) / 2);
 }
 
@@ -99,6 +102,37 @@
     border-width: 0;
 }
 
+/* Without a cover everything stands in one row from the top of the page, a rank frame included: it is
+   wider than the photo by 0.27 of its size on every side. */
+.profile-cover[hidden] + .profile-identity {
+    &:not(:has(.has-rank-frame)) {
+        --profile-indent: 0px;
+    }
+
+    .profile-photo-wrapper {
+        margin-top: 0;
+    }
+
+    .profile-photo-wrapper.has-rank-frame {
+        margin-top: var(--profile-indent);
+        margin-right: calc(var(--profile-avatar-size) * 0.16);
+    }
+
+    .profile-photo {
+        border-width: 0;
+    }
+
+    .profile-details {
+        padding-top: 0;
+    }
+
+    @media (width > 640px) {
+        .profile-actions {
+            padding-top: 0;
+        }
+    }
+}
+
 .profile-photo img,
 .photo-preview img,
 .ach-frame-picker__photo img {
@@ -138,11 +172,17 @@
     display: none;
 }
 
+.profile-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin-top: 6px;
+}
+
 .profile-meta .meta-item {
     display: flex;
     align-items: center;
     gap: 6px;
-    margin-top: 6px;
     color: var(--ui-color-content-subtle);
     font-size: var(--font-size-sm);
 }
@@ -173,8 +213,9 @@
 .profile-facts {
     display: flex;
     flex-wrap: wrap;
+    grid-column: 2 / -1;
     gap: 16px var(--space-xl);
-    margin: 20px 0 var(--space-sm);
+    margin-top: 16px;
 }
 
 .profile-facts[hidden] {
@@ -209,7 +250,7 @@
 }
 
 .profile-tabs {
-    margin: 16px 0 var(--space-xl);
+    margin: var(--space-lg) 0 var(--space-xl);
     scroll-margin-top: calc(var(--nav-height) + 16px);
 }
 
@@ -352,14 +393,6 @@
     object-fit: cover;
 }
 
-.profile-container .poster-placeholder {
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    color: var(--ui-color-content-subtle);
-}
-
 /* ==========================================================================
    Continue watching
    ========================================================================== */
@@ -429,6 +462,10 @@
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--space-md);
+}
+
+.profile-favorites__list > .banner {
+    grid-column: 1 / -1;
 }
 
 .favorite-slot {
@@ -645,11 +682,25 @@
     --activity-3: color-mix(in srgb, var(--ui-color-content) 84%, var(--ui-color-page));
 }
 
-/* Room for the calendar before its data, so the sections below do not jump. */
+/* Room for the calendar before its data, so the sections below do not jump: seven rows of squares,
+   as large as the columns make them, and the rest of the block. */
 .profile-activity.is-loading {
-    min-height: 356px;
+    --weeks: 53;
+    --rest: 216px;
     border-radius: var(--radius-lg);
     background: var(--ui-color-surface);
+
+    &::before {
+        content: '';
+        display: block;
+        padding-top: calc((100% - 32px - (var(--weeks) - 1) * 4px) * 7 / var(--weeks) + 24px + var(--rest));
+    }
+
+    @media (width < 908px) { --weeks: 27; }
+    @media (max-width: 768px) { --rest: 310px; }
+    @media (max-width: 640px) { --rest: 339px; }
+    @media (max-width: 480px) { --rest: 360px; }
+    @media (width < 472px) { --weeks: 18; }
 }
 
 .activity-calendar {
@@ -966,7 +1017,7 @@
 
 .rating-distribution__row {
     grid-template-columns: 20px minmax(0, 1fr) 32px;
-    height: 28px;
+    height: 32px;
 }
 
 .insight-genres__row {
@@ -1956,7 +2007,7 @@
     grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     gap: var(--space-lg);
-    margin-top: 16px;
+    margin-top: var(--space-lg);
 }
 
 .profile-match--few {
@@ -1981,7 +2032,7 @@
 }
 
 .profile-match .insight-posters {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 /* ==========================================================================
@@ -1990,17 +2041,6 @@
 .profile-modal-overlay {
     padding: 20px;
     box-sizing: border-box;
-    opacity: 1;
-    animation: none;
-    transition: opacity var(--motion-duration-base) var(--motion-ease-out),
-        display var(--motion-duration-fast) allow-discrete;
-}
-
-.profile-modal-overlay[hidden] {
-    opacity: 0;
-    pointer-events: none;
-    transition-duration: var(--motion-duration-fast);
-    transition-timing-function: var(--motion-ease-in);
 }
 
 .profile-modal {
@@ -2009,22 +2049,6 @@
     width: 100%;
     max-width: 640px;
     max-height: 100%;
-    animation: none;
-    transform: translateY(0) scale(1);
-    transition: transform var(--motion-duration-base) var(--motion-ease-out);
-}
-
-.profile-modal-overlay[hidden] > .profile-modal {
-    transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
-    transition-duration: var(--motion-duration-fast);
-    transition-timing-function: var(--motion-ease-in);
-}
-
-@starting-style {
-    .profile-modal-overlay { opacity: 0; }
-    .profile-modal-overlay > .profile-modal {
-        transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter));
-    }
 }
 
 .profile-modal .modal-title {
@@ -2134,7 +2158,7 @@
     display: none;
 }
 
-.edit-profile-modal .form-group:last-child {
+.edit-profile-modal .form-section .form-group:last-child {
     margin-bottom: 0;
 }
 
@@ -2330,13 +2354,33 @@
 }
 
 @media (max-width: 640px) {
+    :root {
+        --profile-avatar-size: 88px;
+    }
+
     .profile-identity.profile-identity {
         grid-template-columns: auto minmax(0, 1fr);
     }
 
-    .profile-actions {
+    .profile-photo-wrapper {
+        grid-row: 1;
+    }
+
+    .profile-actions,
+    .profile-facts {
         grid-column: 1 / -1;
-        margin-left: -28px;
+        margin-left: calc(-1 * var(--profile-indent));
+    }
+
+    /* Five numbers on one line. */
+    .profile-facts {
+        flex-wrap: nowrap;
+        justify-content: space-between;
+        gap: var(--space-sm);
+    }
+
+    .profile-fact__value {
+        font-size: var(--font-size-xl);
     }
 
     .insight-posters,

@@ -15,7 +15,7 @@ class MovieDetailsPlayerModal {
     constructor({
         getModal,
         getRestoreDock = () => null,
-        getCloseButton = () => null,
+        getPicture = () => null,
         getRestoreTitle = () => '',
         openDialog = null,
         closeDialog = null,
@@ -24,7 +24,7 @@ class MovieDetailsPlayerModal {
         if (typeof getModal !== 'function') throw new TypeError('PlayerModal needs getModal()');
         this.getModal = getModal;
         this.getRestoreDock = getRestoreDock;
-        this.getCloseButton = getCloseButton;
+        this.getPicture = getPicture;
         this.getRestoreTitle = getRestoreTitle;
         this.openDialog = openDialog;
         this.closeDialog = closeDialog;
@@ -111,7 +111,8 @@ class MovieDetailsPlayerModal {
         modal.classList.remove('minimized-overlay', 'mini-overlay');
         this.panel?.classList.remove('minimized', 'pip-hidden');
         this.setBodyLocked(true);
-        this.getCloseButton()?.focus?.();
+        // On the picture, as when the dialog opens: Space pauses the film instead of closing the player.
+        this.getPicture()?.focus?.();
         this.hideRestoreDock();
         this.tellMascot(true);
     }

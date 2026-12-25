@@ -1,8 +1,7 @@
 /**
  * Regression coverage for the fourth Home page audit: language race guard,
  * Russian search titles for Kinopoisk lookups from English cards, heading
- * structure, report-widget target size, legacy cache cleanup, and opt-in
- * [KPCardTrace] logging.
+ * structure, legacy cache cleanup, and opt-in [KPCardTrace] logging.
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -131,9 +130,7 @@ async function run() {
     // resolution route.
     assert.match(read('src/shared/components/MovieCard.js'), /card\.dataset\.movieSearchTitle = movie\.searchTitle/);
     assert.match(read('src/pages/home/HomeRenderer.js'), /data-movie-search-title=/);
-    const utils = read('src/shared/utils/Utils.js');
-    assert.match(utils, /getAttribute\('data-movie-search-title'\)/);
-    assert.match(utils, /searchTitle: String\(info\.searchTitle\)/);
+    assert.match(read('src/shared/components/MovieCard.js'), /searchTitle: movie\.searchTitle/);
     assert.match(read('src/shared/services/MovieRatingsEnrichmentService.js'), /searchTitle: card\.dataset\.movieSearchTitle/);
     assert.match(readMovieDetailsSource(), /searchTitle: urlParams\.get\('searchTitle'\)/);
 
@@ -149,13 +146,10 @@ async function run() {
     const html = read('src/pages/home/home.html');
     assert.match(html, /<h1 class="sr-only" data-i18n="home\.page_heading">/);
     const renderer = read('src/pages/home/HomeRenderer.js');
-    assert.match(renderer, /<h2 class="home-hero__title"><a [^>]*class="featured-title"/);
+    assert.match(renderer, /<h2 class="home-hero__title"><a[^>]*class="featured-title"/);
     // The only h3 are the messages of the shelves, which stand under «Популярное» (h2).
     assert.deepEqual([...renderer.matchAll(/<h3 class="([^"]*)"|<h3/g)].map(match => match[1]), ['error-state-title', 'empty-state-title']);
     assert.ok(html.indexOf('<h2 id="popular-title"') < html.indexOf('id="films-grid"'));
-
-    // Report widget meets the 24px minimum target size.
-    assert.match(read('src/shared/styles/report-widget.css'), /\.report-widget-btn \{[^}]*width: 24px;/);
 
     // [KPCardTrace] is opt-in; errors still log.
     const infoCalls = [];

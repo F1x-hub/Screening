@@ -7,6 +7,7 @@ const { describe, it } = require('node:test');
 require('../src/shared/services/player/UrlPolicy.js');
 const baseMod = require('../src/shared/services/parsers/BaseParserService.js');
 globalThis.BaseParserService = baseMod.BaseParserService || baseMod;
+globalThis.NativeStreamParser = require('../src/shared/services/parsers/NativeStreamParser.js').NativeStreamParser;
 
 const { AniLibertyParser } = require('../src/shared/services/parsers/AniLibertyParser.js');
 const { AnimeVostParser } = require('../src/shared/services/parsers/AnimeVostParser.js');
@@ -289,8 +290,8 @@ describe('Adapters contract', () => {
             return [{ height: 720, url: 'https://cloud.solodcdn.com/ep2.m3u8' }];
         };
         const container = {
-            __kodikNativeState: {
-                isSerial: true,
+            __nativeStreamState: {
+                isSeries: true,
                 targetEmbedUrl: 'https://kodikplayer.com/seria/1/h1/720p',
                 page: {
                     episodes: [

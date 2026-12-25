@@ -61,6 +61,15 @@
     const STUCK_SHARE_MS = 20_000;
     // Shorter stops are the player's own hiccups, not lost time.
     const MIN_COUNTED_STALL_MS = 250;
+    // After this much play without a stop a better quality may be tried again; refused, it is
+    // asked for again after SMOOTH_AGAIN_MS.
+    const SMOOTH_MS = 180_000;
+    const SMOOTH_AGAIN_MS = 60_000;
+    // The measured bandwidth must hold the better stream with this much to spare.
+    const CLIMB_MARGIN = 1.3;
+    // A height that stopped the film this often is not tried again in the same episode.
+    const MAX_FAILURES = 2;
+    const HELD_PICTURE_MS = 8_000;
     const BANDWIDTH_STORAGE_KEY = 'movieExtension.hlsBandwidthEstimate';
     const BANDWIDTH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
     const BANDWIDTH_MIN_BPS = 150_000;
@@ -110,15 +119,15 @@
      * bandwidth (provider streams only), then caller quality/buffer overrides.
      * Transport restrictions are applied last and cannot be overridden.
      * @param {Object} [overrides]
-     * @param {{rememberBandwidth?: boolean, networkProfile?: 'remote'|'local'|'hdrezka', localManifestUrl?: string, providerManifestUrl?: string}} [options]
+     * @param {{rememberBandwidth?: boolean, networkProfile?: 'remote'|'local', localManifestUrl?: string}} [options]
      * @returns {Object|null}
      */
-    function buildConfig(overrides = {}, { rememberBandwidth = true, networkProfile = 'remote', localManifestUrl, providerManifestUrl } = {}) {
-        if (!['remote', 'local', 'hdrezka'].includes(networkProfile)
+    function buildConfig(overrides = {}, { rememberBandwidth = true, networkProfile = 'remote', localManifestUrl } = {}) {
+        if (!['remote', 'local'].includes(networkProfile)
             || typeof global.UrlPolicy?.check !== 'function'
             || typeof global.UrlPolicy?.kindOf !== 'function'
             || typeof global.HlsPolicyLoader?.forProfile !== 'function') return null;
-        const loader = global.HlsPolicyLoader.forProfile(networkProfile, { localManifestUrl, providerManifestUrl });
+        const loader = global.HlsPolicyLoader.forProfile(networkProfile, { localManifestUrl });
         if (typeof loader !== 'function') return null;
         const config = { ...DEFAULT_HLS_CONFIG };
         const estimate = rememberBandwidth ? Math.max(readBandwidthEstimate() || 0, guessBandwidth() || 0) : 0;
@@ -140,6 +149,58 @@
             // Asset-list contexts are outside this first controlled HLS slice.
             interstitialsController: undefined
         };
+    }
+
+    /** Bytes and seconds of film loaded by each hls.js instance: what its stream weighs. */
+    const weights = new WeakMap();
+
+    /** Whether the measured connection holds a stream `scale` times as heavy as the one `hls` plays. */
+    function carries(hls, scale) {
+        const weight = weights.get(hls);
+        return Boolean(weight) && Number(hls.bandwidthEstimate) >= weight.bytes * 8 / weight.seconds * scale * CLIMB_MARGIN;
+    }
+
+    const tallest = streams => streams.reduce((best, stream) => (best && best.height >= stream.height ? best : stream), null);
+
+    /**
+     * Qualities that are separate streams (AniLiberty, AnimeGo, Kodik): hls.js cannot
+     * change between them, so `watchStalls` says when and these two say to which one.
+     * `failures` (height → how often it stopped the film) belongs to one episode.
+     * @param {Array<{height: number}>} streams
+     * @param {{height: number}} playing - it has just failed to keep the film going
+     * @param {Map<number, number>} failures
+     */
+    function lowerStream(streams, playing, failures) {
+        failures.set(playing.height, (failures.get(playing.height) || 0) + 1);
+        return tallest(streams.filter(stream => stream.height < playing.height));
+    }
+
+    /** The best stream above the playing one that the connection carries, or null. */
+    function betterStream(streams, playing, failures, hls) {
+        return tallest(streams.filter(stream => stream.height > playing.height
+            && !(failures.get(stream.height) >= MAX_FAILURES)
+            && carries(hls, (stream.height / playing.height) ** 2)));
+    }
+
+    /**
+     * Keeps the last frame over a video whose stream is being replaced, until the new stream
+     * shows its first one: the picture stands still instead of going black.
+     * @param {HTMLVideoElement} video
+     */
+    function holdPicture(video) {
+        if (!(video?.videoWidth > 0) || video.readyState < 2 || !video.parentElement) return;
+        const canvas = video.ownerDocument.createElement('canvas');
+        canvas.className = 'player-held-picture';
+        canvas.setAttribute('aria-hidden', 'true');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d')?.drawImage(video, 0, 0);
+        video.after(canvas);
+        const timer = setTimeout(() => canvas.remove(), HELD_PICTURE_MS);
+        video.addEventListener('loadedmetadata', () => video.requestVideoFrameCallback(() => {
+            clearTimeout(timer);
+            canvas.remove();
+        }), { once: true });
     }
 
     const isManifestError = (data) => /^manifest/i.test(String(data?.details || ''));
@@ -166,9 +227,8 @@
      * @param {Function} [options.Hls] - hls.js constructor (defaults to global Hls)
      * @param {Object} [options.config] - Extra hls.js config
      * @param {'bounded'|'persistent'} [options.policy='bounded']
-     * @param {'remote'|'local'|'hdrezka'} [options.networkProfile='remote'] - Independent URL trust boundary
+     * @param {'remote'|'local'} [options.networkProfile='remote'] - Independent URL trust boundary
      * @param {string} [options.localManifestUrl] - Captured local session manifest; scopes every local request
-     * @param {string} [options.providerManifestUrl] - Captured HDRezka manifest; scopes every pilot request
      * @param {number} [options.maxNetworkRetries=3] - bounded policy only
      * @param {number} [options.maxMediaRecoveries=2]
      * @param {number} [options.retryBaseDelayMs=1000] - Backoff unit (1, 2, 4, 8 units)
@@ -198,8 +258,7 @@
 
         const rememberBandwidth = options.rememberBandwidth ?? policy === 'bounded';
         const config = buildConfig(options.config, {
-            rememberBandwidth, networkProfile: options.networkProfile, localManifestUrl: options.localManifestUrl,
-            providerManifestUrl: options.providerManifestUrl
+            rememberBandwidth, networkProfile: options.networkProfile, localManifestUrl: options.localManifestUrl
         });
         if (!config) return null;
         const hls = new HlsCtor(config);
@@ -373,12 +432,15 @@
             writeBandwidthEstimate(Number(hls.bandwidthEstimate));
             lastBandwidthSaveAt = Date.now();
         };
-        if (rememberBandwidth) {
-            hls.on(Events.FRAG_LOADED || 'hlsFragLoaded', () => {
-                measuredBandwidth = true;
-                if (Date.now() - lastBandwidthSaveAt >= BANDWIDTH_SAVE_INTERVAL_MS) saveBandwidth();
-            });
-        }
+        hls.on(Events.FRAG_LOADED || 'hlsFragLoaded', (_event, data) => {
+            const { type, duration, stats } = data?.frag || {};
+            if (type === 'main' && duration > 0 && stats?.loaded > 0) {
+                const weight = weights.get(hls) || { bytes: 0, seconds: 0 };
+                weights.set(hls, { bytes: weight.bytes + stats.loaded, seconds: weight.seconds + duration });
+            }
+            measuredBandwidth = true;
+            if (Date.now() - lastBandwidthSaveAt >= BANDWIDTH_SAVE_INTERVAL_MS) saveBandwidth();
+        });
 
         hls.on(Events.DESTROYING || 'hlsDestroying', () => {
             saveBandwidth();
@@ -402,8 +464,9 @@
     }
 
     /**
-     * Buffering after the start, as a ladder: a step down first, and giving the source up
-     * once the quality is already the lowest and the film still does not play.
+     * Buffering after the start, as a ladder: a step down first, giving the source up once the
+     * quality is already the lowest and the film still does not play, and a step back up after
+     * a while without a stop.
      *
      * `onPersistent()` is asked for one step down when the connection does not keep the
      * quality playing: two stops of STALL_MS within STALL_WINDOW_MS, one stop of
@@ -416,15 +479,19 @@
      * holds STUCK_SHARE_MS stopped (`'share'`). Time paused by the viewer, spent seeking or
      * with the page hidden never counts; neither does anything before the film first plays.
      *
+     * `onSmooth()` is asked for a better quality once the film has played SMOOTH_MS without a
+     * stop, unless it is about to end. `false` means not now, and it is asked again later.
+     *
      * @param {HTMLVideoElement} video
      * @param {() => boolean|void} onPersistent
-     * @param {{onStuck?: (info: {reason: 'stall'|'share'}) => void, started?: boolean}} [options]
+     * @param {{onStuck?: (info: {reason: 'stall'|'share'}) => void, onSmooth?: () => boolean|void, started?: boolean}} [options]
      *   `started: true` for a watcher built mid-film (a new quality of the same film): a stop
      *   already under way counts from now.
      * @returns {() => void} stop watching
      */
     function watchStalls(video, onPersistent, options = {}) {
         const onStuck = typeof options?.onStuck === 'function' ? options.onStuck : null;
+        const onSmooth = typeof options?.onSmooth === 'function' ? options.onSmooth : null;
         const stalls = [];
         const spans = [];
         const doc = global.document;
@@ -436,12 +503,34 @@
         let shortTimer = null;
         let checkTimer = null;
         let startTimer = null;
+        let smoothMs = 0;
+        let smoothSince = null;
+        let smoothTimer = null;
         const hidden = () => Boolean(doc?.hidden);
         const stalled = () => !video.paused && !video.seeking && !video.ended && video.readyState <= 2;
         const clearStallTimers = () => {
             clearTimeout(shortTimer);
             clearTimeout(checkTimer);
             shortTimer = checkTimer = null;
+        };
+        // The time played without a stop: a pause or a seek only interrupts it.
+        const pauseSmooth = () => {
+            clearTimeout(smoothTimer);
+            if (smoothSince !== null) smoothMs += Date.now() - smoothSince;
+            smoothSince = null;
+        };
+        const resumeSmooth = () => {
+            if (!onSmooth || smoothSince !== null || hidden()) return;
+            smoothSince = Date.now();
+            smoothTimer = setTimeout(() => {
+                pauseSmooth();
+                if ((video.duration - video.currentTime) * 1000 < SMOOTH_MS) return;
+                let result;
+                try { result = onSmooth(); } catch { result = false; }
+                if (result !== false) return;
+                smoothMs = SMOOTH_MS - SMOOTH_AGAIN_MS;
+                resumeSmooth();
+            }, Math.max(0, SMOOTH_MS - smoothMs));
         };
         const giveUp = reason => {
             if (gaveUp || !onStuck) return;
@@ -511,10 +600,12 @@
         const endStall = (keep = true) => {
             if (stallSince === null) return;
             const now = Date.now();
-            const ms = now - stallSince;
+            // A quality is judged by its own stops, not by the one that brought it.
+            const ms = now - Math.max(stallSince, lastStepAt);
             stallSince = null;
             clearStallTimers();
             if (!keep || ms < MIN_COUNTED_STALL_MS) return;
+            smoothMs = 0;
             spans.push({ end: now, ms });
             judgeShare(now);
         };
@@ -528,18 +619,26 @@
                 clearTimeout(startTimer);
                 startTimer = null;
                 endStall();
+                resumeSmooth();
             },
             pause: () => {
                 clearTimeout(startTimer);
                 startTimer = null;
                 endStall(false);
+                pauseSmooth();
             },
             seeking: () => endStall(false),
-            waiting: () => { if (!video.seeking) beginStall(); }
+            waiting: () => {
+                pauseSmooth();
+                if (!video.seeking) beginStall();
+            }
         };
         const onVisibility = () => {
-            if (hidden()) endStall(false);
-            else if (stalled()) beginStall();
+            if (hidden()) {
+                endStall(false);
+                pauseSmooth();
+            } else if (stalled()) beginStall();
+            else if (started && !video.paused) resumeSmooth();
         };
         for (const [type, handler] of Object.entries(handlers)) video.addEventListener(type, handler);
         doc?.addEventListener?.('visibilitychange', onVisibility);
@@ -547,6 +646,7 @@
         return () => {
             clearStallTimers();
             clearTimeout(startTimer);
+            clearTimeout(smoothTimer);
             for (const [type, handler] of Object.entries(handlers)) video.removeEventListener(type, handler);
             doc?.removeEventListener?.('visibilitychange', onVisibility);
         };
@@ -554,7 +654,13 @@
 
     global.HlsPlaybackFactory = {
         watchStalls,
-        STALL_LIMITS: Object.freeze({ STALL_MS, STALL_WINDOW_MS, START_LIMIT_MS, LONG_STALL_MS, STALL_SHARE_MS, STUCK_MS, STUCK_SHARE_MS }),
+        lowerStream,
+        betterStream,
+        holdPicture,
+        STALL_LIMITS: Object.freeze({
+            STALL_MS, STALL_WINDOW_MS, START_LIMIT_MS, LONG_STALL_MS, STALL_SHARE_MS, STUCK_MS, STUCK_SHARE_MS,
+            SMOOTH_MS, SMOOTH_AGAIN_MS, CLIMB_MARGIN, MAX_FAILURES
+        }),
         HLS_FATAL_EVENT,
         HLS_RETRY_EVENT,
         DEFAULTS,

@@ -1,5 +1,5 @@
 // Behaviour of the Rated page additions: the "My rating" filter (including its
-// effect on the first-screen cache and full-list loading) and URL-mirrored filters.
+// effect on the first-screen cache) and URL-mirrored filters.
 import assert from 'node:assert/strict';
 
 const domListeners = {};
@@ -10,6 +10,7 @@ const makeElement = () => ({
     addEventListener() {}, dispatchEvent() {}, querySelector: () => null, querySelectorAll: () => []
 });
 globalThis.window = globalThis;
+globalThis.addEventListener = () => {};
 globalThis.document = {
     addEventListener: (type, callback) => { domListeners[type] = callback; },
     getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
@@ -21,7 +22,7 @@ globalThis.localStorage = {
     setItem: (key, value) => storage.set(key, String(value))
 };
 globalThis.chrome = { storage: { sync: { get: async () => ({}) }, local: { get: async () => ({}) } }, runtime: { getURL: p => p } };
-globalThis.Utils = { createPageStateManager: () => ({ showLoader() {}, showContent() {}, showError() {} }) };
+globalThis.Utils = { createPageStateManager: () => ({ showLoader() {}, showContent() {}, showError() {} }), keepPlace: () => ({}) };
 globalThis.firebaseManager = { getCurrentUser: () => null };
 
 let currentUrl = 'https://ext.test/src/pages/ratings/ratings.html?collection=abc';
@@ -50,6 +51,7 @@ function createPage(overrides = {}) {
     page.elements = { sortFilter: { options: [{ value: 'date-desc' }, { value: 'rating-desc' }, { value: 'title-asc' }] } };
     page.dropdowns = {};
     page.movies = [];
+    page.currentUser = { uid: 'alice' };
     return page;
 }
 const film = (id, myRating) => ({ movieId: id, myRating, movie: { name: `Film ${id}` }, averageRating: 7 });
@@ -80,20 +82,27 @@ const film = (id, myRating) => ({ movieId: id, myRating, movie: { name: `Film ${
 }
 
 // An active "My rating" filter is a client filter: the filtered list must never be
-// saved as the default first screen, and every page is loaded before filtering.
+// saved as the default first screen.
 {
     const page = createPage({ myRating: '7-8' });
     assert.equal(page.hasClientFilters(), true);
-    assert.equal(page.needsFullList(), true);
+    assert.equal(page.needsFullList(), false, 'The films that are here are shown while the rest is looked through');
     let cached = false;
-    page.isDefaultNewestView = () => true;
-    page.saveRatingsToCache = () => { cached = true; };
+    page.BATCH_SIZE = 12;
+    page.saveRatingsToCache = films => { cached = films; };
     page.filteredMovies = [film(2, 7)];
-    page.saveDefaultFirstPageToCache();
-    assert.equal(cached, false, 'A filtered list must not replace the default first-screen cache');
+    page.saveFirstPageToCache();
+    assert.equal(cached, false, 'A filtered list must not replace the first-screen cache');
     page.filters.myRating = '';
+    page.filters.sort = 'title-asc';
+    page.saveFirstPageToCache();
+    assert.equal(cached.length, 1, 'The next visit starts with the first screen in the chosen order');
+    page.filters.sort = 'date-desc';
     assert.equal(page.hasClientFilters(), false);
-    assert.equal(page.needsFullList(), false, 'Default date sort without the filter keeps pagination');
+    page.filters.avgRatingFrom = 7;
+    page.saveFirstPageToCache();
+    assert.equal(cached.length, 1, 'nor does one of a range');
+    page.filters.avgRatingFrom = 1;
 }
 
 // Filters are mirrored into the address; defaults are omitted, other params kept.

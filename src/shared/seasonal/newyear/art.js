@@ -1,8 +1,9 @@
 /**
  * New Year season: shared drawing helpers.
  *
- * Loaded on demand by SeasonalThemeService only while the season is active.
- * Colors for painted layers come from `--ny-*` tokens on the season root.
+ * Loaded on demand by SeasonalThemeService only while the season is active, and by the
+ * season's worker (sky.js), which has no document. Colors for painted layers come from
+ * `--ny-*` tokens on the season root.
  */
 (function (g) {
     'use strict';
@@ -154,8 +155,8 @@
         return { ctx, w, h };
     }
 
-    function paintStars(canvas, P) {
-        const { ctx, w, h } = fitCanvas(canvas, 1);
+    function paintStars(ctx, w, h, P) {
+        ctx.clearRect(0, 0, w, h);
         if (P.isLight) return;
         const r = rng(77);
         const count = Math.round(520 * Math.min(1.6, w / 1920));
@@ -215,8 +216,7 @@
     /* ---------- Small sprites shared by every live layer ---------- */
 
     function sprite(size, draw) {
-        const c = document.createElement('canvas');
-        c.width = c.height = size;
+        const c = new OffscreenCanvas(size, size);
         draw(c.getContext('2d'), size);
         return c;
     }
@@ -264,4 +264,4 @@
         TAU, rng, clamp, lerp, mix, rgb, parse, palette, snowBank, marqueeGeometry,
         paintStars, paintBulbs, paintSignFloor, sprites, assetUrl
     };
-})(window);
+})(self);

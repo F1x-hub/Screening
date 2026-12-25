@@ -1,51 +1,14 @@
 /**
- * RecommendationService - Orchestrates Discovery & Recommendations for MovieDetails
- * 
- * Pipeline:
- *  1. In-flight Promise deduplication per `${mediaType}:${tmdbId}`.
- *  2. Multi-tier Local Cache (`movie_recommendations_v1_{tmdbId}_{mediaType}`) with bounded LRU eviction (max 100).
- *  3. Kinopoisk `/like/` browser parser as the quota-free primary source.
- *  4. TMDB `/recommendations` primary query (fallback when the parser is unavailable).
- *  5. Strict semantic, adult, and self-identity filtering.
- *  6. Batch KP ID mapping via IdMappingService with explicit admin queue bypass (`skipQueue: true`).
- *  7. Kinopoisk identity verification (`kinopoiskId > 0`).
- *  8. On-demand TMDB `/similar` deficit fallback ONLY when valid primary recommendations < 6.
- *  9. Output bounded, normalized RecommendationDTO array (target 10 items).
- * 
- * INVARIANTS:
- *  - Parser-first path uses one browser-context HTML request and zero KP API calls.
- *  - ZERO N+1 KP details/movie lookups (cards render from parsed metadata + KP ID).
- *  - ZERO recommendation misses added to Home manual mapping queue (`skipQueue: true`).
- *  - ZERO fake or unmapped Kinopoisk IDs.
+ * RecommendationService: films like this one, for «Похожие» on the film page and «Потому что…» on Home.
+ *
+ * Kinopoisk's own page of similar films (`/like/`, read in the offscreen document) comes first: it costs
+ * nothing of the API's daily limit, and its films have Kinopoisk IDs. TMDB's recommendations follow when it
+ * gives too few, and TMDB's similar films when these are too few as well. Finding Kinopoisk IDs for TMDB's
+ * films spends the limit, so while the page is still loading they are only listed. None of them enters the
+ * admin's queue of unmapped titles, and a film without a Kinopoisk ID is left out.
  */
 
-// TMDB lists a candidate's genres as numbers; the names are Kinopoisk's, like those on every card.
-const TMDB_GENRE_NAMES = Object.freeze({
-    28: 'боевик', 12: 'приключения', 16: 'мультфильм', 35: 'комедия', 80: 'криминал', 99: 'документальный',
-    18: 'драма', 10751: 'семейный', 14: 'фэнтези', 36: 'история', 27: 'ужасы', 10402: 'музыка', 9648: 'детектив',
-    10749: 'мелодрама', 878: 'фантастика', 53: 'триллер', 10752: 'военный', 37: 'вестерн', 10759: 'боевик',
-    10762: 'детский', 10763: 'новости', 10764: 'реальное ТВ', 10765: 'фантастика', 10767: 'ток-шоу', 10768: 'военный'
-});
-
-// The same genres for the English interface, folded the same way (TV's double genres to one word).
-const TMDB_GENRE_NAMES_EN = Object.freeze({
-    28: 'Action', 12: 'Adventure', 16: 'Animation', 35: 'Comedy', 80: 'Crime', 99: 'Documentary',
-    18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery',
-    10749: 'Romance', 878: 'Sci-Fi', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Action',
-    10762: 'Kids', 10763: 'News', 10764: 'Reality', 10765: 'Sci-Fi', 10767: 'Talk show', 10768: 'War'
-});
-
 class RecommendationService {
-    /**
-     * @param {Array<number|string>} genreIds TMDB genre IDs
-     * @param {string} [language] - 'en' for English names; anything else gives the Russian ones
-     * @returns {string[]} their names, without the ones that have none
-     */
-    static genreNames(genreIds, language = 'ru') {
-        const names = String(language || '').toLowerCase().startsWith('en') ? TMDB_GENRE_NAMES_EN : TMDB_GENRE_NAMES;
-        return [...new Set((Array.isArray(genreIds) ? genreIds : []).map(id => names[id]).filter(Boolean))];
-    }
-
     /**
      * @param {Object} [options]
      * @param {Object} [options.tmdbService]
@@ -66,10 +29,13 @@ class RecommendationService {
         this.FRESH_TTL_MS = 3 * 24 * 60 * 60 * 1000;    // 3 days for fresh/current-year titles
         this.TARGET_COUNT = 10;
         this.FALLBACK_DEFICIT_THRESHOLD = 6;
+        // So many films of Kinopoisk's page need none of TMDB's.
+        this.PARSER_ENOUGH = 4;
+        // When the page takes longer, TMDB's list is asked for beside it.
+        this.PARSER_HEAD_START_MS = 1200;
 
         // In-flight deduplication map: `${mediaType}:${tmdbId}` -> Promise
         this.inFlightRequests = new Map();
-        this.traceSequence = 0;
 
         // In-memory fallback if chrome.storage is unavailable (e.g. Node tests)
         this._memoryCache = new Map();
@@ -259,299 +225,135 @@ class RecommendationService {
     }
 
     /**
-     * Get recommendations for a movie or TV series.
-     * Orchestrates in-flight deduplication, cache, primary recommendations,
-     * deficit fallback to similar, batch mapping with queue bypass, and DTO construction.
-     * 
-     * @param {Object} sourceMovie - UnifiedMovieDTO, KP movie, or metadata object
+     * Films like this one, as card DTOs. Kept for two weeks, for three days when the title is new.
+     * @param {Object} sourceMovie - UnifiedMovieDTO, KP movie, or metadata object with a TMDB ID
      * @param {Object} [options={}]
      * @param {boolean} [options.forceRefresh=false]
      * @param {number} [options.targetCount=10]
-     * @param {number} [options.minFallbackThreshold=6]
+     * @param {number} [options.minFallbackThreshold=6] - fewer films than this ask TMDB for its similar ones
+     * @param {number} [options.parserTimeoutMs=3500]
      * @param {AbortSignal} [options.signal=null]
-     * @param {string} [options.language='ru-RU']
-     * @returns {Promise<Array<Object>>} Normalized RecommendationDTO array
+     * @param {string} [options.language='ru-RU'] - of the titles TMDB gives
+     * @returns {Promise<Array<Object>>} rejects when TMDB was needed and did not answer
      */
     async getRecommendationsForMovie(sourceMovie, options = {}) {
-        if (!sourceMovie) return [];
-
-        const sourceTmdbId = Number(sourceMovie.tmdbId || (sourceMovie.externalId?.tmdb) || (sourceMovie.id && !sourceMovie.kinopoiskId ? sourceMovie.id : null));
-        if (!sourceTmdbId || isNaN(sourceTmdbId) || sourceTmdbId <= 0) {
-            return [];
-        }
-
-        const sourceKpId = (typeof Utils !== 'undefined' && Utils.extractKinopoiskId)
-            ? Utils.extractKinopoiskId(sourceMovie)
-            : (Number(sourceMovie.kinopoiskId || sourceMovie.movieId || sourceMovie.id) || null);
+        const tmdbId = Number(sourceMovie?.tmdbId || sourceMovie?.externalId?.tmdb || (!sourceMovie?.kinopoiskId && sourceMovie?.id));
+        if (!(tmdbId > 0)) return [];
 
         const isSeries = Boolean(
             sourceMovie.isSeries ||
             sourceMovie.mediaType === 'tv' ||
             ['tv-series', 'mini-series', 'animated-series', 'tv', 'tv-show'].includes(sourceMovie.type)
         );
-        const normMediaType = isSeries ? 'tv' : 'movie';
+        const mediaType = isSeries ? 'tv' : 'movie';
+        const kept = options.forceRefresh ? null : await this.getCachedRecommendations(tmdbId, mediaType);
+        if (kept?.length) return kept.slice(0, Number(options.targetCount) || this.TARGET_COUNT);
 
-        const classifier = (typeof MediaClassifier !== 'undefined')
-            ? MediaClassifier
-            : (typeof globalThis !== 'undefined' && globalThis.MediaClassifier ? globalThis.MediaClassifier : null);
+        const key = `${mediaType}:${tmdbId}`;
+        if (!this.inFlightRequests.has(key)) {
+            this.inFlightRequests.set(key, this.findRecommendations({
+                tmdbId,
+                mediaType,
+                kinopoiskId: typeof Utils !== 'undefined' && Utils.extractKinopoiskId
+                    ? Utils.extractKinopoiskId(sourceMovie)
+                    : (Number(sourceMovie.kinopoiskId || sourceMovie.movieId || sourceMovie.id) || null),
+                section: typeof MediaClassifier !== 'undefined'
+                    ? MediaClassifier.classifyHomeMedia(sourceMovie)
+                    : (isSeries ? 'series' : 'film'),
+                isNew: Number(sourceMovie.year) >= new Date().getFullYear() - 1
+            }, options).finally(() => this.inFlightRequests.delete(key)));
+        }
+        return this.inFlightRequests.get(key);
+    }
 
-        const sourceSection = classifier ? classifier.classifyHomeMedia(sourceMovie) : (isSeries ? 'series' : 'film');
-        const currentYear = new Date().getFullYear();
-        const releaseYear = Number(sourceMovie.year) || 0;
-        const isFreshTitle = releaseYear >= (currentYear - 1);
-
-        const forceRefresh = Boolean(options.forceRefresh);
+    /**
+     * @param {{ tmdbId: number, mediaType: string, kinopoiskId: number|null, section: string, isNew: boolean }} source
+     * @param {Object} options - of getRecommendationsForMovie()
+     */
+    async findRecommendations(source, options) {
+        const { tmdbId, mediaType } = source;
+        const { language = 'ru-RU', signal = null } = options;
         const targetCount = Number(options.targetCount) || this.TARGET_COUNT;
         const minThreshold = Number(options.minFallbackThreshold) || this.FALLBACK_DEFICIT_THRESHOLD;
-        const signal = options.signal || null;
-        const language = options.language || 'ru-RU';
-        const parserTimeoutMs = Math.max(1000, Number(options.parserTimeoutMs) || 3500);
-        const mappingCandidateLimit = Math.max(targetCount, minThreshold);
-        const mappingFallbackLimit = Math.max(0, Math.min(4, minThreshold));
-        const traceId = `rec-${sourceTmdbId}-${Date.now().toString(36)}-${++this.traceSequence}`;
-        const traceStartedAt = typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now();
-        const traceNow = () => typeof performance !== 'undefined' && typeof performance.now === 'function'
-            ? performance.now()
-            : Date.now();
-        const trace = (stage, details = {}) => {
-            console.info('[RecommendationTrace]', {
-                traceId,
-                movieId: sourceTmdbId,
-                stage,
-                elapsedMs: Math.max(0, Math.round(traceNow() - traceStartedAt)),
-                ...details
-            });
-        };
+        const isEnough = films => films?.length >= Math.min(targetCount, this.PARSER_ENOUGH);
 
-        trace('start', {
-            mediaType: normMediaType,
-            targetCount,
-            minThreshold,
-            mappingCandidateLimit,
-            mappingFallbackLimit
+        const parsing = this.parseSimilar(source, Math.max(1000, Number(options.parserTimeoutMs) || 3500));
+        let headStart;
+        let films = await Promise.race([
+            parsing,
+            new Promise(resolve => { headStart = setTimeout(resolve, this.PARSER_HEAD_START_MS); })
+        ]);
+        clearTimeout(headStart);
+        if (!isEnough(films)) {
+            const listed = this.tmdbService.getRecommendations(tmdbId, mediaType, { language, signal });
+            // The page may still give enough, and then nobody asks how this ended.
+            listed.catch(() => {});
+            films = await parsing;
+            if (!isEnough(films)) {
+                const seen = { tmdb: new Set([tmdbId]), kinopoisk: new Set([source.kinopoiskId, ...films.map(film => film.kinopoiskId)]) };
+                const add = async (items, tag) => {
+                    films = [...films, ...await this.withKinopoiskIds(items, tag, source, seen, {
+                        signal,
+                        limit: Math.max(targetCount, minThreshold),
+                        maxFallbackCandidates: Math.min(4, minThreshold)
+                    })];
+                };
+                await add(await listed, 'TMDB_RECOMMENDATIONS');
+                if (films.length < minThreshold) {
+                    await add(await this.tmdbService.getSimilar(tmdbId, mediaType, { language, signal }), 'TMDB_SIMILAR');
+                }
+            }
+        }
+        films = films.slice(0, targetCount);
+        if (films.length) await this.setCachedRecommendations(tmdbId, mediaType, films, source.isNew);
+        return films;
+    }
+
+    /** Kinopoisk's own similar films, in its order; none when its page did not open in time. */
+    async parseSimilar({ kinopoiskId, mediaType, section }, timeoutMs) {
+        const kinopoisk = this.kinopoiskService || globalThis.firebaseManager?.getKinopoiskService?.();
+        if (!kinopoiskId || !kinopoisk?.scrapeSimilarMoviesOffscreen) return [];
+        const parsed = await kinopoisk.scrapeSimilarMoviesOffscreen(kinopoiskId, {
+            mediaType,
+            timeoutMs,
+            queueDeadlineMs: timeoutMs,
+            requestKey: `recommendations:${mediaType}:${kinopoiskId}`
         });
-
-        // 1. Check local cache if not forcing refresh
-        if (!forceRefresh) {
-            const cached = await this.getCachedRecommendations(sourceTmdbId, normMediaType);
-            if (cached && Array.isArray(cached) && cached.length > 0) {
-                trace('cache:hit', { resultCount: Math.min(cached.length, targetCount) });
-                return cached.slice(0, targetCount);
-            }
-            trace('cache:miss');
+        const wantedType = { film: 'movie', series: 'tv', unknown: mediaType }[section];
+        const films = new Map();
+        for (const candidate of parsed || []) {
+            const id = Number(candidate?.kinopoiskId);
+            if (!(id > 0) || id === Number(kinopoiskId) || films.has(id) || this.isExplicitContent(candidate)) continue;
+            const type = candidate.mediaType === 'tv' || candidate.type === 'series' ? 'tv' : 'movie';
+            const isFit = wantedType ? type === wantedType : this.isCompatibleWithSource({ ...candidate, mediaType: type }, section);
+            if (isFit) films.set(id, this._createParsedRecommendationDTO(candidate, films.size));
         }
+        return [...films.values()];
+    }
 
-        // 2. In-flight Promise deduplication per `${mediaType}:${tmdbId}`
-        const dedupKey = `${normMediaType}:${sourceTmdbId}`;
-        if (this.inFlightRequests.has(dedupKey)) {
-            trace('in-flight:reuse');
-            return this.inFlightRequests.get(dedupKey);
+    /** Those of TMDB's films that may stand beside the source and are known to Kinopoisk. */
+    async withKinopoiskIds(items, sourceTag, { mediaType, section }, seen, { limit, maxFallbackCandidates, signal }) {
+        const candidates = [];
+        for (const item of items) {
+            const tmdbId = Number(item.tmdbId || item.id);
+            if (!tmdbId || seen.tmdb.has(tmdbId) || this.isExplicitContent(item) || !this.isCompatibleWithSource(item, section)) continue;
+            seen.tmdb.add(tmdbId);
+            candidates.push({ ...item, tmdbId, mediaType: item.mediaType || mediaType });
         }
-
-        const pipelinePromise = (async () => {
-            try {
-                const tmdb = this.tmdbService || (typeof TMDBService !== 'undefined' ? new TMDBService() : null);
-                const idMapper = this.idMappingService || (typeof IdMappingService !== 'undefined' ? new IdMappingService() : null);
-
-                const seenTmdbIds = new Set([sourceTmdbId]);
-                const seenKpIds = new Set();
-                if (sourceKpId) seenKpIds.add(sourceKpId);
-
-                // --- STAGE 0: Quota-free Kinopoisk /like/ Parser ---
-                const kinopoisk = this.kinopoiskService
-                    || (typeof firebaseManager !== 'undefined' && firebaseManager?.getKinopoiskService?.())
-                    || (typeof window !== 'undefined' && window.firebaseManager?.getKinopoiskService?.())
-                    || null;
-                if (kinopoisk && sourceKpId && typeof kinopoisk.scrapeSimilarMoviesOffscreen === 'function') {
-                    trace('parser:request:start', {
-                        kinopoiskId: sourceKpId,
-                        source: 'kinopoisk-like'
-                    });
-                    const parsed = await kinopoisk.scrapeSimilarMoviesOffscreen(sourceKpId, {
-                        mediaType: normMediaType,
-                        timeoutMs: parserTimeoutMs,
-                        queueDeadlineMs: parserTimeoutMs,
-                        requestKey: `recommendations:${normMediaType}:${sourceKpId}`,
-                        traceId,
-                        signal
-                    });
-                    const parsedCandidates = Array.isArray(parsed)
-                        ? parsed
-                            .filter(candidate => candidate && Number(candidate.kinopoiskId) > 0)
-                            .filter(candidate => Number(candidate.kinopoiskId) !== Number(sourceKpId))
-                            .filter(candidate => !this.isExplicitContent(candidate))
-                            .filter(candidate => {
-                                const candidateMediaType = candidate.mediaType === 'tv' || candidate.type === 'series'
-                                    ? 'tv'
-                                    : 'movie';
-                                if (sourceSection === 'film' || (sourceSection === 'unknown' && normMediaType === 'movie')) {
-                                    return candidateMediaType === 'movie';
-                                }
-                                if (sourceSection === 'series' || (sourceSection === 'unknown' && normMediaType === 'tv')) {
-                                    return candidateMediaType === 'tv';
-                                }
-                                return this.isCompatibleWithSource({ ...candidate, mediaType: candidateMediaType }, sourceSection);
-                            })
-                            .filter((candidate, index, list) => list.findIndex(item => Number(item.kinopoiskId) === Number(candidate.kinopoiskId)) === index)
-                        : [];
-                    trace('parser:request:end', {
-                        rawItemCount: Array.isArray(parsed) ? parsed.length : 0,
-                        compatibleCount: parsedCandidates.length
-                    });
-
-                    const parserMinimum = Math.min(targetCount, 4);
-                    if (parsedCandidates.length >= parserMinimum) {
-                        const parserResults = parsedCandidates
-                            .slice(0, targetCount)
-                            .map((candidate, index) => this._createParsedRecommendationDTO(candidate, index));
-                        await this.setCachedRecommendations(sourceTmdbId, normMediaType, parserResults, isFreshTitle);
-                        trace('parser:complete', {
-                            resultCount: parserResults.length,
-                            apiQuotaRequests: 0
-                        });
-                        return parserResults;
-                    }
-
-                    trace('parser:insufficient', {
-                        parserMinimum,
-                        compatibleCount: parsedCandidates.length,
-                        fallback: 'tmdb'
-                    });
-                }
-
-                if (!tmdb || !idMapper) {
-                    console.warn('[RecommendationService] Required services (TMDB/IdMapping) unavailable after parser attempt.');
-                    trace('unavailable');
-                    return [];
-                }
-
-                // --- STAGE 1: Primary Recommendations Query ---
-                trace('primary:request:start');
-                const rawRecommendations = await tmdb.getRecommendations(sourceTmdbId, normMediaType, { language, signal });
-                trace('primary:request:end', { candidateCount: rawRecommendations.length });
-                const primaryFiltered = [];
-
-                for (const item of rawRecommendations) {
-                    const cTmdbId = Number(item.tmdbId || item.id);
-                    if (!cTmdbId || seenTmdbIds.has(cTmdbId)) continue;
-                    if (this.isExplicitContent(item)) continue;
-                    if (!this.isCompatibleWithSource(item, sourceSection)) continue;
-
-                    seenTmdbIds.add(cTmdbId);
-                    primaryFiltered.push({
-                        ...item,
-                        tmdbId: cTmdbId,
-                        mediaType: item.mediaType || normMediaType
-                    });
-                }
-
-                // Batch resolve primary candidates with strict queue isolation
-                const primaryMappingCandidates = primaryFiltered.slice(0, mappingCandidateLimit);
-                trace('primary:mapping:start', { candidateCount: primaryMappingCandidates.length });
-                const primaryMapping = await idMapper.resolveBatch(primaryMappingCandidates, {
-                    skipQueue: true,
-                    context: 'recommendations',
-                    signal,
-                    fastPath: true,
-                    maxFallbackCandidates: mappingFallbackLimit
-                });
-                trace('primary:mapping:end', {
-                    resolvedCount: [...primaryMapping.values()].filter(item => item?.status === 'resolved').length,
-                    resultCount: primaryMapping.size
-                });
-
-                const validPrimary = [];
-                for (const item of primaryMappingCandidates) {
-                    const key = idMapper.buildKey(item.mediaType, item.tmdbId);
-                    const mapping = primaryMapping.get(key);
-                    const kpId = mapping?.kinopoiskId ? Number(mapping.kinopoiskId) : null;
-
-                    if (kpId && kpId > 0 && !seenKpIds.has(kpId)) {
-                        seenKpIds.add(kpId);
-                        validPrimary.push(this._createRecommendationDTO(item, kpId, 'TMDB_RECOMMENDATIONS'));
-                    }
-                }
-
-                let finalResults = [...validPrimary];
-
-                // --- STAGE 2: Similar Deficit Fallback (ONLY if primary < minThreshold) ---
-                if (finalResults.length < minThreshold) {
-                    trace('similar:request:start', { primaryResultCount: finalResults.length });
-                    const rawSimilar = await tmdb.getSimilar(sourceTmdbId, normMediaType, { language, signal });
-                    trace('similar:request:end', { candidateCount: rawSimilar.length });
-                    const similarFiltered = [];
-
-                    for (const item of rawSimilar) {
-                        const cTmdbId = Number(item.tmdbId || item.id);
-                        if (!cTmdbId || seenTmdbIds.has(cTmdbId)) continue;
-                        if (this.isExplicitContent(item)) continue;
-                        if (!this.isCompatibleWithSource(item, sourceSection)) continue;
-
-                        seenTmdbIds.add(cTmdbId);
-                        similarFiltered.push({
-                            ...item,
-                            tmdbId: cTmdbId,
-                            mediaType: item.mediaType || normMediaType
-                        });
-                    }
-
-                    if (similarFiltered.length > 0) {
-                        const similarMappingCandidates = similarFiltered.slice(0, mappingCandidateLimit);
-                        trace('similar:mapping:start', { candidateCount: similarMappingCandidates.length });
-                        const similarMapping = await idMapper.resolveBatch(similarMappingCandidates, {
-                            skipQueue: true,
-                            context: 'recommendations',
-                            signal,
-                            fastPath: true,
-                            maxFallbackCandidates: mappingFallbackLimit
-                        });
-                        trace('similar:mapping:end', {
-                            resolvedCount: [...similarMapping.values()].filter(item => item?.status === 'resolved').length,
-                            resultCount: similarMapping.size
-                        });
-
-                        const validSimilar = [];
-                        for (const item of similarMappingCandidates) {
-                            const key = idMapper.buildKey(item.mediaType, item.tmdbId);
-                            const mapping = similarMapping.get(key);
-                            const kpId = mapping?.kinopoiskId ? Number(mapping.kinopoiskId) : null;
-
-                            if (kpId && kpId > 0 && !seenKpIds.has(kpId)) {
-                                seenKpIds.add(kpId);
-                                validSimilar.push(this._createRecommendationDTO(item, kpId, 'TMDB_SIMILAR'));
-                            }
-                        }
-
-                        // Append similar candidates after primary recommendations up to target bound
-                        finalResults = [...finalResults, ...validSimilar];
-                    }
-                }
-
-                // Bound to target count
-                const bounded = finalResults.slice(0, targetCount);
-
-                // Save to cache
-                if (bounded.length > 0) {
-                    await this.setCachedRecommendations(sourceTmdbId, normMediaType, bounded, isFreshTitle);
-                }
-
-                trace('complete', { resultCount: bounded.length });
-                return bounded;
-            } catch (error) {
-                trace('error', {
-                    errorName: error?.name || 'Error',
-                    errorMessage: error?.message || String(error)
-                });
-                throw error;
-            } finally {
-                this.inFlightRequests.delete(dedupKey);
-            }
-        })();
-
-        this.inFlightRequests.set(dedupKey, pipelinePromise);
-        return pipelinePromise;
+        candidates.splice(limit);
+        const mapped = await this.idMappingService.resolveBatch(candidates, {
+            skipQueue: true,
+            context: 'recommendations',
+            signal,
+            fastPath: true,
+            maxFallbackCandidates
+        });
+        return candidates.flatMap(item => {
+            const kinopoiskId = Number(mapped.get(this.idMappingService.buildKey(item.mediaType, item.tmdbId))?.kinopoiskId);
+            if (!(kinopoiskId > 0) || seen.kinopoisk.has(kinopoiskId)) return [];
+            seen.kinopoisk.add(kinopoiskId);
+            return this._createRecommendationDTO(item, kinopoiskId, sourceTag);
+        });
     }
 
     /**

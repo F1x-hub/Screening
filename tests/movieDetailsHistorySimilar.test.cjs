@@ -29,16 +29,16 @@ function createHarness({ user = { uid: 'user-a' }, bookmarks = {}, ratings = {},
     const createdCards = [];
     const firebaseManager = {
         getFavoriteService: () => ({
-            getBookmarksBatch: async (uid, ids) => {
-                reads.bookmarks.push({ uid, ids });
+            getBookmarksBatch: async (uid, ids, { onRead }) => {
+                reads.bookmarks.push({ uid, ids, onRead });
                 if (bookmarks instanceof Error) throw bookmarks;
                 return bookmarks;
             }
         }),
         getRatingService: () => ({
-            getUserRatingsForMovies: async (uid, ids) => {
-                reads.ratings.push({ uid, ids });
-                return new Map(Object.entries(ratings).map(([id, rating]) => [id, { rating }]));
+            getScores: async uid => {
+                reads.ratings.push(uid);
+                return new Map(Object.entries(ratings));
             }
         }),
         getRecommendationService: () => ({
@@ -52,23 +52,26 @@ function createHarness({ user = { uid: 'user-a' }, bookmarks = {}, ratings = {},
         create(data, options) {
             const card = document.createElement('div');
             card.className = 'movie-card-component mc-variant-search';
-            card.dataset.kinopoiskId = String(data.movie.kinopoiskId);
+            card.dataset.kinopoiskId = card.dataset.movieId = String(data.movie.kinopoiskId);
             createdCards.push({ data, options, card });
             return card;
-        }
+        },
+        setBookmark() {},
+        setPersonalMark(card, label) { card.dataset.mark = label; }
     };
     const context = vm.createContext({
         window: { document }, document, console, Date, Number, String, Boolean, Array, Object, Map, Set, Math, Promise,
         setTimeout, clearTimeout, URLSearchParams,
         localStorage: storage, firebaseManager, MovieCard,
-        i18n: { currentLocale: 'ru', get: key => key }
+        i18n: { currentLocale: 'ru', get: key => key },
+        Utils: require('../src/shared/utils/Utils.js')
     });
     vm.runInContext(source, context);
     const manager = Object.create(context.window.MovieDetailsManager.prototype);
     manager.escapeHtml = value => String(value ?? '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     manager.currentUser = user;
-    manager.availableCollections = [];
+    manager.elements = {};
     return { manager, document, reads, createdCards, storage };
 }
 
@@ -125,7 +128,7 @@ const parts = [
     const { manager } = createHarness();
     assert.equal(manager.getHistoryBadge({ current: true }, { watched: true, rating: 9 }).text, 'Сейчас');
     assert.equal(manager.getHistoryBadge({}, { watched: true, rating: 8 }).text, 'Смотрел · 8');
-    assert.equal(manager.getHistoryBadge({}, { watched: true, rating: 7.5 }).text, 'Смотрел · 7.5');
+    assert.equal(manager.getHistoryBadge({}, { watched: true, rating: 7.5 }).text, 'Смотрел · 7,5');
     assert.equal(manager.getHistoryBadge({}, { watched: true, rating: 0 }).text, 'Смотрел');
     assert.equal(manager.getHistoryBadge({ upcoming: true }, null).text, 'Скоро');
     assert.equal(manager.getHistoryBadge({}, { plan: true, watched: false }), null, 'a plan is not a history badge');
@@ -192,6 +195,16 @@ const parts = [
         manager.renderHistoryInto(movie, parts);
         await tick();
         assert.equal(reads.bookmarks.length, 1);
+
+        // The film marked or scored on its own page counts at once, and stops counting as soon.
+        const watched = () => progress.querySelector('.md-history-progress-text').textContent;
+        manager.patchBookmarkState({ status: 'watched' });
+        assert.equal(watched(), 'Вы посмотрели 3 из 4 вышедших');
+        manager.patchPersonalRating({ rating: 9 }, manager.capturePageContext());
+        manager.patchBookmarkState(null);
+        assert.equal(watched(), 'Вы посмотрели 3 из 4 вышедших', 'a scored film is a watched one');
+        manager.patchPersonalRating(null, manager.capturePageContext());
+        assert.equal(watched(), 'Вы посмотрели 2 из 4 вышедших');
     }
     {
         const { manager, document } = createHarness({ user: null });
@@ -251,7 +264,7 @@ const parts = [
         assert.deepEqual(createdCards.map(entry => entry.data.movie.kinopoiskId), [100, 101, 102, 103, 104, 105],
             'the page itself is excluded');
         assert(createdCards.every(entry => entry.options.ratingBadges === 'kp'), 'only the KP score on the poster');
-        assert.deepEqual(createdCards.map(entry => entry.options.personalMark), ['', 'В планах', 'Ваша 8', 'Ваша 6.5', '', '']);
+        assert.deepEqual(createdCards.map(entry => entry.options.personalMark), ['', 'В планах', 'Ваша 8', 'Ваша 6,5', '', '']);
         assert.equal(createdCards[0].data.isWatched, true, 'the card menu still knows the bookmark');
         assert.equal(toggle.hidden, false, 'a signed-in viewer gets the switch');
 
@@ -274,6 +287,26 @@ const parts = [
         assert.equal(visible(), 6);
         assert.equal(carousel.hidden, false);
         assert.equal(document.getElementById('movieSimilarAllWatched').hidden, true);
+
+        // A status chosen in the card's own menu shows on its poster at once; a score stays above it.
+        const markOf = id => carousel.querySelector(`[data-movie-id="${id}"]`).dataset.mark;
+        manager.changePersonalMark(104, { status: 'plan_to_watch' });
+        assert.equal(markOf(104), 'В планах');
+        manager.changePersonalMark(101, { status: null });
+        assert.equal(markOf(101), '');
+        manager.changePersonalMark(102, { status: 'plan_to_watch' });
+        assert.equal(markOf(102), 'Ваша 8');
+        // The copy of the bookmarks was old, and the database has others.
+        reads.bookmarks[0].onRead({ 101: { status: 'plan_to_watch' }, 104: { status: 'plan_to_watch' }, 100: { status: 'watched' } });
+        assert.deepEqual([markOf(101), markOf(104), markOf(102)], ['В планах', 'В планах', 'Ваша 8']);
+        manager.changePersonalMark(101, { status: null });
+        manager.toggleHideWatchedSimilar();
+        const hidden = () => ids(Array.from(carousel.querySelectorAll('.movie-card-component')).filter(card => card.hidden));
+        manager.changePersonalMark(100, { status: null });
+        assert.deepEqual(hidden(), ['102', '103']);
+        manager.changePersonalMark(105, { status: 'watched' });
+        assert.deepEqual(hidden(), ['102', '103', '105'], 'it goes with the other watched ones');
+        manager.toggleHideWatchedSimilar();
     }
     {
         // A stored «on» applies on the next page; with four or more left the rail stays.

@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const require = createRequire(import.meta.url);
+const { loadI18n } = require('./helpers/i18n.cjs');
 
 console.log('🧪 Running Random Movie Runtime Hardening Tests...\n');
 
@@ -92,10 +94,7 @@ global.document = {
 global.window = {
     document: global.document,
     location: { href: '' },
-    i18n: {
-        get: (key) => key,
-        currentLocale: 'ru'
-    }
+    i18n: loadI18n()
 };
 
 global.chrome = {
@@ -126,7 +125,7 @@ global.Image = class MockImage {
 };
 
 // Pages that show MovieCard load Utils.js first.
-global.Utils = createRequire(import.meta.url)('../src/shared/utils/Utils.js');
+global.Utils = require('../src/shared/utils/Utils.js');
 
 // Load MovieCard
 const movieCardCode = fs.readFileSync(path.join(__dirname, '../src/shared/components/MovieCard.js'), 'utf8');
@@ -219,8 +218,8 @@ console.log('\n--- 3. Testing Rating Type Hardening (Numeric Strings & Nulls) --
 
     assert.doesNotThrow(() => {
         const card = MovieCard.createCompactDetail(movieWithStringRatings);
-        assert.ok(card.innerHTML.includes('9.1'), 'Should format string kpRating 9.1');
-        assert.ok(card.innerHTML.includes('8.6'), 'Should format string imdbRating 8.6');
+        assert.ok(card.innerHTML.includes('9,1'), 'Should format string kpRating 9.1');
+        assert.ok(card.innerHTML.includes('8,6'), 'Should format string imdbRating 8.6');
     }, 'String ratings should be safely parsed without .toFixed error');
 
     const movieWithInvalidRatings = {

@@ -5,7 +5,8 @@ const { chromium } = require('playwright');
 
 // A provider frame inside a host page: when the cleaner reports the end of the host's
 // episode (PLAYER_EPISODE_ENDED / PLAYER_EPISODE_RESUMED), that it tells the host it
-// resumed a saved position (PLAYER_RESUMED), and the host's «С начала» (PLAYER_RESTART).
+// resumed a saved position (PLAYER_RESUMED), the host's «С начала» (PLAYER_RESTART), and who
+// goes full screen: the frame alone, or the page that told it about itself (PLAYER_PRESENTATION).
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const scripts = [
     'src/shared/services/player/PlayerSettingsMenu.js',
@@ -15,7 +16,7 @@ const scripts = [
 ].map(read);
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUMED'];
+const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUMED', 'UPDATE_WATCHING_PROGRESS', 'PLAYER_FULLSCREEN_TOGGLE'];
 
 (async () => {
     const browser = await chromium.launch({ headless: true });
@@ -161,6 +162,27 @@ const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUM
         await wait(50);
         assert.equal((await messages('PLAYER_EPISODE_ENDED')).length, 0, 'no host episode, no end');
 
+        // 3b. VidLink and VidFast have no menus: the frame's address names the episode. The host's
+        //     place is used only for that episode, reports carry it, and its end is told.
+        frame = await openFrame({ address: '/tv/1399/1/2' });
+        await mountVideo(frame, { currentTime: 0, duration: 2880 });
+        await frame.waitForSelector('.native-player-wrapper', { state: 'attached' });
+        await frame.evaluate(() => testVideo.dispatchEvent(new Event('loadedmetadata')));
+        await toFrame({ type: 'RESTORE_PROGRESS', timestamp: 1548, seasonNumber: 1, episodeNumber: 3 });
+        await wait(50);
+        assert.equal(await frame.evaluate(() => testVideo.currentTime), 0, 'the place of another episode');
+        await toFrame({ type: 'RESTORE_PROGRESS', timestamp: 1548, seasonNumber: 1, episodeNumber: 2 });
+        await frame.waitForFunction(() => testVideo.currentTime > 0);
+        assert.equal(await frame.evaluate(() => testVideo.currentTime), 1538);
+        await at(frame, 1600, 'pause');
+        await wait(50);
+        const report = (await messages('UPDATE_WATCHING_PROGRESS')).at(-1);
+        assert.deepEqual([report.season, report.episode, report.timestamp], [1, 2, 1600]);
+        await at(frame, 2878);
+        await wait(50);
+        ended = await messages('PLAYER_EPISODE_ENDED');
+        assert.deepEqual(ended.map(message => [message.seasonNumber, message.episodeNumber]), [[1, 2]], 'its end is told');
+
         // 4. A resumed saved position is told to the host for its «Продолжаем с …».
         frame = await openFrame();
         await mountVideo(frame, { currentTime: 0, duration: 7000 });
@@ -192,6 +214,33 @@ const TRACKED = ['PLAYER_EPISODE_ENDED', 'PLAYER_EPISODE_RESUMED', 'PLAYER_RESUM
         await wait(50);
         assert.equal(await frame.evaluate(() => testVideo.currentTime), 0, 'the film starts at 0');
         assert.equal((await messages('PLAYER_RESUMED')).length, 0);
+
+        // 7. Full screen. On a site of its own the frame takes it itself; the extension's page is
+        //    asked instead, so its cards stay over the picture, and the button follows the page.
+        frame = await openFrame();
+        await mountVideo(frame, { currentTime: 0, duration: 7000 });
+        await frame.waitForSelector('.mre-fullscreen-button', { state: 'attached' });
+        await frame.evaluate(() => {
+            window.asked = 0;
+            Element.prototype.requestFullscreen = async () => { window.asked += 1; };
+        });
+        const button = () => frame.evaluate(() => {
+            const node = document.querySelector('.mre-fullscreen-button');
+            return [node.title, node.getAttribute('aria-label'), node.querySelector('svg').dataset.icon];
+        });
+        const press = () => frame.evaluate(() => document.querySelector('.mre-fullscreen-button').click());
+        assert.deepEqual(await button(), ['Полный экран', 'Полный экран', 'FULLSCREEN']);
+        await press();
+        await wait(50);
+        assert.deepEqual([await frame.evaluate(() => window.asked), (await messages('PLAYER_FULLSCREEN_TOGGLE')).length], [1, 0]);
+        await toFrame({ type: 'PLAYER_PRESENTATION', mini: false, fullscreen: false });
+        await wait(50);
+        await press();
+        await wait(50);
+        assert.deepEqual([await frame.evaluate(() => window.asked), (await messages('PLAYER_FULLSCREEN_TOGGLE')).length], [1, 1]);
+        await toFrame({ type: 'PLAYER_PRESENTATION', mini: false, fullscreen: true });
+        await wait(50);
+        assert.deepEqual(await button(), ['Выйти из полного экрана', 'Выйти из полного экрана', 'FULLSCREEN_EXIT']);
 
         console.log('✅ player frame end and restart tests passed');
     } finally {

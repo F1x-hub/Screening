@@ -85,7 +85,7 @@ for (const theme of ['dark', 'light']) {
 
         await page.goto(extension.url('src/pages/bookmarks/bookmarks.html'));
         await expect(page.locator('html')).toHaveClass(new RegExp(`${theme}-theme`));
-        const card = page.locator('#bmList .bm-card[data-focus-id="card-101"]');
+        const card = page.locator('#bmList .bm-card[data-key="card-101"]');
         await expect(card).toBeVisible();
         const quick = action => card.locator(`.bm-quick [data-action="${action}"]`);
 
@@ -113,7 +113,7 @@ for (const theme of ['dark', 'light']) {
         await card.locator('.bm-quick [data-bm-action="pick"]').click();
         const popover = page.locator('#bmPopover');
         await expect(popover).toBeVisible();
-        const row = popover.locator('[data-bm-action="pick-toggle"][data-collection-id="list-1"]');
+        const row = popover.locator('[data-bm-action="pick-toggle"][data-id="list-1"]');
         await row.click();
         await expect(row).toHaveAttribute('aria-checked', 'true');
         await expect.poll(async () => (await emulator.listDocuments(`users/${extension.user.uid}/collections`))[0]?.movieIds)
@@ -125,15 +125,20 @@ for (const theme of ['dark', 'light']) {
         await page.keyboard.press('Escape');
         await expect(popover).toBeHidden();
 
-        // The shown status removes the bookmark; Bookmarks asks first.
+        // Without its status the film stays for its heart.
+        const stored = async () => (await emulator.listDocuments('favorites')).find(doc => doc.movieId === 101);
         await card.hover();
         await quick('toggle-watched').click();
-        await expect(page.locator('.confirm-dialog__title')).toBeVisible();
-        await page.locator('[data-confirm-dialog="confirm"]').click();
-        await expect.poll(async () => (await emulator.listDocuments('favorites')).some(doc => doc.movieId === 101))
-            .toBe(false);
-        // The library drops it; the collection keeps it as «не в закладках».
+        await expect(quick('toggle-watched')).toHaveAttribute('aria-pressed', 'false');
+        await expect.poll(async () => (await stored())?.status).toBe(null);
+        // Without both the library drops it, at once and without a question; «Отменить» brings it back.
+        await card.hover();
+        await quick('toggle-favorite').click();
         await expect(card).toHaveCount(0);
+        await expect.poll(stored).toBe(undefined);
+        await page.getByRole('button', { name: 'Отменить' }).last().click();
+        await expect(card.locator('.bm-card__fav')).toBeVisible();
+        await expect.poll(async () => (await stored())?.isFavorite).toBe(true);
     });
 
     test(`deleting an open collection asks through the shared dialog (${theme})`, async ({ page, extension }, testInfo) => {

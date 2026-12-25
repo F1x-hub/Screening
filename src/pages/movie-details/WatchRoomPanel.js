@@ -17,6 +17,9 @@ const WATCH_ROOM_SESSION_KEY = 'movieExtensionWatchRoomSessionV1';
 // An invite hand-off to another film waits this long for the player.
 const WATCH_ROOM_PENDING_JOIN_TTL_MS = 30 * 60 * 1000;
 
+/** A text of the player's group in the page's language. */
+const roomSay = (key, fallback, params = {}) => globalThis.PlayerLocale?.t?.(key, params, fallback) || fallback;
+
 class MovieDetailsWatchRoomPanelMethods {
     setWatchRoomStatus(message, { timeoutMs = 0 } = {}) {
         clearTimeout(this.watchRoomStatusTimer);
@@ -37,10 +40,9 @@ class MovieDetailsWatchRoomPanelMethods {
         if (button) button.hidden = !blocked;
         // The button lives in the «Вместе» panel: open it so the press is one click away.
         if (blocked) this.toggleWatchRoomPanel?.(true);
-        if (blocked) this.setWatchRoomStatus('Нажмите «Включить просмотр», чтобы присоединиться');
-        else if (this.elements?.watchRoomStatus?.textContent === 'Нажмите «Включить просмотр», чтобы присоединиться') {
-            this.setWatchRoomStatus('');
-        }
+        const hint = roomSay('room_press_start', 'Нажмите «Включить просмотр», чтобы присоединиться');
+        if (blocked) this.setWatchRoomStatus(hint);
+        else if (this.elements?.watchRoomStatus?.textContent === hint) this.setWatchRoomStatus('');
     }
 
     // Shown ten minutes before the room closes: everyone sees the time left,
@@ -51,8 +53,8 @@ class MovieDetailsWatchRoomPanelMethods {
         if (!warning) return;
         const minutes = Math.max(1, Math.ceil(Number(warning.remainingMs) / 60_000));
         this.setWatchRoomStatus(warning.canExtend
-            ? `Комната закроется через ${minutes} мин. — её можно продлить`
-            : `Комната закроется через ${minutes} мин.`);
+            ? roomSay('room_closes_extend', 'Комната закроется через {minutes} мин, её можно продлить', { minutes })
+            : roomSay('room_closes_in', 'Комната закроется через {minutes} мин', { minutes }));
     }
 
     async extendWatchRoom() {
@@ -61,7 +63,7 @@ class MovieDetailsWatchRoomPanelMethods {
         try {
             await this.watchRoomController?.extendRoom();
         } catch (error) {
-            this.setWatchRoomStatus(error.message || 'Не удалось продлить комнату');
+            this.setWatchRoomStatus(error.message || roomSay('room_extend_failed', 'Не удалось продлить комнату'));
         } finally {
             if (button) button.disabled = false;
         }
@@ -95,19 +97,18 @@ class MovieDetailsWatchRoomPanelMethods {
         if (els.watchRoomPanelTitle) {
             const expires = Number(this.watchRoomController?.room?.expiresAtMs);
             const until = connected && Number.isFinite(expires)
-                ? new Date(expires).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
-            els.watchRoomPanelTitle.textContent = connected ? (until ? `Комната до ${until}` : 'Комната') : 'Смотреть вместе';
+                ? new Date(expires).toLocaleTimeString(globalThis.i18n?.localeTag || 'ru-RU', { timeStyle: 'short' }) : '';
+            els.watchRoomPanelTitle.textContent = !connected ? roomSay('room_watch_together', 'Смотреть вместе')
+                : until ? roomSay('room_until', 'Комната до {time}', { time: until }) : roomSay('room_title', 'Комната');
         }
-        if (els.watchRoomMembersPopover) els.watchRoomMembersPopover.hidden = !connected;
-        if (panel.hidden) return;
         const mode = !connected ? 'join' : (isOwner && this.watchRoomJoinCode ? 'share' : null);
         const form = els.watchRoomInvitePopover;
-        if (!form) return;
-        if (!mode) {
-            if (!form.hidden) this.closeWatchRoomInvite?.();
-            return;
+        if (form && !panel.hidden) {
+            if (!mode) this.closeWatchRoomInvite?.();
+            else if (form.hidden || this.watchRoomInviteMode !== mode) this.openWatchRoomInvite?.(mode, { focus: false });
         }
-        if (form.hidden || this.watchRoomInviteMode !== mode) this.openWatchRoomInvite?.(mode, { focus: false });
+        // After the form: opening it puts the members away.
+        if (els.watchRoomMembersPopover) els.watchRoomMembersPopover.hidden = !connected;
     }
 
     handleWatchRoomAction(event) {
@@ -139,6 +140,11 @@ class MovieDetailsWatchRoomPanelMethods {
         const connected = Boolean(this.watchRoomController?.room);
         const isOwner = this.watchRoomController?.role === 'owner';
         this.syncWatchEntry?.();
+        // A room plays at one speed.
+        if (connected !== Boolean(this.playerInRoom)) {
+            this.playerInRoom = connected;
+            void this.publishPlayerLevels?.();
+        }
         if (!connected) this.watchRoomJoinCode = null;
         if ((connected && this.watchRoomInviteMode === 'join') || (!connected && this.watchRoomInviteMode === 'share')) {
             this.closeWatchRoomInvite?.();
@@ -158,15 +164,15 @@ class MovieDetailsWatchRoomPanelMethods {
         if (!connected && this.elements.extendWatchRoomBtn) this.elements.extendWatchRoomBtn.hidden = true;
         if (this.elements.leaveWatchRoomBtn) {
             this.elements.leaveWatchRoomBtn.hidden = !connected;
-            this.elements.leaveWatchRoomBtn.title = isOwner ? 'Завершить комнату для всех' : 'Выйти из комнаты';
+            this.elements.leaveWatchRoomBtn.title = isOwner ? roomSay('room_end_all', 'Завершить комнату для всех') : roomSay('room_leave', 'Выйти из комнаты');
             if (this.elements.leaveWatchRoomLabel) {
-                this.elements.leaveWatchRoomLabel.textContent = isOwner ? 'Завершить' : 'Выйти';
+                this.elements.leaveWatchRoomLabel.textContent = isOwner ? roomSay('room_end_short', 'Завершить') : roomSay('room_leave_short', 'Выйти');
             }
         }
         // The corner button says whether this tab is in a room, and with how many.
         if (this.elements.watchRoomTogetherLabel) {
             const count = Number(this.elements.watchRoomParticipantCount?.textContent) || 0;
-            this.elements.watchRoomTogetherLabel.textContent = connected ? (count > 1 ? `В комнате · ${count}` : 'В комнате') : 'Вместе';
+            this.elements.watchRoomTogetherLabel.textContent = connected ? (count > 1 ? roomSay('room_in_count', 'В комнате · {count}', { count }) : roomSay('room_in', 'В комнате')) : roomSay('room_together', 'Вместе');
         }
         this.elements.watchRoomTogetherBtn?.classList.toggle('is-connected', connected);
         if (this.elements.watchRoomPanelHint) this.elements.watchRoomPanelHint.hidden = connected;
@@ -188,9 +194,9 @@ class MovieDetailsWatchRoomPanelMethods {
         const safeMembers = Array.isArray(members) ? members : [];
         const canManageRoles = this.watchRoomController?.role === 'owner';
         const roleLabels = {
-            owner: 'создатель',
-            controller: 'управляющий',
-            viewer: 'зритель',
+            owner: roomSay('room_role_owner', 'создатель'),
+            controller: roomSay('room_role_controller', 'управляющий'),
+            viewer: roomSay('room_role_viewer', 'зритель'),
         };
         if (this.elements.watchRoomParticipantCount) {
             this.elements.watchRoomParticipantCount.textContent = String(safeMembers.length);
@@ -204,7 +210,8 @@ class MovieDetailsWatchRoomPanelMethods {
                 presence.setAttribute('aria-hidden', 'true');
                 const name = document.createElement('span');
                 name.className = 'watch-room-member__name';
-                name.textContent = `${member.displayName}${member.isCurrentUser ? ' (вы)' : ''}`;
+                name.textContent = member.isCurrentUser
+                    ? roomSay('room_name_you', '{name} (вы)', { name: member.displayName }) : member.displayName;
                 const role = document.createElement('span');
                 role.className = 'watch-room-member__role';
                 role.textContent = roleLabels[member.role] || roleLabels.viewer;
@@ -214,15 +221,15 @@ class MovieDetailsWatchRoomPanelMethods {
                     const nextRole = member.role === 'controller' ? 'viewer' : 'controller';
                     roleAction.type = 'button';
                     roleAction.className = 'watch-room-member__role-action';
-                    roleAction.textContent = nextRole === 'controller' ? 'Разрешить управление' : 'Сделать зрителем';
+                    roleAction.textContent = nextRole === 'controller' ? roomSay('room_allow_control', 'Разрешить управление') : roomSay('room_make_viewer', 'Сделать зрителем');
                     roleAction.addEventListener('click', async () => {
                         roleAction.disabled = true;
-                        this.setWatchRoomStatus('Меняю роль…');
+                        this.setWatchRoomStatus(roomSay('room_role_saving', 'Меняем роль…'));
                         try {
                             await this.setWatchRoomMemberRole(member.uid, nextRole);
                             this.setWatchRoomStatus('');
                         } catch (error) {
-                            this.setWatchRoomStatus(error.message || 'Не удалось изменить роль');
+                            this.setWatchRoomStatus(error.message || roomSay('room_role_failed', 'Не удалось изменить роль'));
                         } finally {
                             roleAction.disabled = false;
                         }
@@ -236,7 +243,7 @@ class MovieDetailsWatchRoomPanelMethods {
     }
 
     async setWatchRoomMemberRole(targetUid, role) {
-        if (!this.watchRoomController) throw new Error('Комната недоступна');
+        if (!this.watchRoomController) throw new Error(roomSay('room_unavailable', 'Комната недоступна'));
         await this.watchRoomController.setMemberRole(targetUid, role);
     }
 
@@ -253,7 +260,7 @@ class MovieDetailsWatchRoomPanelMethods {
         if (!this.watchRoomJoinCode) return;
         try {
             await navigator.clipboard.writeText(this.watchRoomJoinCode);
-            this.setWatchRoomStatus('Код приглашения скопирован', { timeoutMs: 2500 });
+            this.setWatchRoomStatus(roomSay('room_code_copied', 'Код приглашения скопирован'), { timeoutMs: 2500 });
         } catch {
             // Clipboard access can be denied; show the code for manual copying.
             this.openWatchRoomInvite('share');
@@ -276,16 +283,16 @@ class MovieDetailsWatchRoomPanelMethods {
         els.watchRoomMembersBtn?.setAttribute('aria-expanded', 'false');
 
         popover.dataset.mode = mode;
-        els.watchRoomInviteTitle.textContent = isJoin ? 'Войти в комнату' : 'Код для друзей';
+        els.watchRoomInviteTitle.textContent = isJoin ? roomSay('room_join_title', 'Войти в комнату') : roomSay('room_code_title', 'Код для друзей');
         els.watchRoomInviteHint.textContent = isJoin
-            ? 'Вставьте код от создателя комнаты — нужный фильм откроется сам.'
-            : 'Передайте этот код участникам. Фильм в нём уже указан, а после перезагрузки страницы вы вернётесь в комнату автоматически.';
+            ? roomSay('room_join_hint', 'Вставьте код от создателя комнаты — нужный фильм откроется сам.')
+            : roomSay('room_code_hint', 'Передайте этот код участникам. Фильм в нём уже указан, а после перезагрузки страницы вы вернётесь в комнату автоматически.');
         input.readOnly = !isJoin;
         input.value = isJoin ? '' : this.watchRoomJoinCode;
-        input.placeholder = isJoin ? 'Код приглашения' : '';
-        els.watchRoomInviteSubmitBtn.textContent = isJoin ? 'Войти' : 'Копировать';
+        input.placeholder = isJoin ? roomSay('room_code', 'Код приглашения') : '';
+        els.watchRoomInviteSubmitBtn.textContent = isJoin ? roomSay('room_join', 'Войти') : roomSay('room_copy', 'Копировать');
         els.watchRoomInviteSubmitBtn.disabled = false;
-        els.watchRoomInviteCancelBtn.textContent = isJoin ? 'Отмена' : 'Готово';
+        els.watchRoomInviteCancelBtn.textContent = isJoin ? roomSay('cancel', 'Отмена') : roomSay('room_done', 'Готово');
         this.setWatchRoomInviteError('');
 
         popover.hidden = false;
@@ -326,46 +333,45 @@ class MovieDetailsWatchRoomPanelMethods {
             try {
                 await navigator.clipboard.writeText(this.watchRoomJoinCode);
                 this.closeWatchRoomInvite({ restoreFocus: true });
-                this.setWatchRoomStatus('Код приглашения скопирован', { timeoutMs: 2500 });
+                this.setWatchRoomStatus(roomSay('room_code_copied', 'Код приглашения скопирован'), { timeoutMs: 2500 });
             } catch {
                 input.select();
-                this.setWatchRoomInviteError('Не удалось скопировать автоматически. Скопируйте код вручную (Ctrl+C).');
+                this.setWatchRoomInviteError(roomSay('room_copy_failed', 'Не удалось скопировать автоматически. Скопируйте код вручную (Ctrl+C).'));
             }
             return;
         }
 
         const joinCode = input.value.trim();
         if (!joinCode) {
-            this.setWatchRoomInviteError('Введите код приглашения.');
+            this.setWatchRoomInviteError(roomSay('room_code_missing', 'Введите код приглашения.'));
             input.focus();
             return;
         }
         if (!this.watchRoomController) {
-            this.setWatchRoomInviteError('Комнаты недоступны в этой сборке.');
+            this.setWatchRoomInviteError(roomSay('room_off', 'Комнаты сейчас недоступны'));
             return;
         }
         this.setWatchRoomInviteError('');
-        els.watchRoomInviteSubmitBtn.disabled = true;
         if (els.joinWatchRoomBtn) els.joinWatchRoomBtn.disabled = true;
-        try {
-            const room = await this.watchRoomController.join(joinCode);
-            this.watchRoomJoinCode = room?.role === 'owner' ? joinCode : null;
-            this.saveWatchRoomSession(joinCode, room);
-            this.closeWatchRoomInvite();
-            this.refreshWatchRoomControls();
-        } catch (error) {
-            if (error?.code === 'WRONG_MOVIE' && error.kinopoiskId) {
+        await Utils.whilePending(els.watchRoomInviteSubmitBtn, async () => {
+            try {
+                const room = await this.watchRoomController.join(joinCode);
+                this.watchRoomJoinCode = room?.role === 'owner' ? joinCode : null;
+                this.saveWatchRoomSession(joinCode, room);
                 this.closeWatchRoomInvite();
-                await this.offerWatchRoomMovieHandOff(joinCode, error.kinopoiskId);
-                return;
+                this.refreshWatchRoomControls();
+            } catch (error) {
+                if (error?.code === 'WRONG_MOVIE' && error.kinopoiskId) {
+                    this.closeWatchRoomInvite();
+                    await this.offerWatchRoomMovieHandOff(joinCode, error.kinopoiskId);
+                    return;
+                }
+                this.setWatchRoomInviteError(error.message || roomSay('room_join_failed', 'Не удалось войти в комнату'));
+                input.focus();
+                input.select();
             }
-            this.setWatchRoomInviteError(error.message || 'Не удалось войти в комнату.');
-            input.focus();
-            input.select();
-        } finally {
-            els.watchRoomInviteSubmitBtn.disabled = false;
-            if (els.joinWatchRoomBtn) els.joinWatchRoomBtn.disabled = false;
-        }
+        });
+        if (els.joinWatchRoomBtn) els.joinWatchRoomBtn.disabled = false;
     }
 
     getWatchRoomProviderId() {
@@ -393,16 +399,10 @@ class MovieDetailsWatchRoomPanelMethods {
     async changeWatchRoomProvider(providerId, providerSource = null) {
         const normalized = String(providerId || '').trim().toLowerCase();
         if (!/^[a-z0-9_-]{1,40}$/.test(normalized)) return false;
-        if (normalized === 'rutube' && !/^[a-z0-9_-]{8,80}$/i.test(String(providerSource?.videoId || ''))) {
-            this.setWatchRoomStatus('Создатель не передал корректный ролик Rutube');
-            return false;
-        }
+        if (normalized === 'rutube' && !/^[a-z0-9_-]{8,80}$/i.test(String(providerSource?.videoId || ''))) return false;
         const sourceValue = `parser:${normalized}`;
         const sourceButton = this.elements?.sourceButtonsContainer?.querySelector(`[data-value="${sourceValue}"]`);
-        if (!sourceButton || !this.parserRegistry?.get(normalized)) {
-            this.setWatchRoomStatus('Источник создателя недоступен в вашем регионе');
-            return false;
-        }
+        if (!sourceButton || !this.parserRegistry?.get(normalized)) return false;
         return this.changeVideoSource(sourceValue, { fromWatchRoom: true, providerSource });
     }
 
@@ -432,21 +432,20 @@ class MovieDetailsWatchRoomPanelMethods {
 
     async createWatchRoom() {
         if (!this.watchRoomController) {
-            this.setWatchRoomStatus('Комнаты недоступны в этой сборке');
+            this.setWatchRoomStatus(roomSay('room_off', 'Комнаты сейчас недоступны'));
             return;
         }
-        try {
-            this.elements.createWatchRoomBtn.disabled = true;
-            const joinCode = await this.watchRoomController.create();
-            this.watchRoomJoinCode = joinCode;
-            this.saveWatchRoomSession(joinCode, this.watchRoomController.room);
-            this.refreshWatchRoomControls();
-            await this.copyWatchRoomCode();
-        } catch (error) {
-            this.setWatchRoomStatus(error.message || 'Не удалось создать комнату');
-        } finally {
-            this.elements.createWatchRoomBtn.disabled = false;
-        }
+        await Utils.whilePending(this.elements.createWatchRoomBtn, async () => {
+            try {
+                const joinCode = await this.watchRoomController.create();
+                this.watchRoomJoinCode = joinCode;
+                this.saveWatchRoomSession(joinCode, this.watchRoomController.room);
+                this.refreshWatchRoomControls();
+                await this.copyWatchRoomCode();
+            } catch (error) {
+                this.setWatchRoomStatus(error.message || roomSay('room_create_failed', 'Не удалось создать комнату'));
+            }
+        });
     }
 
     async leaveWatchRoom() {
@@ -455,26 +454,24 @@ class MovieDetailsWatchRoomPanelMethods {
         const isOwner = controller.role === 'owner';
         if (isOwner && window.ConfirmDialog) {
             const confirmed = await window.ConfirmDialog.confirm({
-                title: 'Завершить комнату?',
-                message: 'Просмотр закончится для всех участников, код приглашения перестанет работать.',
-                confirmLabel: 'Завершить',
+                title: roomSay('room_end_question', 'Завершить комнату?'),
+                message: roomSay('room_end_text', 'Просмотр закончится для всех участников, код приглашения перестанет работать.'),
+                confirmLabel: roomSay('room_end_short', 'Завершить'),
                 danger: true,
             });
             if (!confirmed) return;
         }
-        const button = this.elements.leaveWatchRoomBtn;
-        if (button) button.disabled = true;
-        try {
-            await controller.leaveOrEnd();
-            this.clearWatchRoomSession();
-            this.watchRoomJoinCode = null;
-            this.refreshWatchRoomControls();
-            this.setWatchRoomStatus(isOwner ? 'Комната завершена' : 'Вы вышли из комнаты', { timeoutMs: 3000 });
-        } catch (error) {
-            this.setWatchRoomStatus(error.message || 'Не удалось выйти из комнаты');
-        } finally {
-            if (button) button.disabled = false;
-        }
+        await Utils.whilePending(this.elements.leaveWatchRoomBtn, async () => {
+            try {
+                await controller.leaveOrEnd();
+                this.clearWatchRoomSession();
+                this.watchRoomJoinCode = null;
+                this.refreshWatchRoomControls();
+                this.setWatchRoomStatus(isOwner ? roomSay('room_ended', 'Комната завершена') : roomSay('room_left', 'Вы вышли из комнаты'), { timeoutMs: 3000 });
+            } catch (error) {
+                this.setWatchRoomStatus(error.message || roomSay('room_leave_failed', 'Не удалось выйти из комнаты'));
+            }
+        });
     }
 
     readWatchRoomSession() {
@@ -528,9 +525,9 @@ class MovieDetailsWatchRoomPanelMethods {
     async offerWatchRoomMovieHandOff(invite, kinopoiskId) {
         const confirmed = window.ConfirmDialog
             ? await window.ConfirmDialog.confirm({
-                title: 'Приглашение в другой фильм',
-                message: 'Комната смотрит другой фильм. Открыть его и войти в комнату?',
-                confirmLabel: 'Открыть фильм',
+                title: roomSay('room_other_title', 'Приглашение в другой фильм'),
+                message: roomSay('room_other_text', 'Комната смотрит другой фильм. Открыть его и войти в комнату?'),
+                confirmLabel: roomSay('room_open_title', 'Открыть фильм'),
             })
             : true;
         if (!confirmed) return;
@@ -550,7 +547,7 @@ class MovieDetailsWatchRoomPanelMethods {
         const session = this.readWatchRoomSession();
         if (!session || session.kinopoiskId !== Number(this.selectedMovie?.kinopoiskId)) return false;
         this.watchRoomResumeInFlight = true;
-        this.setWatchRoomStatus('Возвращаюсь в комнату…');
+        this.setWatchRoomStatus(roomSay('room_returning', 'Возвращаемся в комнату…'));
         try {
             const room = await controller.join(session.invite);
             this.watchRoomJoinCode = room?.role === 'owner' ? session.invite : null;
@@ -562,7 +559,7 @@ class MovieDetailsWatchRoomPanelMethods {
             const status = Number(error?.status);
             if (status >= 400 && status < 500) {
                 this.clearWatchRoomSession();
-                this.setWatchRoomStatus(`Не удалось вернуться в комнату: ${error.message}`);
+                this.setWatchRoomStatus(roomSay('room_return_failed', 'Не удалось вернуться в комнату: {reason}', { reason: error.message }));
             } else {
                 // The player or the network is not ready yet; the next ready
                 // player retries.
@@ -576,7 +573,7 @@ class MovieDetailsWatchRoomPanelMethods {
 
     async joinWatchRoom() {
         if (!this.watchRoomController) {
-            this.setWatchRoomStatus('Комнаты недоступны в этой сборке');
+            this.setWatchRoomStatus(roomSay('room_off', 'Комнаты сейчас недоступны'));
             return;
         }
         if (this.watchRoomInviteMode === 'join') {

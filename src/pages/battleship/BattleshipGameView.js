@@ -17,16 +17,7 @@ function formatDuration(ms) {
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-function initialOf(name) {
-    return String(name || '?').trim().charAt(0).toLocaleUpperCase() || '?';
-}
-
-function avatarHtml(name, photo) {
-    const safe = typeof photo === 'string' && /^https:\/\//i.test(photo) ? photo : null;
-    return safe
-        ? `<span class="bs-avatar"><img src="${escapeHtml(safe)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
-        : `<span class="bs-avatar" aria-hidden="true">${escapeHtml(initialOf(name))}</span>`;
-}
+export const avatarHtml = (name, photo) => Utils.avatarHtml(name, photo, 'bs-avatar', ' loading="lazy"');
 
 function shipBlocksHtml(length, extraClass = '') {
     return `<span class="bs-ship-blocks ${extraClass}" aria-hidden="true">${'<span class="bs-ship-blocks__deck"></span>'.repeat(length)}</span>`;

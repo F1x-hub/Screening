@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { PersonDetailsPageController } from '../src/pages/person-details/person-details.js';
+import UtilsPkg from '../src/shared/utils/Utils.js';
 const { readMovieDetailsSource } = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs');
 
 const personDetailsCss = fs.readFileSync('src/pages/person-details/person-details.css', 'utf8');
@@ -76,11 +77,22 @@ function createMockElement(id) {
 
 const mainContainer = createMockElement('personDetailsMain');
 const loadingState = createMockElement('loadingState');
-const errorState = createMockElement('errorState');
-const errorTitle = createMockElement('errorTitle');
-const errorMessage = createMockElement('errorMessage');
-const errorBackBtn = createMockElement('errorBackBtn');
 const personContainer = createMockElement('personDetailsContainer');
+
+// The card itself is covered by tests/pageState.test.cjs.
+const pageStates = [];
+global.Utils = {
+    createPageStateManager: () => ({
+        showLoader: () => pageStates.push(['loader']),
+        showContent: () => pageStates.push(['content']),
+        showError: error => pageStates.push(['error', error])
+    }),
+    keepPlace: () => ({}),
+    filmTitles: UtilsPkg.filmTitles,
+    // The folded text is covered by tests/foldText.test.cjs.
+    foldHtml: (html, isOpen = false) => `<div class="fold${isOpen ? ' is-open' : ''}">${html}</div>`,
+    fitFolds: root => pageStates.push(['fit', root])
+};
 
 // Mock chrome.storage.sync for I18n
 global.chrome = {
@@ -157,6 +169,7 @@ console.log('\n--- 2. Testing Hero Rendering & Name Deduplication ---');
 
 {
     const controller = new PersonDetailsPageController();
+    controller.i18n.currentLocale = 'ru';
 
     const samplePerson = {
         name: 'Джеймс Кэмерон',
@@ -174,7 +187,16 @@ console.log('\n--- 2. Testing Hero Rendering & Name Deduplication ---');
     assert.ok(heroHtml.includes('James Cameron'), 'Secondary name included');
     assert.ok(heroHtml.includes('https://image.tmdb.org/t/p/h632/cameron.jpg'), 'Portrait url included');
     assert.ok(heroHtml.includes('Капуснейсинг, Онтарио, Канада'), 'Birthplace included');
-    assert.ok(heroHtml.includes('Режиссёр'), 'Profession badge included');
+    assert.ok(heroHtml.includes('Режиссёр · Сценарист · Продюсер · Монтажёр'), 'Four professions stand in one line');
+    assert.ok(heroHtml.includes('<dd>Jim Cameron, James F. Cameron</dd>'), 'Other names leave out the one in the heading');
+    const manyNames = controller.renderHero({ ...samplePerson, aliases: ['Один', 'Два', 'Три', 'Четыре', 'Пять'] });
+    assert.ok(/<dd>Один, Два, Три<span id="personAliasesRemaining" tabindex="-1" hidden>, Четыре, Пять<\/span>/.test(manyNames) && manyNames.includes('>и ещё 2</button>'),
+        'Three other names, the rest by a button that says how many');
+
+    controller.i18n.currentLocale = 'en';
+    const english = controller.renderHero({ ...samplePerson, professions: ['Режиссер', 'Актриса', 'Каскадёр'] });
+    assert.ok(english.includes('Director · Actress · Каскадёр'), 'Professions follow the interface; an unknown one stays as the service names it');
+    controller.i18n.currentLocale = 'ru';
 
     // Name deduplication when originalName is identical to name
     const sampleDuplicateName = {
@@ -189,9 +211,9 @@ console.log('\n--- 2. Testing Hero Rendering & Name Deduplication ---');
 }
 
 // ==========================================
-// 3. BIOGRAPHY RENDERING & COLLAPSE TOGGLE
+// 3. BIOGRAPHY RENDERING
 // ==========================================
-console.log('\n--- 3. Testing Biography Rendering & Collapse Toggle ---');
+console.log('\n--- 3. Testing Biography Rendering ---');
 
 {
     const controller = new PersonDetailsPageController();
@@ -199,24 +221,19 @@ console.log('\n--- 3. Testing Biography Rendering & Collapse Toggle ---');
     // 3.1 Long biography
     const longBio = 'First paragraph of biography.\n\nSecond paragraph of long biography detailing early career and breakthrough films.\n\nThird paragraph about technological innovations in filmmaking and deep ocean exploration.\n\nFourth paragraph with additional career retrospectives.';
     const bioHtml = controller.renderBiography({ biography: longBio });
-    assert.ok(bioHtml.includes('person-bio__text--clamped'), 'Long bio gets clamped class');
-    assert.ok(bioHtml.includes('btn-toggle-bio'), 'Show more button rendered for long bio');
+    assert.ok(bioHtml.includes('<div class="fold">'), 'The biography is the shared folded text');
+    assert.ok(controller.renderBiography({ biography: longBio }, true).includes('fold is-open'), '«Назад» brings it back as open as it was left');
     assert.ok(bioHtml.includes('First paragraph of biography.'), 'Paragraphs safely rendered');
 
     const iconBioHtml = controller.renderBiography({ biography: '🌟 Intro\n\n🏆 Awards\n\n🎬 Projects' });
     assert.ok(iconBioHtml.includes('person-bio__icon'), 'Biography markers render as outline icons');
     assert.ok(!iconBioHtml.includes('🌟') && !iconBioHtml.includes('🏆') && !iconBioHtml.includes('🎬'), 'Biography emoji markers are not rendered as emoji');
 
-    // 3.2 Short biography
-    const shortBio = 'Short bio summary.';
-    const shortBioHtml = controller.renderBiography({ biography: shortBio });
-    assert.ok(!shortBioHtml.includes('btn-toggle-bio'), 'Short bio has no show more button');
-
-    // 3.3 Empty biography
+    // 3.2 Empty biography
     const emptyBioHtml = controller.renderBiography({ biography: '' });
     assert.strictEqual(emptyBioHtml, '', 'Empty biography omitted completely');
 
-    console.log('  ✅ 3.1 Biography safely splits paragraphs, clamps long bios, and omits when empty');
+    console.log('  ✅ 3.1 Biography safely splits paragraphs, folds, and is omitted when empty');
 }
 
 // ==========================================
@@ -226,6 +243,7 @@ console.log('\n--- 4. Testing Facts Rendering & Expand Toggle ---');
 
 {
     const controller = new PersonDetailsPageController();
+    controller.i18n.currentLocale = 'ru';
 
     const facts = [
         'Fact 1: Deep sea diver',
@@ -243,7 +261,7 @@ console.log('\n--- 4. Testing Facts Rendering & Expand Toggle ---');
     assert.ok(factsHtml.includes('Fact 1: Deep sea diver'), 'Initial facts rendered');
     assert.ok(factsHtml.includes('Fact 6: Won 3 Oscars'), 'Remaining facts in expandable container');
     assert.ok(factsHtml.includes('btn-toggle-facts'), 'Toggle facts button rendered');
-    assert.ok(factsHtml.includes('(2)'), 'Remaining facts count displayed');
+    assert.ok(factsHtml.includes('>Ещё 2 факта<'), 'The button says how many facts are left');
     assert.ok(factsHtml.includes('person-facts__list--remaining is-collapsed'), 'Remaining facts start collapsed via class');
     assert.ok(!factsHtml.includes('style="display: none'), 'Facts visibility does not use inline styles');
     assert.ok(!factsHtml.includes('person-fact-bullet'), 'Facts do not introduce text bullet icons');
@@ -481,7 +499,6 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
     assert.ok(/\.known-for-carousel \.movie-card-component \{[^}]*--mc-lift: 0px/.test(personDetailsCss), 'Cards of a scrolling row do not rise: the row would clip them');
     assert.ok(!personDetailsCss.includes('.person-details-card-fallback'), 'Fallback card geometry is retired');
     assert.ok(!personDetailsJs.includes('person-details-card-fallback'), 'Fallback card renderer is retired');
-    assert.ok(personDetailsCss.includes('.movie-card-component .person-details-poster-placeholder'), 'Canonical cards own missing poster treatment');
     assert.ok(personDetailsCss.includes('.filmography-grid .movie-card-component'), 'Filmography has a separate responsive grid scope');
     assert.ok(!movieCardCss.includes('person-details-card-fallback'), 'Shared MovieCard CSS remains untouched by page-specific selectors');
 
@@ -490,7 +507,7 @@ console.log('\n--- 6. Testing Filmography Roles, Filters, Sorting & Paging ---')
     assert.ok(/\.person-hero__portrait-wrapper \{[^}]*aspect-ratio: 2 \/ 3/.test(personDetailsCss), 'Hero portrait preserves a stable headshot ratio');
     assert.ok(!/^\.person-hero\s*\{[^}]*\b(?:height|min-height):/ms.test(personDetailsCss), 'Hero has no fixed height or min-height');
     assert.ok(personDetailsCss.includes('@media (max-width: 640px)'), 'Hero has a narrow responsive breakpoint');
-    assert.ok(/@media \(max-width: 768px\) \{\s*\.page-header\.person-hero \{\s*grid-template-columns: minmax\(0, 1fr\);/.test(personDetailsCss), 'Hero stacks into one column on mobile');
+    assert.ok(/@media \(max-width: 768px\) \{\s*\.page-header\.person-hero \{\s*grid-template-columns: 112px minmax\(0, 1fr\);/.test(personDetailsCss), 'In a narrow window a small photo stands beside the name');
     assert.ok(!personDetailsCss.includes('.person-badge') && !personDetailsJs.includes('person-badge'), 'Professions are one line of text, not a row of chips');
     assert.ok(!/backdrop-filter/.test(personDetailsCss), 'The hero is a flat surface without a blur');
     assert.ok(!personDetailsCss.includes('person-hero__meta::before'), 'Missing metadata does not use a reserved placeholder row');
@@ -610,15 +627,15 @@ console.log('\n--- 8. Testing Security, XSS & CSP Compliance ---');
     assert.ok(!personDetailsHtml.includes('onclick='), 'No inline onclick in HTML');
     assert.ok(!personDetailsHtml.includes('onerror='), 'No inline onerror in HTML');
     assert.ok(!personDetailsJs.includes('onclick='), 'No inline onclick in JS');
-    assert.ok(personDetailsJs.includes("action === 'view-details'"), 'PersonDetails delegates MovieCard navigation clicks');
-    assert.ok(personDetailsJs.includes('window.location.href = href'), 'MovieCard navigation uses the generated canonical href');
+    assert.ok(!personDetailsJs.includes("action === 'view-details'") && !personDetailsJs.includes('window.location.href = href'),
+        'Card links are the browser\'s own, so a click with Ctrl opens a new tab');
+    assert.ok(personDetailsHtml.includes('MovieCardActions.js') && personDetailsJs.includes('new MovieCardActions('),
+        'The card menu is the shared one');
     assert.ok(!personDetailsJs.includes('onerror='), 'No inline onerror in JS');
     assert.ok(navigationJs.includes('aria-label=') && !navigationJs.includes(": '▼'"), 'Navigation icon controls use labels and no Unicode chevron fallback');
     assert.ok(navigationJs.includes('navLogo" aria-label='), 'Navigation logo has an accessible name');
     assert.ok(personDetailsJs.includes('aria-controls="personFactsRemaining"'), 'Facts toggle identifies its controlled list');
     assert.ok(personDetailsJs.includes('aria-controls="personAliasesRemaining"'), 'Aliases toggle identifies its controlled content');
-    assert.ok(personDetailsJs.includes('person-details-poster-placeholder'), 'Missing movie artwork uses a neutral local placeholder');
-    assert.ok(!personDetailsJs.includes("posterUrl || '/src/shared/assets/icons/app/icon48.png'"), 'PersonDetails does not use app branding as movie artwork');
     assert.ok(movieCardCss.includes('.mc-menu-btn:focus-visible'), 'MovieCard menu has a scoped keyboard focus state');
 
     console.log('  ✅ 8.1 100% CSP compliant (0 inline handlers) and XSS injection attempts strictly sanitized');
@@ -630,17 +647,21 @@ console.log('\n--- 8. Testing Security, XSS & CSP Compliance ---');
 console.log('\n--- 9. Testing Error States & Route Validation ---');
 
 {
+    for (const file of ['AppError', 'ErrorRegistry', 'modules/ProviderErrorModules', 'ErrorNormalizer']) {
+        vm.runInThisContext(fs.readFileSync(`src/shared/errors/${file}.js`, 'utf8'));
+    }
+    window.errorNormalizer = globalThis.errorNormalizer;
     const controller = new PersonDetailsPageController();
-
-    // 9.1 Invalid key error state
-    controller.renderError('INVALID_KEY', 'Неверная ссылка на персону');
-    assert.strictEqual(errorState.style.display, 'flex');
-    assert.strictEqual(errorMessage.textContent, 'Неверная ссылка на персону');
-
-    // 9.2 Not found error state
-    controller.renderError('NOT_FOUND', 'Информация о персоне не найдена');
-    assert.strictEqual(errorState.style.display, 'flex');
-    assert.strictEqual(errorMessage.textContent, 'Информация о персоне не найдена');
+    const shown = (message, details = {}) => {
+        controller.showError(Object.assign(new Error(message), details));
+        const [kind, error] = pageStates.at(-1);
+        assert.strictEqual(kind, 'error');
+        return [error.code, error.retryable];
+    };
+    assert.deepStrictEqual(shown('bad key', { code: 'INVALID_PERSON_KEY' }), ['INVALID_PERSON_KEY', false]);
+    assert.deepStrictEqual(shown('nobody', { code: 'PERSON_NOT_FOUND' }), ['PERSON_NOT_FOUND', false]);
+    assert.deepStrictEqual(shown('nobody', { status: 404 }), ['PERSON_NOT_FOUND', false]);
+    assert.deepStrictEqual(shown('something broke'), ['PERSON_PROVIDER_ERROR', true], 'Everything else can be asked again');
 
     console.log('  ✅ 9.1 Error states handle invalid person links and missing profiles with friendly UI');
 }
@@ -693,8 +714,7 @@ console.log('\n--- 10. Testing Full Page Controller Load Simulation ---');
 
     await controller.loadPerson('tmdb:2710');
 
-    assert.strictEqual(loadingState.style.display, 'none');
-    assert.strictEqual(personContainer.style.display, 'flex');
+    assert.deepStrictEqual(pageStates.slice(-3), [['loader'], ['content'], ['fit', personContainer]], 'The biography is cut once the page has its size');
     assert.ok(personContainer.innerHTML.includes('Джеймс Кэмерон'));
     assert.ok(personContainer.innerHTML.includes('James Cameron'));
     assert.ok(personContainer.innerHTML.includes('Legendary filmmaker.'));

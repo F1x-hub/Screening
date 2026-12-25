@@ -36,6 +36,7 @@ globalThis.i18n = {
             movie_details: {
                 tabs: { about: 'О фильме', actors: 'Актёры', awards: 'Награды' },
                 meta: {
+                    and_more: 'и ещё {count}',
                     year: 'Год производства',
                     country: 'Страна',
                     genre: 'Жанр',
@@ -60,7 +61,9 @@ globalThis.i18n = {
                     unknown: 'Неизвестно',
                     episodes_one: 'эпизод',
                     episodes_few: 'эпизода',
-                    episodes_many: 'эпизодов'
+                    episodes_many: 'эпизодов',
+                    show_more: 'Показать ещё {count}',
+                    show_less: 'Скрыть'
                 },
                 profession: {
                     actor: 'Актёр'
@@ -109,6 +112,7 @@ const extractMethod = (methodName) => getMovieDetailsMethod(methodName).replace(
 const castMethod = extractMethod('getMovieCast');
 const crewMethod = extractMethod('getMovieCrew');
 const formatCrewMethod = extractMethod('formatCrewCategory');
+const formatPeopleMethod = extractMethod('formatPeople');
 const actorCardMethod = extractMethod('renderActorCard');
 const creditNotesMethod = extractMethod('localizeCreditNotes');
 const actorsTabMethod = extractMethod('renderActorsTab');
@@ -121,6 +125,8 @@ const managerClassCode = `
 MockMovieDetailsManager.prototype.getMovieCast = function ${castMethod.slice(castMethod.indexOf('('))};
 MockMovieDetailsManager.prototype.getMovieCrew = function ${crewMethod.slice(crewMethod.indexOf('('))};
 MockMovieDetailsManager.prototype.formatCrewCategory = function ${formatCrewMethod.slice(formatCrewMethod.indexOf('('))};
+MockMovieDetailsManager.prototype.formatPeople = function ${formatPeopleMethod.slice(formatPeopleMethod.indexOf('('))};
+MockMovieDetailsManager.prototype.restLabel = count => i18n.get('movie_details.meta.and_more').replace('{count}', count);
 MockMovieDetailsManager.prototype.renderActorCard = function ${actorCardMethod.slice(actorCardMethod.indexOf('('))};
 MockMovieDetailsManager.prototype.localizeCreditNotes = function ${creditNotesMethod.slice(creditNotesMethod.indexOf('('))};
 MockMovieDetailsManager.prototype.renderActorsTab = function ${actorsTabMethod.slice(actorsTabMethod.indexOf('('))};
@@ -262,7 +268,6 @@ console.log('\n--- Part 39: Actor Card & UI Tests ---');
     assert.ok(html.includes('id="actorsGrid"'), 'Contains unified actors grid');
     assert.strictEqual((html.match(/class="actors-grid/g) || []).length, 1, 'Uses one actors grid');
     assert.ok(html.includes('data-action="toggle-actors"'), 'Contains toggle button');
-    assert.ok(html.includes('Показать ещё'), 'Show More control is present before layout measurement');
     assert.ok(html.includes('aria-expanded="false"'), 'aria-expanded is false initially');
     console.log('  ✅ 6. First 16 rendered initially; remaining 9 in hidden grid with Show More button');
 }
@@ -386,7 +391,7 @@ console.log('\n--- Part 40: Crew Grouping & Deduplication Tests ---');
         role: 'PRODUCER'
     }));
     const prodStr = manager.formatCrewCategory(manyProducers, 'PRODUCER', 5);
-    assert.ok(prodStr.includes('+3'), 'Shows +3 overflow indicator');
+    assert.ok(prodStr.endsWith(' и ещё 3'), 'the rest is counted in words');
     console.log('  ✅ 14. Crew names bounded with +N overflow indicator');
 }
 
@@ -586,6 +591,9 @@ console.log('\\n--- Part 47: Actors Grid Continuity Regression Tests ---');
     manager.applyActorsGridVisibility(grid20, true);
     assert.strictEqual(visibleCount(grid20), 20, 'expanded 20-actor grid reveals all cards');
     assert.strictEqual(hiddenCount(grid20), 0, 'expanded grid has no internal hidden cards');
+    const row20 = grid20.closest('.actors-tab-wrapper').querySelector('.actors-expand-container');
+    assert.strictEqual(row20.hidden, false, 'an expanded grid can be folded again');
+    assert.strictEqual(row20.textContent.trim(), 'Скрыть');
     columnCount = 4;
     manager.applyActorsGridVisibility(grid20, true);
     assert.strictEqual(visibleCount(grid20), 20, 'expanded resize keeps all actors visible');

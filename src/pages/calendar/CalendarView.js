@@ -1,6 +1,7 @@
 // Pure rendering for the calendar page (no data loading), so it can be reused and checked in isolation.
 import { i18n } from '../../shared/i18n/I18n.js';
 import { addDays, daysBetween, missedEpisodes, parseDateKey, toDateKey } from '../../shared/utils/CalendarProgress.js';
+import { intl } from '../../shared/utils/intl.js';
 
 const DATE_LOCALES = { ru: 'ru-RU', en: 'en-US' };
 
@@ -18,7 +19,7 @@ function t(key, values = {}) {
 
 /** A counted text from `key_one/_few/_many/_other`, the category picked by Intl. */
 function tn(key, count, values = {}) {
-    const category = new Intl.PluralRules(dateLocale()).select(count);
+    const category = intl('PluralRules', dateLocale()).select(count);
     const own = i18n.get(`calendar.${key}_${category}`);
     const template = own.startsWith('calendar.') ? i18n.get(`calendar.${key}_other`) : own;
     let text = template.replaceAll('{n}', String(count));
@@ -31,7 +32,7 @@ function dateLocale() {
 }
 
 function formatDate(date, options) {
-    return new Intl.DateTimeFormat(dateLocale(), options).format(date);
+    return intl('DateTimeFormat', dateLocale(), options).format(date);
 }
 
 function capitalize(value) {
@@ -77,16 +78,8 @@ export function formatMonthTitle(monthKey) {
     return `${capitalize(formatDate(date, { month: 'long' }))} ${match[1]}`;
 }
 
-function safeImageUrl(url) {
-    const value = typeof url === 'string' ? url.trim() : '';
-    return /^https:\/\//i.test(value) ? value : '';
-}
-
 function thumb(event, size = '') {
-    const src = safeImageUrl(event?.poster);
-    return src
-        ? `<span class="cal-thumb${size ? ` cal-thumb--${size}` : ''}"><img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async"></span>`
-        : `<span class="cal-thumb${size ? ` cal-thumb--${size}` : ''} is-empty" aria-hidden="true"></span>`;
+    return `<span class="cal-thumb${size ? ` cal-thumb--${size}` : ''}">${Utils.posterHtml(event?.poster, 52)}</span>`;
 }
 
 function detailsHref(event) {
@@ -402,13 +395,9 @@ export function renderMonthView(month, { offset = 0, selectedDay, events = [], n
     </section>`;
 }
 
-export function renderStatusLine(progress) {
-    if (!progress || !progress.total || progress.done >= progress.total) return '';
-    const percent = Math.round(progress.done / progress.total * 100);
-    return `<div class="cal-status" role="status">
-        <span class="cal-status-bar" aria-hidden="true"><i style="width:${percent}%"></i></span>
-        <span>${escapeHtml(t('updating', { done: progress.done, total: progress.total }))}</span>
-    </div>`;
+/** The subtitle while dates are collected for the first time. */
+export function progressText(progress) {
+    return progress?.total ? t('updating', { done: progress.done, total: progress.total }) : '';
 }
 
 function renderBlank(iconName, title, message, action) {
@@ -425,18 +414,12 @@ export function renderEmptyState() {
         `<a class="btn btn-primary empty-state-btn" href="../bookmarks/bookmarks.html">${escapeHtml(t('empty_action'))}</a>`);
 }
 
-/** A signed-out visitor has no lists, so the page asks to sign in instead of saying the lists are empty. */
-export function renderSignedOutState() {
-    return renderBlank('USER', t('signed_out_title'), t('signed_out_message'),
-        `<button type="button" class="btn btn-primary empty-state-btn" data-action="sign-in">${escapeHtml(t('sign_in'))}</button>`);
-}
-
 export function renderErrorState(message) {
     return `<div class="error-state cal-blank">
         <div class="error-state-icon" aria-hidden="true">${globalThis.Icons?.WARNING || ''}</div>
         <h2 class="error-state-title">${escapeHtml(t('error_title'))}</h2>
         <p class="error-state-text">${escapeHtml(message || t('error_fallback'))}</p>
-        <button type="button" class="btn btn-primary error-state-btn" data-action="retry">${escapeHtml(t('retry'))}</button>
+        <button type="button" class="btn btn-primary error-state-btn" data-action="retry" data-retry>${escapeHtml(t('retry'))}</button>
     </div>`;
 }
 

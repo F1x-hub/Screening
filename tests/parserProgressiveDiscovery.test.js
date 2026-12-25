@@ -23,7 +23,7 @@ class DelayedParser extends BaseParserService {
     async search(_title, _year, options) {
         this.receivedOptions = options;
         await new Promise(resolve => setTimeout(resolve, this.delay));
-        return { url: `https://provider.test/${this.id}`, title: this.id };
+        return { url: `https://provider.test/${this.id}`, title: 'Series' };
     }
 }
 

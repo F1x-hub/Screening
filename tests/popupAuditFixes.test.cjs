@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 const projectRoot = path.resolve(__dirname, '..');
 const read = relativePath => fs.readFileSync(path.join(projectRoot, relativePath), 'utf8');
@@ -91,7 +92,7 @@ function rating(id, overrides = {}) {
 }
 
 function page(ratings, overrides = {}) {
-    return { ratings, lastDocId: ratings.at(-1)?.id || null, lastDoc: null, hasMore: false, isFromCache: false, ...overrides };
+    return { ratings, lastDocId: ratings.at(-1)?.id || null, lastDoc: null, hasMore: false, ...overrides };
 }
 
 function createHarness({ locale = 'en', bindEvents = true } = {}) {
@@ -104,26 +105,24 @@ function createHarness({ locale = 'en', bindEvents = true } = {}) {
     const clock = createClock(window);
     const openedTabs = [];
     const errors = [];
-    const writes = [];
+    const toasts = [];
     const resets = [];
     const state = { user: { uid: 'viewer', displayName: 'Viewer', email: 'viewer@example.test', photoURL: '' } };
-    const userService = { getUserProfile: async () => ({ displayName: 'Viewer', approvalStatus: 'approved' }) };
+    const userService = {
+        getUserProfile: async () => ({ displayName: 'Viewer', approvalStatus: 'approved' }),
+        ensureUserProfile: async user => ({ profile: await userService.getUserProfile(user.uid, { throwOnError: true }), created: false }),
+        createOrUpdateUserProfile: async () => { throw new Error('a sign-in must not rewrite a profile'); }
+    };
     const cacheService = {
         getCachedRatingsWithBackgroundRefresh: async () => page([]),
         fetchAndCacheRatings: async () => page([]),
-        refreshCacheInBackground: async () => {},
-        getCachedAverageRatings: async () => new window.Map(),
-        cacheAverageRatings: async () => {},
-        getCacheStats: async () => ({ age: 0, isValid: true }),
         clearCache: async () => {}
     };
     const ratingService = {
-        getBatchMovieAverageRatings: async () => ({}),
-        addOrUpdateRating: async (...args) => { writes.push(args); },
-        deleteRating: async () => {}
+        draftKey: (uid, movieId) => `draft_${uid}_${movieId}`,
+        getRating: async () => null
     };
-    const kinopoiskService = { searchMovies: async () => ({ docs: [] }) };
-    const movieCacheService = { searchCachedMovies: async () => [] };
+    const kinopoiskService = { searchMovies: async () => ({ docs: [] }), withoutEmptyRecords: docs => docs };
     window.chrome = {
         runtime: {
             getURL: relativePath => `chrome-extension://popup-audit/${relativePath}`,
@@ -140,7 +139,6 @@ function createHarness({ locale = 'en', bindEvents = true } = {}) {
         getRatingService: () => ratingService,
         getRatingsCacheService: () => cacheService,
         getKinopoiskService: () => kinopoiskService,
-        getMovieCacheService: () => movieCacheService,
         signOut: async () => { state.user = null; },
         sendPasswordResetEmail: async email => { resets.push(email); },
         auth: { sendPasswordResetEmail: async email => { resets.push(email); } }
@@ -152,14 +150,23 @@ function createHarness({ locale = 'en', bindEvents = true } = {}) {
         disconnect() {}
     };
     window.console = { log() {}, warn() {}, error() {}, debug() {}, table() {} };
+    // jsdom has no layout: every connected element counts as rendered.
+    Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { get() { return this.isConnected ? document.body : null; } });
+    window.navigator.locks = { request: async (_name, run) => run() };
+    // It gives an extension's address no storage either.
+    const kept = new Map();
+    Object.defineProperty(window, 'localStorage', { value: {
+        getItem: name => kept.get(name) ?? null, setItem: (name, value) => { kept.set(name, value); }, removeItem: name => { kept.delete(name); }
+    } });
     const context = dom.getInternalVMContext();
     const evaluate = (relativePath, source = read(relativePath)) => vm.runInContext(source, context, { filename: relativePath });
     evaluate('src/shared/utils/Utils.js');
     evaluate('src/shared/utils/Icons.js');
-    evaluate('src/shared/utils/IconUtils.js');
+    window.Utils.showToast = (message, type, _duration, options = {}) => { toasts.push({ message, type, ...options }); return { dismiss() {} }; };
     evaluate('src/shared/components/ConfirmDialog.js');
-    evaluate('src/shared/i18n/locales.js', read('src/shared/i18n/locales.js').replace(/^export /gm, ''));
-    evaluate('src/shared/i18n/I18n.js', read('src/shared/i18n/I18n.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nwindow.i18n = i18n;');
+    evaluate('src/shared/components/RatingDialog.js');
+    Object.assign(window, { getRatingTheme: () => '', getRatingIconMarkup: () => '<svg></svg>' });
+    vm.runInContext(pageScript, context);
     window.i18n.currentLocale = locale;
     const popupSource = read('src/popup/popup.js');
     const bootstrapIndex = popupSource.indexOf("document.addEventListener('DOMContentLoaded'");
@@ -173,8 +180,8 @@ function createHarness({ locale = 'en', bindEvents = true } = {}) {
     manager.showError = message => { errors.push(message); };
     if (bindEvents) manager.setupEventListeners();
     manager.updateAuthUI(true, state.user, false);
-    return { dom, window, document, clock, manager, state, errors, writes, resets, openedTabs,
-        userService, cacheService, ratingService, kinopoiskService, movieCacheService,
+    return { dom, window, document, clock, manager, state, errors, toasts, resets, openedTabs,
+        userService, cacheService, ratingService, kinopoiskService,
         dispose() { manager.dispose(); dom.window.close(); } };
 }
 
@@ -183,6 +190,15 @@ function key(harness, target, name, options = {}) {
     target.dispatchEvent(event);
     return event;
 }
+
+/** Puts ratings on the page as a list that has been read to its end. */
+function list(harness, ratings) {
+    Object.assign(harness.manager, { ratings, ratingsLoaded: true, hasMore: false });
+    harness.manager.renderRatings();
+}
+
+const isRatingOpen = harness => Boolean(harness.window.RatingDialog.instance?.isOpen());
+const pressStar = (harness, score) => harness.document.querySelector(`.star-rating-btn[data-rating="${score}"]`).click();
 
 function submit(harness, form) {
     form.dispatchEvent(new harness.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -211,7 +227,7 @@ test('untrusted rating and search fields remain text; failed images use CSP-safe
     const payload = '\"><button id="injected-control">Injected</button><img alt="';
     const item = rating(1, { userId: 'other', userName: payload, userPhoto: payload,
         movie: { kinopoiskId: 1, name: payload, year: payload, genres: [payload], posterUrl: payload } });
-    const card = await h.manager.createRatingElementSync(item, new h.window.Map());
+    const card = h.manager.createRatingElementSync(item);
     h.manager.elements.feedContent.appendChild(card);
     assert.equal(h.document.getElementById('injected-control'), null, 'shared metadata must not create markup');
     assert.equal(card.querySelector('.rating-author-name').textContent, payload, 'author text is retained safely');
@@ -231,17 +247,17 @@ test('untrusted rating and search fields remain text; failed images use CSP-safe
     searchImage.dispatchEvent(new h.window.Event('error'));
     assert.ok(searchImage.getAttribute('src').includes('/src/shared/assets/icons/app/'));
 
-    const unsafe = await h.manager.createRatingElementSync(rating(3, {
+    const unsafe = h.manager.createRatingElementSync(rating(3, {
         userId: 'other', userPhoto: 'javascript:alert(1)',
         movie: { kinopoiskId: 3, name: 'Film', posterUrl: 'javascript:alert(1)' }
-    }), new h.window.Map());
+    }));
     assert.ok([...unsafe.querySelectorAll('img')].every(image => !/^javascript:/i.test(image.getAttribute('src') || '')), 'non-image schemes are rejected');
 });
 
 test('film, author, search result and rating menu support native keyboard activation', async h => {
-    const card = await h.manager.createRatingElementSync(rating(4, {
+    const card = h.manager.createRatingElementSync(rating(4, {
         movie: { kinopoiskId: 4, name: 'Film', genres: [{ name: 'Drama' }, { name: 'Sci-Fi' }] }
-    }), new h.window.Map());
+    }));
     assert.equal(card.querySelector('.rating-genres-snippet').textContent, 'Drama, Sci-Fi', 'production renderer normalizes genre objects');
     h.manager.elements.feedContent.appendChild(card);
     const movieLink = card.querySelector('a[href*="movie-details.html"]');
@@ -292,9 +308,7 @@ test('closed account/search layers leave the tab order and restore their trigger
 });
 
 test('average score is available by keyboard and its tooltip escapes the clipped card', async h => {
-    const card = await h.manager.createRatingElementSync(rating(24), new h.window.Map([
-        [24, { average: 8.5, count: 2 }]
-    ]));
+    const card = h.manager.createRatingElementSync(rating(24, { movie: { name: 'Film', avgRating: 8.4666, ratingsCount: 2 } }));
     h.manager.elements.feedContent.appendChild(card);
     const score = card.querySelector('.rating-score-badge');
     assert.equal(score.tagName, 'BUTTON', 'score disclosure has native activation');
@@ -305,7 +319,9 @@ test('average score is available by keyboard and its tooltip escapes the clipped
     assert.equal(tooltip.closest('.rating-item'), null, 'tooltip is outside the clipped card');
     assert.equal(tooltip.hidden, false);
     assert.equal(score.getAttribute('aria-expanded'), 'true');
-    assert.ok(tooltip.textContent.includes('8.5'));
+    assert.ok(tooltip.textContent.endsWith(': 8.5'));
+    const fresh = h.manager.createRatingElementSync(rating(25, { rating: 7 }));
+    assert.ok(fresh.querySelector('.average-score-tooltip').textContent.endsWith(': 7'), 'not counted yet: the one known rating');
     key(h, score, 'Escape');
     assert.equal(tooltip.hidden, true);
     assert.equal(score.getAttribute('aria-expanded'), 'false');
@@ -324,75 +340,89 @@ test('field errors expose validation and are cleared while typing', async h => {
     assert.equal(manager.elements.loginEmailError.textContent, '');
 });
 
-test('rating dialog labels, focus containment, Escape and close activation work', async h => {
-    const trigger = h.document.createElement('button');
-    h.document.body.appendChild(trigger);
-    trigger.focus();
-    h.manager.showEditRatingModalPopup('6', rating(6, { comment: 'Draft' }));
-    const form = h.document.getElementById('editRatingFormPopup');
-    const dialog = form.closest('[role="dialog"]');
-    assert.ok(dialog, 'edit form lives in a named dialog');
-    assert.equal(h.document.getElementById('closeEditModalPopup').getAttribute('aria-label'), 'Close');
-    assert.equal(dialog.getAttribute('aria-modal'), 'true');
-    assert.ok(dialog.getAttribute('aria-labelledby') || dialog.getAttribute('aria-label'));
-    assert.ok(dialog.contains(h.document.activeElement), 'focus enters the dialog');
-    assert.ok(h.document.querySelector('label[for="editRatingSliderPopup"]'));
-    assert.ok(h.document.querySelector('label[for="editRatingCommentPopup"]'));
-    const controls = [...dialog.querySelectorAll('button, input, textarea, [tabindex]')]
-        .filter(control => !control.disabled && control.tabIndex >= 0 && !control.hidden);
-    const first = controls[0];
-    const last = controls.at(-1);
-    last.focus();
-    assert.equal(key(h, last, 'Tab').defaultPrevented, true);
-    assert.equal(h.document.activeElement, first, 'Tab wraps from the last control');
-    assert.equal(key(h, first, 'Tab', { shiftKey: true }).defaultPrevented, true);
-    assert.equal(h.document.activeElement, last, 'Shift+Tab wraps from the first control');
-    key(h, last, 'Escape');
-    assert.equal(h.document.getElementById('editRatingFormPopup'), null);
-    assert.equal(h.document.activeElement, trigger);
-    h.manager.showEditRatingModalPopup('6', rating(6));
-    h.document.getElementById('closeEditModalPopup').dispatchEvent(new h.window.MouseEvent('click', { bubbles: true, detail: 0 }));
-    assert.equal(h.document.getElementById('editRatingFormPopup'), null, 'keyboard-generated click closes the dialog');
-});
-
-test('successful rating write closes once, reports success and refreshes the feed', async h => {
-    let refreshed = 0;
-    h.manager.forceRefreshRatings = async () => { refreshed++; };
-    h.manager.showEditRatingModalPopup('7', rating(7));
-    h.document.getElementById('editRatingSliderPopup').value = '9';
-    h.document.getElementById('editRatingCommentPopup').value = 'Edited review';
-    submit(h, h.document.getElementById('editRatingFormPopup'));
-    await settle();
-    assert.equal(h.writes.length, 1);
-    assert.equal(h.writes[0][3], 7);
-    assert.equal(h.writes[0][4], 9);
-    assert.equal(h.writes[0][5], 'Edited review');
-    assert.equal(h.document.getElementById('editRatingFormPopup'), null);
-    assert.equal(refreshed, 1, 'notification handling must not prevent feed refresh');
-    assert.equal(h.document.activeElement, h.manager.elements.refreshBtn, 'a replaced card leaves focus on an available feed control');
-    assert.equal(h.errors.length, 0, 'a successful write must not surface a JavaScript error');
-});
-
-test('failed rating write retains the draft and duplicate submit is blocked', async h => {
+test('the shared rating dialog opens at once, and a saved rating is on its card before the server answers', async h => {
     const write = deferred();
-    let requests = 0;
-    h.ratingService.addOrUpdateRating = async () => { requests++; return write.promise; };
-    h.manager.showEditRatingModalPopup('8', rating(8));
-    const form = h.document.getElementById('editRatingFormPopup');
-    const comment = h.document.getElementById('editRatingCommentPopup');
-    const save = h.document.getElementById('saveEditBtnPopup');
-    comment.value = 'Keep this draft';
-    submit(h, form);
-    submit(h, form);
+    const asked = [];
+    let reads = 0;
+    h.ratingService.getRating = () => new Promise(() => {}); // the database is silent
+    h.ratingService.saveRequest = (...args) => { asked.push(args); return write.promise; };
+    h.cacheService.fetchAndCacheRatings = async () => { reads++; return page([rating(6, { rating: 9, comment: 'Kept' }), rating(7)]); };
+    list(h, [rating(6, { comment: 'Kept' }), rating(7)]);
+    const card = h.document.getElementById('rating-6');
+    const trigger = card.querySelector('.rating-menu-btn');
+    trigger.click();
+    h.document.querySelector('#popup-menu-6 [data-action="edit"]').click();
+    assert.equal(isRatingOpen(h), true);
+    assert.equal(h.document.querySelector('.star-rating-btn[aria-pressed="true"]').dataset.rating, '8');
+    assert.equal(h.document.getElementById('ratingComment').value, 'Kept');
+    assert.equal(h.document.getElementById('ratingReview').readOnly, true, 'the card does not know the review');
+
+    pressStar(h, 9);
+    h.document.getElementById('saveRatingBtn').click();
+    assert.equal(isRatingOpen(h), false);
+    assert.equal(card.querySelector('.score-value').textContent, '9');
     await settle();
-    assert.equal(requests, 1, 'in-flight write is not duplicated');
-    assert.equal(save.disabled, true);
-    write.reject(new Error('unavailable'));
+    const [user, movieId, , request] = asked[0];
+    assert.deepEqual([user.uid, movieId, request.rating, request.commentChanged], ['viewer', 6, 9, false]);
+    assert.equal(reads, 0);
+
+    write.resolve({ id: '6' });
     await settle();
-    assert.equal(form.isConnected, true, 'error leaves the editor open');
-    assert.equal(comment.value, 'Keep this draft');
-    assert.equal(save.disabled, false, 'retry becomes available after the error');
-    assert.ok(form.closest('[role="dialog"]').querySelector('[role="alert"]')?.textContent, 'write error is announced inside the dialog');
+    assert.equal(reads, 1, 'the next popup opens with the first page kept anew');
+    assert.equal(h.document.getElementById('rating-6'), card);
+    assert.equal(h.document.activeElement, trigger);
+});
+
+test('a rating the server refuses leaves the card, and its text waits in the dialog', async h => {
+    h.ratingService.getRating = async () => rating(8);
+    h.ratingService.saveRequest = async () => { throw new Error('unavailable'); };
+    list(h, [rating(8)]);
+    const card = h.document.getElementById('rating-8');
+    const comment = () => card.querySelector('.rating-comment-snippet');
+    h.manager.editPopupRating('8');
+    await settle();
+    const field = h.document.getElementById('ratingComment');
+    field.value = 'Keep this';
+    field.dispatchEvent(new h.window.Event('input'));
+    pressStar(h, 3);
+    h.document.getElementById('saveRatingBtn').click();
+    assert.equal(card.querySelector('.score-value').textContent, '3');
+    assert.equal(comment().textContent, 'Keep this');
+    await settle();
+    assert.equal(card.querySelector('.score-value').textContent, '8');
+    assert.equal(comment().hidden, true);
+    assert.equal(h.toasts.at(-1).type, 'error');
+    h.toasts.at(-1).onAction();
+    assert.equal(isRatingOpen(h), true);
+    assert.equal(field.value, 'Keep this');
+});
+
+test('a deleted rating leaves the list at once and comes back when the server refuses', async h => {
+    const answers = [deferred(), deferred()];
+    const asked = [];
+    const shown = () => [...h.document.querySelectorAll('.rating-item')].map(card => card.id).join();
+    h.window.ConfirmDialog.confirm = async () => true;
+    h.ratingService.deleteRating = (...args) => { asked.push(args); return answers[asked.length - 1].promise; };
+    list(h, [rating(1), rating(2), rating(3)]);
+    void h.manager.deletePopupRating('2');
+    await settle();
+    assert.deepEqual(asked, [['viewer', '2']]);
+    assert.equal(shown(), 'rating-1,rating-3');
+    assert.equal(h.document.getElementById('popup-menu-2'), null, 'its menu goes with it');
+    assert.equal(h.document.activeElement.closest('.rating-item').id, 'rating-3', 'the focus goes to the next card');
+    answers[0].reject(new Error('unavailable'));
+    await settle();
+    assert.equal(shown(), 'rating-1,rating-2,rating-3');
+    assert.equal(h.toasts.at(-1).type, 'error');
+
+    h.cacheService.fetchAndCacheRatings = async () => page([rating(1), rating(3), rating(4)]);
+    void h.manager.deletePopupRating('2');
+    await settle();
+    assert.equal(h.toasts.length, 1, 'nothing is called deleted before the server says so');
+    answers[1].resolve(true);
+    await settle();
+    assert.equal(h.toasts.at(-1).type, 'success');
+    assert.equal(shown(), 'rating-1,rating-3,rating-4', 'the next one of the list fills the page');
 });
 
 test('password recovery calls the Firebase-compatible reset API and prevents duplicate sends', async h => {
@@ -478,7 +508,7 @@ test('password reset does not disclose whether an email account exists', async h
 
 test('clearing search cancels pending debounce and late provider responses', async h => {
     let calls = 0;
-    h.kinopoiskService.searchMovies = async () => { calls++; return { docs: [{ id: 9, name: 'Old result' }] }; };
+    h.kinopoiskService.searchMovies = async () => { calls++; return { docs: [{ kinopoiskId: 9, name: 'Old result' }] }; };
     h.manager.openSearchLayer();
     h.manager.elements.searchInput.value = 'Old';
     await h.manager.handleSearch({ target: h.manager.elements.searchInput });
@@ -496,13 +526,13 @@ test('clearing search cancels pending debounce and late provider responses', asy
     h.clock.tick(350);
     h.manager.elements.searchInput.value = '';
     await h.manager.handleSearch({ target: h.manager.elements.searchInput });
-    pending.resolve({ docs: [{ id: 9, name: 'Old result' }] });
+    pending.resolve({ docs: [{ kinopoiskId: 9, name: 'Old result' }] });
     await settle();
     assert.equal(h.manager.elements.searchResults.style.display, 'none', 'late response cannot reopen cleared search');
     assert.equal(h.manager.elements.searchResults.querySelector('[data-movie-id="9"]'), null);
 });
 
-test('out-of-order search and fallback responses cannot replace the current query', async h => {
+test('found films say year, kind and score, stay while the next words are searched, and late answers are dropped', async h => {
     const oldQuery = deferred();
     const newQuery = deferred();
     h.kinopoiskService.searchMovies = query => query === 'Old' ? oldQuery.promise : newQuery.promise;
@@ -513,31 +543,42 @@ test('out-of-order search and fallback responses cannot replace the current quer
     h.manager.elements.searchInput.value = 'New';
     await h.manager.handleSearch({ target: h.manager.elements.searchInput });
     h.clock.tick(350);
-    newQuery.resolve({ docs: [{ id: 11, name: 'New result' }] });
+    newQuery.resolve({ docs: [
+        { kinopoiskId: 11, name: 'New result', year: 2014, isSeries: true, kpRating: 8.26 },
+        { kinopoiskId: 13, name: 'Unrated', year: 2026, isSeries: false, kpRating: 0 }
+    ] });
     await settle();
-    oldQuery.resolve({ docs: [{ id: 10, name: 'Old result' }] });
+    oldQuery.resolve({ docs: [{ kinopoiskId: 10, name: 'Old result' }] });
     await settle();
+    assert.deepEqual([...h.manager.elements.searchResults.querySelectorAll('.search-result-meta')].map(line => line.textContent), ['2014 · series · KP 8.3', '2026']);
     assert.ok(h.manager.elements.searchResults.querySelector('[data-movie-id="11"]'));
     assert.equal(h.manager.elements.searchResults.querySelector('[data-movie-id="10"]'), null);
 
-    const staleFallback = deferred();
+    const { searchResults } = h.manager.elements;
+    const next = deferred();
+    h.kinopoiskService.searchMovies = () => next.promise;
+    h.manager.elements.searchInput.value = 'Newer';
+    h.manager.handleSearch({ target: h.manager.elements.searchInput });
+    h.clock.tick(350);
+    assert.ok(searchResults.querySelector('[data-movie-id="11"]'), 'typing on does not blank the list');
+    next.reject(new Error('offline'));
+    await settle();
+    assert.equal(searchResults.textContent, h.window.i18n.get('popup.content.search_error'));
+
     h.kinopoiskService.searchMovies = async () => ({ docs: [] });
-    h.movieCacheService.searchCachedMovies = () => staleFallback.promise;
-    h.manager.elements.searchInput.value = 'Cached';
-    await h.manager.handleSearch({ target: h.manager.elements.searchInput });
+    h.manager.elements.searchInput.value = 'Unknown';
+    h.manager.handleSearch({ target: h.manager.elements.searchInput });
+    assert.equal(searchResults.textContent, h.window.i18n.get('popup.content.search_loading'));
     h.clock.tick(350);
     await settle();
-    h.manager.closeSearchLayer();
-    staleFallback.resolve([{ kinopoiskId: 12, name: 'Cached result' }]);
-    await settle();
-    assert.equal(h.manager.elements.searchResults.style.display, 'none', 'closed search rejects its late fallback');
+    assert.equal(searchResults.textContent, h.window.i18n.get('popup.content.search_empty'));
 });
 
 test('switching the filter during initial load fetches and retains the newest feed', async h => {
     const all = deferred();
     const mine = deferred();
     const filters = [];
-    h.cacheService.getCachedRatingsWithBackgroundRefresh = (_limit, _cursor, userId) => {
+    h.cacheService.getCachedRatingsWithBackgroundRefresh = (_limit, userId) => {
         filters.push(userId);
         return userId === 'viewer' ? mine.promise : all.promise;
     };
@@ -576,22 +617,6 @@ test('pagination from a previous filter cannot append to or change the new feed'
     assert.equal(h.manager.lastDocId, 'new-page');
     assert.equal(h.manager.hasMore, false);
     assert.equal(h.document.getElementById('rating-17'), null);
-});
-
-test('old asynchronous card enrichment cannot render into a newer filter', async h => {
-    const oldAverage = deferred();
-    h.cacheService.getCachedRatingsWithBackgroundRefresh = async (_limit, _cursor, userId) =>
-        page([rating(userId === 'viewer' ? 23 : 22)]);
-    h.ratingService.getBatchMovieAverageRatings = movieIds => movieIds.includes(22)
-        ? oldAverage.promise : Promise.resolve({ 23: { average: 8, count: 1 } });
-    const oldLoad = h.manager.loadRatings();
-    await settle();
-    await h.manager.setFilter('my');
-    oldAverage.resolve({ 22: { average: 9, count: 2 } });
-    await oldLoad;
-    assert.deepEqual(Array.from(h.manager.ratings, item => item.id), ['23']);
-    assert.ok(h.document.getElementById('rating-23'));
-    assert.equal(h.document.getElementById('rating-22'), null, 'render generation protects writes after enrichment awaits');
 });
 
 test('refresh replaces a feed without accepting its older in-flight pagination', async h => {
@@ -654,12 +679,13 @@ test('switching accounts closes session surfaces and rejects a late search respo
     h.manager.elements.searchInput.value = 'Old';
     h.manager.handleSearch({ target: h.manager.elements.searchInput });
     h.clock.tick(350);
-    h.manager.showEditRatingModalPopup('4', rating(4));
+    list(h, [rating(4)]);
+    h.manager.editPopupRating('4');
     h.state.user = { uid: 'next-viewer', displayName: 'Next' };
     h.manager.updateAuthUI(true, h.state.user, false);
     search.resolve({ docs: [{ id: 99, name: 'Old' }] });
     await settle();
-    assert.equal(h.document.querySelector('.popup-dialog'), null);
+    assert.equal(isRatingOpen(h), false);
     assert.equal(h.manager.elements.searchLayer.hidden, true);
     assert.equal(h.manager.elements.searchResults.style.display, 'none');
     assert.equal(h.document.querySelector('[data-movie-id="99"]'), null);
@@ -692,9 +718,9 @@ test('a new account hides the previous session while its approval is still pendi
 
 test('a late background cache refresh cannot replace a different filter', async h => {
     const background = deferred();
-    h.cacheService.getCachedRatingsWithBackgroundRefresh = async (_limit, _cursor, userId) => userId
+    h.cacheService.getCachedRatingsWithBackgroundRefresh = async (_limit, userId) => userId
         ? page([rating(26)])
-        : page([rating(25)], { isFromCache: true, refreshPromise: background.promise });
+        : page([rating(25)], { refreshPromise: background.promise });
     await h.manager.loadRatings();
     assert.ok(h.document.getElementById('rating-25'));
     await h.manager.setFilter('my');
@@ -708,7 +734,7 @@ test('a late background cache refresh cannot replace a different filter', async 
 test('background refresh updates the current first page but preserves subsequent pagination', async h => {
     const currentRefresh = deferred();
     h.cacheService.getCachedRatingsWithBackgroundRefresh = async () =>
-        page([rating(28)], { isFromCache: true, refreshPromise: currentRefresh.promise });
+        page([rating(28)], { refreshPromise: currentRefresh.promise });
     await h.manager.loadRatings();
     currentRefresh.resolve(page([rating(29)]));
     await settle();
@@ -716,7 +742,7 @@ test('background refresh updates the current first page but preserves subsequent
 
     const pendingRefresh = deferred();
     h.cacheService.getCachedRatingsWithBackgroundRefresh = async () =>
-        page([rating(30)], { isFromCache: true, hasMore: true, refreshPromise: pendingRefresh.promise });
+        page([rating(30)], { hasMore: true, refreshPromise: pendingRefresh.promise });
     h.cacheService.fetchAndCacheRatings = async () => page([rating(31)], { lastDocId: 'paged-cursor' });
     await h.manager.loadRatings();
     await h.manager.loadMoreRatings();
@@ -745,7 +771,74 @@ test('late authenticated feed cannot reopen the popup after logout', async h => 
     assert.equal(h.manager.ratings.length, 0);
 });
 
+test('an account let in before sees its kept list during the check, a stranger and a blocked one do not', async h => {
+    const approval = deferred();
+    h.userService.getUserProfile = () => approval.promise;
+    h.cacheService.getCachedRatingsWithBackgroundRefresh = async () => page([rating(41)]);
+    h.state.user = null; // Firebase has not confirmed the sign-in yet
+    h.window.AuthManager.getAuthData = async () => ({ user: { uid: 'viewer', displayName: 'Viewer' } });
+    h.manager.updateAuthUI(false, null);
+
+    delete h.window.chrome.storage.local.store.user_profile_viewer;
+    void h.manager.initializeUI();
+    await settle();
+    assert.equal(h.document.getElementById('rating-41'), null);
+    assert.equal(h.manager.elements.mainContent.style.display, 'none');
+
+    h.window.chrome.storage.local.store.user_profile_viewer = { displayName: 'Viewer' };
+    void h.manager.initializeUI();
+    await settle();
+    const card = h.document.getElementById('rating-41');
+    assert.ok(card, 'the kept list is on screen');
+    assert.ok(card.querySelector('.rating-menu-btn'), 'own ratings keep their menu');
+    assert.equal(h.manager.elements.authSection.style.display, 'none');
+
+    approval.resolve({ approvalStatus: 'rejected' });
+    await settle();
+    await settle();
+    assert.equal(h.manager.elements.mainContent.style.display, 'none');
+    assert.equal(h.document.getElementById('rating-41'), null);
+    assert.equal(h.window.chrome.storage.local.store.user_profile_viewer, undefined, 'the next opening waits for the check');
+});
+
+test('a check without an answer leaves an account that is in where it is', async h => {
+    h.userService.getUserProfile = async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); };
+    assert.equal(await h.manager.validateUserApproval('viewer'), true);
+    h.manager.updateAuthUI(false, null);
+    assert.equal(await h.manager.validateUserApproval('viewer'), false);
+    assert.equal(h.manager.elements.approvalStatusTitle.textContent, h.window.i18n.get('popup.approval.unavailable_title'));
+});
+
+test('a refresh touches only the cards that say something else, and an open menu stays', async h => {
+    const refresh = deferred();
+    const poster = 'https://images.example.test/42.jpg';
+    const film = { kinopoiskId: 42, name: 'Film 42', posterUrl: poster };
+    h.cacheService.getCachedRatingsWithBackgroundRefresh = async () =>
+        page([rating(42, { movie: film }), rating(43), rating(44)], { refreshPromise: refresh.promise });
+    await h.manager.loadRatings();
+    const cards = Object.fromEntries([42, 43].map(id => [id, h.document.getElementById(`rating-${id}`)]));
+    cards[42].querySelector('.rating-menu-btn').click();
+    const picture = cards[42].querySelector('.rating-poster');
+    let drawn = 0;
+    new h.window.MutationObserver(changes => { drawn += changes.length; }).observe(cards[43], { childList: true, subtree: true, attributes: true });
+    picture.src = 'about:blank#loaded';
+    refresh.resolve(page([rating(45), rating(42, { movie: film, rating: 5 }), rating(43)], { hasMore: true, lastDocId: 'fresh' }));
+    await settle();
+    assert.deepEqual([...h.document.querySelectorAll('.rating-item')].map(card => card.id), ['rating-45', 'rating-42', 'rating-43']);
+    assert.equal(h.document.getElementById('rating-42'), cards[42]);
+    assert.equal(cards[42].querySelector('.score-value').textContent, '5');
+    assert.equal(picture.src, 'about:blank#loaded', 'a picture that is there is not asked for again');
+    assert.equal(h.document.getElementById('rating-43'), cards[43]);
+    assert.equal(drawn, 0);
+    assert.equal(h.document.getElementById('popup-menu-42').hidden, false);
+    assert.equal(h.document.getElementById('popup-menu-44'), null);
+    assert.equal(h.manager.lastDocId, 'fresh');
+    assert.equal(h.manager.hasMore, true);
+});
+
 test('late approval of a previous sign-in cannot reopen content after a sign-out event', async h => {
+    h.manager.updateAuthUI(false, null);
+    h.state.user = { uid: 'newcomer', displayName: 'Newcomer' };
     const approval = deferred();
     h.userService.getUserProfile = () => approval.promise;
     let loads = 0;
@@ -777,6 +870,74 @@ test('failed approval lookup leaves content blocked while approved and legacy pr
     assert.equal(await h.manager.validateUserApproval('viewer'), true);
     h.userService.getUserProfile = async () => ({ displayName: 'Legacy profile' });
     assert.equal(await h.manager.validateUserApproval('viewer'), true, 'supported legacy profiles remain usable');
+});
+
+/** A signed-out popup whose Firebase announces a sign-in before the call answers, as the real one does. */
+function signInWith(h, signIn) {
+    h.manager.setupAuthStateListener();
+    h.state.user = null;
+    h.manager.updateAuthUI(false, null);
+    const enter = async () => {
+        h.state.user = await signIn();
+        h.window.dispatchEvent(new h.window.CustomEvent('authStateChanged', { detail: { user: h.state.user, isAuthenticated: true } }));
+        await settle();
+        return h.state.user;
+    };
+    h.window.firebaseManager.signInWithGoogle = enter;
+    h.window.firebaseManager.signInWithEmail = enter;
+    let loads = 0;
+    h.manager.loadRatings = async () => { loads++; };
+    return () => loads;
+}
+
+test('a Google sign-in opens the list once and leaves the profile as it is', async h => {
+    const loads = signInWith(h, async () => ({ uid: 'viewer', displayName: 'Google Name', email: 'viewer@example.test' }));
+    await h.manager.handleGoogleLogin();
+    assert.equal(loads(), 1);
+    assert.equal(h.manager.activeUserId, 'viewer');
+    assert.equal(h.manager.elements.authSection.style.display, 'none');
+    assert.equal(h.manager.elements.googleLoginBtn.disabled, false);
+});
+
+test('a newcomer from Google sees that the request is waiting, not a failed check', async h => {
+    const loads = signInWith(h, async () => ({ uid: 'newcomer', displayName: 'New Viewer', email: 'new@example.test' }));
+    h.userService.getUserProfile = async () => null;
+    h.userService.ensureUserProfile = async () => ({ profile: { approvalStatus: 'pending' }, created: true });
+    await h.manager.handleGoogleLogin();
+    assert.equal(loads(), 0);
+    assert.equal(h.manager.elements.approvalStatusTitle.textContent, h.window.i18n.get('popup.approval.pending_registered_title'));
+    assert.equal(h.state.user, null, 'a waiting account is signed out');
+});
+
+test('a sign-in that failed speaks in the language of the popup, and a closed Google window says nothing', async h => {
+    const message = h.manager.elements.authErrorMessage;
+    signInWith(h, async () => { throw Object.assign(new Error('The user did not approve access.'), { code: 'auth/popup-closed-by-user' }); });
+    await h.manager.handleGoogleLogin();
+    assert.equal(message.textContent, '');
+
+    signInWith(h, async () => { throw new Error('Email sign-in failed: Firebase', { cause: { code: 'auth/invalid-credential' } }); });
+    h.manager.elements.loginEmail.value = 'viewer@example.test';
+    h.manager.elements.loginPassword.value = 'wrong';
+    await h.manager.handleEmailLogin({ preventDefault() {} });
+    assert.equal(h.manager.elements.loginPasswordError.textContent, h.window.i18n.get('popup.auth.invalid_credentials'));
+
+    signInWith(h, async () => { throw Object.assign(new Error('Email sign-in failed'), { cause: { code: 'auth/network-request-failed' } }); });
+    await h.manager.handleEmailLogin({ preventDefault() {} });
+    assert.equal(h.manager.elements.loginPasswordError.textContent, '', 'the password is not to blame');
+    assert.equal(message.textContent, h.window.i18n.get('popup.auth.network_error'));
+});
+
+test('an account without a profile gets one when its owner presses the check again', async h => {
+    let created = 0;
+    h.userService.getUserProfile = async () => null;
+    h.userService.ensureUserProfile = async () => { created++; return { profile: { approvalStatus: 'pending' }, created: true }; };
+    assert.equal(await h.manager.validateUserApproval('viewer'), false);
+    assert.equal(created, 0, 'opening the popup creates nothing');
+    h.manager.elements.approvalBackToLoginBtn.click();
+    await settle();
+    await settle();
+    assert.equal(created, 1);
+    assert.equal(h.manager.elements.approvalStatusTitle.textContent, h.window.i18n.get('popup.approval.pending_registered_title'));
 });
 
 async function main() {

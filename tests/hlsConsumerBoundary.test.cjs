@@ -19,6 +19,7 @@ function method(window, file, start, end, name) {
     const w = dom.window;
     try {
         w.eval(read('src/shared/services/parsers/BaseParserService.js'));
+        w.eval(read('src/shared/services/parsers/NativeStreamParser.js'));
         w.eval(read('src/shared/services/parsers/AnimeGoParser.js'));
         const Parser = w.eval('(class extends BaseParserService { constructor() { super({id:"test",name:"test",baseUrl:"https://example.com"}); } getPlayerType() { return "video"; } })');
         const parser = new Parser();
@@ -57,7 +58,7 @@ function method(window, file, start, end, name) {
         host.innerHTML = '<video></video>';
         const anime = new w.AnimeGoParser();
         const state = { stream: sources[0], options: {}, mountSources: sources, mountOptions: { __animegoResolvedSources: true } };
-        host.__animegoNativeState = state;
+        host.__nativeStreamState = state;
         delete w.HlsPlaybackFactory;
         assert.equal(anime.swapNativeStream(host, state), false);
         assert.equal(host.querySelector('video'), null, 'unsupported AnimeGo HLS falls back');
@@ -67,7 +68,7 @@ function method(window, file, start, end, name) {
         const swapVideo = host.querySelector('video');
         let swapPlayCalls = 0;
         swapVideo.play = () => { swapPlayCalls++; return Promise.resolve(); };
-        host.__animegoNativeState = state;
+        host.__nativeStreamState = state;
         w.HlsPlaybackFactory = {
             create(video, url, options) {
                 const instance = { destroy() {} };
@@ -76,21 +77,22 @@ function method(window, file, start, end, name) {
             }
         };
         assert.equal(anime.swapNativeStream(host, state, { startAt: 10, play: true }), true);
-        const staleRestore = swapVideo._animegoRestoreMetadata;
+        const staleRestore = swapVideo._streamRestore;
         state.stream = { ...sources[0], url: 'https://cloud.solodcdn.com/b.m3u8' };
         assert.equal(anime.swapNativeStream(host, state, { startAt: 20, play: false }), true);
-        const currentRestore = swapVideo._animegoRestoreMetadata;
+        const currentRestore = swapVideo._streamRestore;
         assert.notEqual(currentRestore, staleRestore);
         staleRestore();
-        assert.equal(swapVideo._animegoRestoreMetadata, currentRestore, 'stale invocation cannot clear current restore');
+        assert.equal(swapVideo._streamRestore, currentRestore, 'stale invocation cannot clear current restore');
         swapVideo.dispatchEvent(new w.Event('loadedmetadata'));
         assert.equal(swapVideo.currentTime, 20, 'latest stream owns resume position');
         assert.equal(swapPlayCalls, 0, 'superseded play:true cannot resume latest play:false stream');
-        assert.equal(swapVideo._animegoRestoreMetadata, null, 'invoked restore releases its video reference');
+        assert.equal(swapVideo._streamRestore, null, 'invoked restore releases its video reference');
         swapVideo.currentTime = 25;
         swapVideo.dispatchEvent(new w.Event('loadedmetadata'));
         assert.equal(swapVideo.currentTime, 25, 'metadata restoration runs once');
 
+        w.say = (key, fallback) => fallback; // PlayerHost.js's own helper over PlayerLocale
         const render = w.eval(`({${getMovieDetailsMethod('renderCustomPlayer')}}).renderCustomPlayer`);
         const torrent = { sessionId: 'owned', preferHls: true, hlsUrl: sources[0].url };
         let pending;
@@ -125,12 +127,10 @@ function method(window, file, start, end, name) {
         assert.equal(host.querySelector('video').hasAttribute('src'), false, 'unsupported HLS never sets a native src');
         for (const invalidate of [
             () => { movie.sourceSwitchRequestId++; },
-            () => { movie.torrentRequestId++; },
             () => { movie.torrentPlaybackSession.sessionId = 'changed'; },
             () => { movie.torrentPlaybackSession.hlsUrl = 'http://127.0.0.1:3000/changed.m3u8'; },
         ]) {
             movie.sourceSwitchRequestId = 1;
-            movie.torrentRequestId = 1;
             movie.torrentPlaybackSession = { ...torrent };
             const staleRender = render.call(movie, sources[0].url, true);
             invalidate();
@@ -138,6 +138,27 @@ function method(window, file, start, end, name) {
             await staleRender;
         }
         assert.equal(profiles.length, 2, 'request or in-place session changes invalidate delayed mounts');
+
+        // The panel's own request changes with every closing and every search in it.
+        movie.torrentRequestId = 1;
+        movie.torrentPlaybackSession = { ...torrent };
+        let isCurrent;
+        w.HlsPlaybackFactory.create = (video, url, options) => {
+            const instance = { on() {} };
+            isCurrent = options.isCurrent;
+            w.Hls = { Events: {} };
+            options.beforeLoad(instance);
+            return instance;
+        };
+        const kept = render.call(movie, sources[0].url, true);
+        movie.torrentRequestId++;
+        pending();
+        await kept;
+        assert.equal(isCurrent?.(), true, 'a torrent panel closed before the first picture leaves the start alone');
+        movie.torrentRequestId++;
+        assert.equal(isCurrent(), true, 'and closed during the film it leaves the recovery alone');
+        movie.torrentPlaybackSession = null;
+        assert.equal(isCurrent(), false);
 
         const initGhost = method(w, 'src/shared/services/player/PlayerGhostPreview.js', '    _initSource(url) {', '    // ─── UI', '_initSource');
         const protectedConfig = { loader: class { static movieExtensionPolicyLoader = true; } };

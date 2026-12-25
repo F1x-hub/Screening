@@ -30,7 +30,7 @@
 | Background | `src/background/background.js` | Service Worker — сеть, авторизация, токены |
 | Popup | `src/popup/` | Главный popup расширения |
 | Pages | `src/pages/` | search, ratings, watchlist, bookmarks, movie-details, calendar, random, profile, admin |
-| Content Scripts | `content-scripts/` | Инъекции в HDRezka, Ex-Fs, Zfilms, Kinogo, Rutube, Kinopoisk, IMDb |
+| Content Scripts | `content-scripts/` | Инъекции в Ex-Fs, Zfilms, Kinogo, Rutube, Kinopoisk, IMDb |
 | Shared | `src/shared/` | Компоненты, сервисы, утилиты, Firebase |
 
 ### Модульная система (критически важно)

@@ -254,6 +254,10 @@ body {
     overflow-wrap: anywhere;
 }
 
+.cmc-title > a,
+.cmc-title > a:hover { color: inherit; }
+.cmc-title > a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
 .cmc-header .cmc-subtitle {
     grid-column: 1;
     margin: 0;
@@ -264,10 +268,7 @@ body {
 .cmc-reload-btn svg {
     width: 16px;
     height: 16px;
-    transition: transform var(--motion-duration-slow) var(--motion-ease-out);
 }
-
-.cmc-reload-btn.is-rolling svg { transform: rotate(360deg); }
 
 .random-kbd {
     display: inline-grid;
@@ -466,6 +467,7 @@ body {
 }
 
 .pool-list-item {
+    position: relative;
     display: grid;
     grid-template-columns: 48px minmax(0, 1fr) auto;
     align-items: center;
@@ -475,6 +477,15 @@ body {
 
 .pool-list-item + .pool-list-item { border-top: 1px solid var(--ui-color-border); }
 .pool-list-item:hover { background: var(--ui-color-surface-muted); }
+
+/* The film's link covers its row (.card-link); what does something else stands above it. */
+.pool-list-item:has(> .pool-list-item-meta > .card-link) :is(img[src], .tag, .marathon-history-score, .icon-btn, .btn) {
+    position: relative;
+    z-index: 2;
+}
+
+/* The list clips what stands outside a row. */
+.pool-list-item .card-link:focus-visible::after { outline-offset: -2px; }
 
 .pool-list-item img {
     width: 48px;
@@ -501,7 +512,13 @@ body {
     text-decoration: none;
 }
 
-a:is(.pool-list-item-title, .pool-result-title, .marathon-current-movie-link):hover {
+a.pool-result-title {
+    margin-block: -6px;
+    padding-block: 6px;
+}
+
+a:is(.pool-result-title, .marathon-current-movie-link):hover,
+.card-link:hover > .pool-list-item-title {
     text-decoration: underline;
     text-underline-offset: 3px;
 }
@@ -542,8 +559,6 @@ a:is(.pool-list-item-title, .pool-result-title, .marathon-current-movie-link):ho
 .pool-list-item-remove:hover:not(:disabled) { color: var(--ui-color-danger-text); }
 
 /* ── Marathon ── */
-.marathon-list-item { cursor: var(--cursor-pointer, pointer); }
-.marathon-list-item:focus-visible { outline-offset: -2px; }
 .marathon-list-item.is-resolved .marathon-item-poster { opacity: 0.6; }
 
 .marathon-item-poster {
@@ -570,13 +585,7 @@ img.marathon-item-poster--unavailable {
     min-width: 0;
 }
 
-.marathon-round-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-sm);
-    margin: 0;
-}
+.marathon-round-title { margin: 0; }
 
 .marathon-round-sub,
 .marathon-round-notice,
@@ -588,33 +597,34 @@ img.marathon-item-poster--unavailable {
     line-height: 1.5;
 }
 
+/* The way of a round: words along a line, nothing to press. */
 .marathon-steps {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    row-gap: 4px;
     margin: 0;
     padding: 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
     list-style: none;
 }
 
 .marathon-steps li {
     display: inline-flex;
     align-items: center;
-    box-sizing: border-box;
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface-muted);
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
+}
+
+.marathon-steps li + li::before {
+    content: "";
+    width: 20px;
+    height: 1px;
+    margin-inline: 10px;
+    background: var(--ui-color-border-hover);
 }
 
 .marathon-steps li[aria-current] {
-    border-color: var(--ui-color-inverse);
-    background: var(--ui-color-inverse);
-    color: var(--ui-color-on-inverse);
+    color: var(--ui-color-content);
+    font-weight: 600;
 }
 
 .marathon-own {
@@ -927,7 +937,7 @@ img.marathon-item-poster--unavailable {
     left: 50%;
     width: clamp(72px, 19.5%, 124px);
     aspect-ratio: 1;
-    transform: translate(-50%, -50%);
+    translate: -50% -50%;
     border: 2px solid var(--ui-color-content);
     border-radius: var(--radius-circle);
     background: var(--ui-color-surface);
@@ -942,11 +952,10 @@ img.marathon-item-poster--unavailable {
 }
 
 .roll-wheel-center:hover:not(:disabled) {
-    transform: translate(-50%, -50%) scale(1.04);
+    transform: scale(1.04);
     background: var(--ui-color-surface-muted);
 }
 
-.roll-wheel-center:active:not(:disabled) { transform: translate(-50%, -50%) scale(0.96); }
 .roll-wheel-center:disabled { cursor: var(--cursor-default, default); }
 
 .roll-footer {
@@ -1050,7 +1059,7 @@ img.marathon-item-poster--unavailable {
 
 /* The row keeps its place while it is empty, so the wheel does not jump when it stops. */
 .roll-actions[hidden] {
-    display: flex;
+    display: flex !important;
     visibility: hidden;
 }
 
@@ -1074,7 +1083,7 @@ img.marathon-item-poster--unavailable {
     .config-grid { grid-template-columns: minmax(0, 1fr); }
     .config-header { padding-inline-start: 20px; }
     .config-title-wrapper { flex-wrap: wrap; gap: 2px var(--space-smd); }
-    .config-summary { flex-basis: 100%; }
+    .config-summary { flex-basis: 100%; white-space: normal; }
 
     .random-result { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: var(--space-lg); }
     .random-result > .cmc-watch-btn { grid-column: 1; justify-self: stretch; }
@@ -1096,6 +1105,5 @@ img.marathon-item-poster--unavailable {
     .roll-winner-card,
     .roll-ticker-title.is-tense { animation: none; }
     .roll-wheel-stage { transform: none; transition: none; }
-    .cmc-reload-btn.is-rolling svg { transform: none; }
     .config-toggle .icon-chevron { transition: none; }
 }

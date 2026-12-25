@@ -70,6 +70,23 @@ test('a source that has answered lets the choice go on, whether or not it has th
     assert.equal(await choice, 'parser:exfs');
 });
 
+test('an answer wakes the wait at once and goes into the list', async t => {
+    const { dom, w, page } = watchPage();
+    t.after(() => dom.window.close());
+    w.setTimeout = () => 0; // no timer ever fires: only an answer can go on
+    page.probeSourceAvailability();
+    page.populateSourceSelector = () => {
+        page.elements.sourceButtonsContainer.innerHTML = [...page.sourceAvailability]
+            .map(([id]) => `<button class="source-btn" data-value="parser:${id}"></button>`).join('');
+    };
+    const choice = page.resolveWatchSource();
+    await sleep(0);
+    page.sourceAvailability.set('kinogo', 'found');
+    page.onSourceAnswer();
+    assert.equal(await choice, 'parser:kinogo');
+    assert.equal(page.onSourceAnswer, null);
+});
+
 test('Rutube ranks after the rest for a film, and a remembered source needs no wait at all', async t => {
     const { dom, page, report } = watchPage();
     t.after(() => dom.window.close());
@@ -258,7 +275,7 @@ test('the last source\'s request guard does not refuse the next source\'s video'
     cleaner._test.teardownActiveWrapper();
 });
 
-test('a position read while preloading belongs to that episode, not the next one', async () => {
+test('the selection says where a preloaded source starts, not the position read while preloading', async () => {
     const window = { location: { search: '?movieId=404900', origin: 'chrome-extension://test' }, addEventListener() {} };
     const context = vm.createContext({ window, document: { addEventListener() {} }, URLSearchParams, setTimeout, clearTimeout, console: silent,
         firebaseManager: { isAuthReady: true, waitForAuthReady: async () => {} }, chrome: { storage: { local: { get: async () => ({}) } } } });
@@ -281,7 +298,7 @@ test('a position read while preloading belongs to that episode, not the next one
     assert.equal(rendered.at(-1), 0, 'the next episode opens at its start');
     selection = { seasonNumber: 1, episodeNumber: 2, initialTimestamp: 0 };
     await manager.mountPlayer('seasonvar', '404900');
-    assert.equal(rendered.at(-1), 60, 'the resumed episode keeps its position');
+    assert.equal(rendered.at(-1), 0, '«Серию с начала»');
     selection = { seasonNumber: 1, episodeNumber: 3, initialTimestamp: 90 };
     await manager.mountPlayer('seasonvar', '404900');
     assert.equal(rendered.at(-1), 90, 'a position asked for by the selection wins');

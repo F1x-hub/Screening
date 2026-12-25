@@ -142,7 +142,8 @@ function installMotionRecorder() {
                 for (const [name, selector] of Object.entries(targets)) items[name] = sample(selector);
                 current.frames.push({ t: round(time - current.startedAt), items });
                 for (const animation of document.getAnimations()) {
-                    if (animation.playState !== 'running' || !animation.effect?.getKeyframes) continue;
+                    // Only what time moves: the fading edges of the tabs follow scrolling and never end.
+                    if (animation.playState !== 'running' || animation.timeline !== document.timeline || !animation.effect?.getKeyframes) continue;
                     const target = describe(animation.effect.target);
                     for (const keyframe of animation.effect.getKeyframes()) {
                         for (const property of Object.keys(keyframe)) {

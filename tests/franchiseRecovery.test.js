@@ -74,7 +74,7 @@ const document = dom.window.document;
 const register = document.addEventListener.bind(document);
 document.addEventListener = (type, ...args) => { if (type !== 'DOMContentLoaded') register(type, ...args); };
 i18n.currentLocale = 'ru';
-const context = vm.createContext({ window: dom.window, document, console, i18n, FranchiseService, setTimeout, clearTimeout, URLSearchParams });
+const context = vm.createContext({ window: dom.window, document, console, i18n, FranchiseService, Utils: require('../src/shared/utils/Utils.js'), setTimeout, clearTimeout, URLSearchParams });
 vm.runInContext(readMovieDetailsFiles().map(file => file.source.replace(/^import .*;\r?$/gm, '')).join('\n'), context);
 const manager = Object.create(context.window.MovieDetailsManager.prototype);
 const movie = { kinopoiskId: 838, tmdbId: 557, name: 'Spider-Man', collection: { tmdbId: 556, name: 'Spider-Man (Collection)' },

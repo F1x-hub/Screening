@@ -54,6 +54,7 @@ class MovieDetailsPlayerSurface {
         try {
             container.querySelectorAll('video').forEach(video => {
                 try {
+                    video._movieExtensionStopStallWatch?.();
                     video._movieExtensionHls?.destroy?.();
                     video._movieExtensionHls = null;
                 } catch { /* ignore */ }
@@ -107,7 +108,8 @@ class MovieDetailsPlayerSurface {
     /** @returns {boolean} false when the URL is rejected; a placeholder is shown instead. */
     mountFrame(url, options = {}) {
         if (MovieDetailsPlayerSurface.renderFrameInto(this.container, url, options)) return true;
-        this.showPlaceholder('Источник вернул некорректный адрес плеера');
+        const message = 'Источник прислал неверный адрес видео.';
+        this.showPlaceholder(globalThis.PlayerLocale?.t?.('source_bad_address', {}, message) || message);
         return false;
     }
 

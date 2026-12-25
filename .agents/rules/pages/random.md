@@ -3,7 +3,11 @@
 > Part of the subsystem reference. The index, the project layout and the cross-cutting rules
 > are in `.agents/rules/agent.md`.
 
-- Random: the personal pool is device-local (`RandomPoolService`). The marathon round is Firestore
+- Random: the personal pool is device-local (`RandomPoolService`); a film taken out offers «Отменить»
+  (`restoreMovie`, at its old place). Rows of the pool, of the marathon and of its history are links; a
+  row whose change is being saved is `aria-busy`, and the focus goes to the same control of the next
+  row. The page shows its own changes of the marathon before the server's list has them
+  (`_marathonPendingAdds`, `_marathonPendingRemovals`). The marathon round is Firestore
   `randomMarathons/current`, with admin actions in transactions; the function's `normalizePoster`
   matches the page's `PosterUrl` (`tests/randomMarathonFunction.test.cjs`).
 - Marathon history (`shared/utils/marathonHistory.js`) is counted on the client: items of every round

@@ -183,8 +183,9 @@
 .dl-select {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 32px;
+    height: 32px;
+    margin: -4px;
     cursor: var(--cursor-pointer, pointer);
 }
 

@@ -1,9 +1,12 @@
 const assert = require('assert');
+const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('vm');
 
 const { readMovieDetailsFiles, readMovieDetailsSource } = require('./helpers/movieDetailsSource.cjs');
 
 const source = readMovieDetailsSource();
+const playerLocale = fs.readFileSync(path.join(__dirname, '../src/shared/services/player/PlayerLocale.js'), 'utf8');
 
 function loadMovieDetailsManager({ elements = {}, globals = {}, quiet = false } = {}) {
     const listeners = new Map();
@@ -46,6 +49,7 @@ function loadMovieDetailsManager({ elements = {}, globals = {}, quiet = false } 
     context.globalThis = context;
 
     vm.createContext(context);
+    new vm.Script(playerLocale, { filename: 'PlayerLocale.js' }).runInContext(context);
     for (const { path: filename, source } of readMovieDetailsFiles()) {
         const executableSource = source.replace(/^import .*;\r?\n/gm, '');
         new vm.Script(executableSource, { filename }).runInContext(context);

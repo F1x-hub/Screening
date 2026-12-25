@@ -57,12 +57,16 @@ function fetchReturning(data, calls) {
             topResult: { global: { __typename: 'Film', id: 13421214, title: { russian: 'Тенцинг', original: 'Tenzing' }, rating: { kinopoisk: { value: null } }, productionYear: 2026 } },
             movies: [
                 { movie: { __typename: 'Film', id: 13421214, title: { russian: 'Тенцинг', original: 'Tenzing' }, productionYear: 2026 } },
-                { movie: { __typename: 'TvSeries', id: 77, title: { russian: 'Сериал', original: '' }, rating: { kinopoisk: { value: 7.84 } }, releaseYears: [{ start: 2019, end: 2021 }] } }
+                { movie: { __typename: 'TvSeries', id: 77, title: { russian: 'Сериал', original: '' }, rating: { kinopoisk: { value: 7.84 } }, releaseYears: [{ start: 2019, end: 2021 }],
+                    gallery: { posters: { kpVertical: { avatarsUrl: '//avatars.mds.yandex.net/get-kinopoisk-image/1/abc' }, hdVertical: { avatarsUrl: '//avatars.mds.yandex.net/get-ott/2/def' } } } } },
+                { movie: { __typename: 'Film', id: 78, title: { russian: 'Кинотеатр', original: '' }, productionYear: 2020,
+                    gallery: { posters: { kpVertical: null, hdVertical: { avatarsUrl: '//avatars.mds.yandex.net/get-ott/2/def' } } } } }
             ]
         } } }, calls) });
         assert.deepEqual(await service.searchMovies(' Тенцинг '), [
-            { id: 13421214, type: 'film', title: 'Тенцинг', originalTitle: 'Tenzing', year: 2026, kpRating: 0 },
-            { id: 77, type: 'series', title: 'Сериал', originalTitle: '', year: 2019, kpRating: 7.8 }
+            { id: 13421214, type: 'film', title: 'Тенцинг', originalTitle: 'Tenzing', year: 2026, posterUrl: '', kpRating: 0 },
+            { id: 77, type: 'series', title: 'Сериал', originalTitle: '', year: 2019, posterUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/1/abc/orig', kpRating: 7.8 },
+            { id: 78, type: 'film', title: 'Кинотеатр', originalTitle: '', year: 2020, posterUrl: 'https://avatars.mds.yandex.net/get-ott/2/def/orig', kpRating: 0 }
         ]);
         assert.equal(calls[0].body.variables.keyword, 'Тенцинг');
         assert.equal(calls[0].body.query, KinopoiskGraphqlService.SUGGEST_SEARCH_QUERY);
@@ -124,12 +128,11 @@ function fetchReturning(data, calls) {
             let requestedLimit = 0;
             host.graphqlService = { searchMovies: async (q, { limit }) => { requestedLimit = limit; return [{ id: 301, type: 'film' }, { id: 302, type: 'film' }]; } };
             host.scrapeSearchResultsOffscreen = async () => { pageScrapes++; return null; };
-            host.scrapeSearchResults = async () => { pageScrapes++; return null; };
             host.getMoviesByIdsBatch = async items => items.map(item => ({ id: item.id, kinopoiskId: item.id }));
-            const result = await host.searchMovies('матрица', 1, 20, { skipOffscreen: true, skipFetchScraper: true });
+            const result = await host.searchMovies('матрица', 1, 20, { skipOffscreen: true });
             assert.equal(result.searchSource, 'kinopoisk-graphql');
             assert.deepEqual(result.docs.map(movie => movie.id), [301, 302], 'Kinopoisk order is kept');
-            assert.equal(pageScrapes, 0, 'no hidden-page parsing when the network search answers');
+            assert.equal(pageScrapes, 0, 'no hidden page when the network search answers');
             assert.ok(requestedLimit >= 30, 'GraphQL asks for as many titles as the page scrape used to return');
 
             host.graphqlService = { searchMovies: async () => { throw new Error('the query is not allowed'); } };

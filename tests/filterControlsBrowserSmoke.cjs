@@ -65,6 +65,7 @@ async function main() {
             });
             window.firebaseManager = {
                 waitForAuthReady: async () => {},
+                getVisitor: async () => ({ uid: 'fixture-user', displayName: 'Fixture' }),
                 isAuthenticated: () => true,
                 getCurrentUser: () => ({ uid: 'fixture-user', displayName: 'Fixture' }),
                 onAuthStateChanged() {}
@@ -77,7 +78,7 @@ async function main() {
         await page.locator('.filter-range__fields .number-stepper__button').first().waitFor({ timeout: 10000 });
 
         const numericNames = await page.locator('.filter-range__fields input[type="number"]').evaluateAll(inputs => inputs.slice(0, 6).map(input => input.getAttribute('aria-label')));
-        assert.deepEqual(numericNames, ['Year Range: Min', 'Year Range: Max', 'Rating (Kinopoisk): Min', 'Rating (Kinopoisk): Max', 'Votes Count: Min', 'Votes Count: Max']);
+        assert.deepEqual(numericNames, ['Year range: Min', 'Year range: Max', 'Rating (Kinopoisk): Min', 'Rating (Kinopoisk): Max', 'Votes count: Min', 'Votes count: Max']);
 
         await page.locator('#yearFrom').focus();
         await page.keyboard.press('Tab');

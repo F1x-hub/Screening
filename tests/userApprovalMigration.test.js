@@ -113,6 +113,13 @@ class MockFirestore {
     batch() {
         return new MockBatch(this.getStore('users'));
     }
+
+    async runTransaction(change) {
+        const writes = [];
+        const result = await change({ get: ref => ref.get(), set: (ref, data) => { writes.push(() => ref.set(data)); } });
+        for (const write of writes) await write();
+        return result;
+    }
 }
 
 // -------------------------------------------------------------
@@ -158,6 +165,48 @@ class MockFirestore {
     assert.strictEqual(syncedApprovedProfile.approvalStatus, 'approved', 'createOrUpdateUserProfile must NOT overwrite existing approvalStatus');
 
     console.log('✅ UserService createOrUpdateUserProfile tests passed!');
+
+    // 4. A sign-in leaves the profile as its owner keeps it, whatever the Google account is called
+    const users = mockDb.getStore('users');
+    users.set('owner_1', { displayName: 'Имя Из Профиля', photoURL: 'https://example.com/mine.png', approvalStatus: 'approved' });
+    const kept = await userService.ensureUserProfile({ uid: 'owner_1', displayName: 'Google Name', photoURL: 'https://example.com/google.png', email: 'owner@example.com' });
+    assert.strictEqual(kept.created, false);
+    assert.strictEqual(kept.profile.displayName, 'Имя Из Профиля');
+    assert.deepStrictEqual(users.get('owner_1'), { displayName: 'Имя Из Профиля', photoURL: 'https://example.com/mine.png', approvalStatus: 'approved' });
+
+    // 5. A newcomer gets one, waiting for the approval
+    const fresh = await userService.ensureUserProfile({ uid: 'newcomer_1', displayName: null, email: 'some.body@example.com' });
+    assert.strictEqual(fresh.created, true);
+    assert.strictEqual(fresh.profile.approvalStatus, 'pending');
+    assert.strictEqual(users.get('newcomer_1').displayName, 'some.body');
+    assert.strictEqual((await userService.getUserProfile('newcomer_1')).displayName, 'some.body', 'the next read knows it');
+
+    // An approval given meanwhile lets the person in at the next press, without a reload of the page
+    users.set('newcomer_1', { ...users.get('newcomer_1'), approvalStatus: 'approved' });
+    assert.strictEqual((await userService.ensureUserProfile({ uid: 'newcomer_1' })).profile.approvalStatus, 'approved');
+
+    // 6. A profile that another page has written meanwhile is not replaced
+    const readTogether = userService.db.collection('users').doc('racing_1').get();
+    userService.getUserProfile = async () => {
+        assert.strictEqual((await readTogether).exists, false);
+        users.set('racing_1', { displayName: 'Имя Фамилия', approvalStatus: 'pending' });
+        return null;
+    };
+    const raced = await userService.ensureUserProfile({ uid: 'racing_1', displayName: null, email: 'racing@example.com' });
+    assert.strictEqual(raced.created, false);
+    assert.strictEqual(users.get('racing_1').displayName, 'Имя Фамилия');
+    delete userService.getUserProfile;
+
+    // 7. A read that failed creates nothing
+    const offline = new UserService({ db: {
+        collection: () => ({ doc: () => ({ get: async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } }) }),
+        runTransaction: async () => assert.fail('nothing may be written')
+    } });
+    const reportError = console.error;
+    console.error = () => {};
+    await assert.rejects(offline.ensureUserProfile({ uid: 'owner_1' }), { code: 'unavailable' });
+    console.error = reportError;
+    console.log('✅ UserService ensureUserProfile tests passed!');
 })();
 
 // -------------------------------------------------------------

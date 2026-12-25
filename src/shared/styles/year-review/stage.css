@@ -258,7 +258,6 @@
 }
 
 .yr-story.is-paused .yr-paused { display: block; }
-.yr-layer .btn--pending svg { visibility: hidden; }
 
 /* The waiting stage: nothing to page through yet. */
 .yr-layer.is-pending :is(.yr-tap, .yr-side, .yr-progress, [data-pause]) { display: none; }

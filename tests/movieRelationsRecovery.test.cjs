@@ -3,6 +3,7 @@ const KinopoiskService = require('../src/shared/services/KinopoiskService.js');
 const MediaAggregatorService = require('../src/shared/services/MediaAggregatorService.js');
 const MovieCacheService = require('../src/shared/services/MovieCacheService.js');
 const { createHarness } = require('./movieDetailsHeroContinue.test.cjs');
+const lightReads = require('./helpers/lightReads.cjs');
 async function main() {
     global.KINOPOISK_CONFIG = { CACHE_DURATION: 24 * 60 * 60 * 1000, ENDPOINTS: { MOVIE: '/movie' } };
     const kp = Object.create(KinopoiskService.prototype);
@@ -63,10 +64,14 @@ async function main() {
         async set(values) { Object.assign(storage, structuredClone(values)); }
     } } };
     let firestoreWrites = 0;
-    const cache = new MovieCacheService({ db: { collection: () => ({ doc: () => ({
-        get: async () => ({ exists: true, id: '401152', data: () => old }),
-        set: () => { firestoreWrites++; throw Error('forbidden'); }
-    }) }) } });
+    const database = set => {
+        const document = { exists: true, id: '401152', data: () => old };
+        return lightReads({ collection: () => ({
+            doc: () => ({ get: async () => document, set }),
+            where: () => ({ get: async () => ({ docs: [document] }) })
+        }) });
+    };
+    const cache = new MovieCacheService(database(() => { firestoreWrites++; throw Error('forbidden'); }));
     let requests = 0;
     const aggregator = new MediaAggregatorService({
         movieCacheService: cache,
@@ -92,10 +97,7 @@ async function main() {
     old.rating = { kp: 9, imdb: 8.8 };
     global.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'server-time' } } };
     let metadataWrite;
-    const ratedCache = new MovieCacheService({ db: { collection: () => ({ doc: () => ({
-        get: async () => ({ exists: true, id: '401152', data: () => old }),
-        set: async (payload, options) => { firestoreWrites++; metadataWrite = { payload, options }; }
-    }) }) } });
+    const ratedCache = new MovieCacheService(database(async (payload, options) => { firestoreWrites++; metadataWrite = { payload, options }; }));
     const ratedAggregator = new MediaAggregatorService({ movieCacheService: ratedCache,
         kinopoiskService: { getMovieById: async () => ({ ...normalized, rating: { kp: 5, imdb: 6 }, votes: { kp: 1, imdb: 2 } }) },
         tmdbService: { isConfigured: () => false } });

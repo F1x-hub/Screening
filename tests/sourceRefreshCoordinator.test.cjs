@@ -14,6 +14,7 @@ const input = extra => ({ identity, status: 403, resource: 'manifest', refresh: 
     const request = input({ refresh: async () => { count++; await gate.promise; return true; } });
     const first = coordinator.run(request);
     const second = coordinator.run(request);
+    for (let waited = 0; waited < 200 && !count; waited++) await new Promise(resolve => setTimeout(resolve, 5));
     await new Promise(resolve => setTimeout(resolve, 15));
     assert.equal(count, 1, 'same identity/generation uses one refresh');
     gate.resolve();

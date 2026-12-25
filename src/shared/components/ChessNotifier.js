@@ -2,8 +2,7 @@ import { t } from '../games/gamesI18n.js';
 import { BattleshipNotifier } from './BattleshipNotifier.js';
 
 /**
- * Chess news on every extension page except the chess page: a challenge or a
- * rematch, an opponent who accepted your game, your move, a draw offer. The
+ * Chess news on every extension page: a challenge or a rematch, an opponent who accepted your game, your move, a draw offer. The
  * same notices and storage rules as Battleship (BattleshipNotifier), fed by the
  * player's own `chessPlayers/{uid}` document.
  */

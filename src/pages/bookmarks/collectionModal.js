@@ -39,6 +39,7 @@ export function openCollectionModal({ collection = null, collectionService, t })
     const isEdit = Boolean(collection);
     const dialog = document.createElement('dialog');
     dialog.className = 'modal bm-dialog';
+    dialog.setAttribute('closedby', 'any');
     dialog.setAttribute('aria-labelledby', 'bmDialogTitle');
     dialog.innerHTML = `
         <form method="dialog" class="bm-dialog__form">
@@ -46,7 +47,7 @@ export function openCollectionModal({ collection = null, collectionService, t })
                 <h2 class="modal-title" id="bmDialogTitle">${escape(isEdit ? t('bookmarks.collection_modal.edit_title', 'Коллекция') : t('bookmarks.collection_modal.create_title', 'Новая коллекция'))}</h2>
                 <button type="button" class="modal-close" data-close aria-label="${escape(t('bookmarks.collection_modal.close', 'Закрыть'))}">${window.Icons?.CLOSE || '×'}</button>
             </header>
-            <div class="modal-body bm-dialog__body">
+            <div class="modal-body modal-body--form">
             <label class="form-group">
                 <span class="form-label">${escape(t('bookmarks.collection_modal.name', 'Название'))}</span>
                 <input class="form-input" type="text" name="name" maxlength="50" required autocomplete="off"
@@ -58,7 +59,7 @@ export function openCollectionModal({ collection = null, collectionService, t })
                 <span class="form-label">${escape(t('bookmarks.collection_modal.icon', 'Иконка'))}</span>
                 <div class="bm-icons" role="radiogroup" aria-label="${escape(t('bookmarks.collection_modal.icon', 'Иконка'))}"></div>
             </div>
-            <p class="bm-dialog__error" role="alert" hidden></p>
+            <p class="form-error" role="alert" hidden></p>
             </div>
             <footer class="modal-footer">
                 <button type="button" class="btn" data-close>${escape(t('bookmarks.collection_modal.cancel', 'Отмена'))}</button>
@@ -70,7 +71,7 @@ export function openCollectionModal({ collection = null, collectionService, t })
     const form = dialog.querySelector('form');
     const nameInput = form.elements.name;
     const counter = dialog.querySelector('[data-count]');
-    const errorLine = dialog.querySelector('.bm-dialog__error');
+    const errorLine = dialog.querySelector('.form-error');
     const iconsGrid = dialog.querySelector('.bm-icons');
 
     // Buttons point into this list by index: SVG markup does not survive a round trip
@@ -114,9 +115,8 @@ export function openCollectionModal({ collection = null, collectionService, t })
         let result = null;
         const close = () => dialog.close();
         dialog.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', close));
-        dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
         dialog.addEventListener('close', () => {
-            dialog.remove();
+            Utils.removeAfterExit(dialog);
             resolve(result);
         });
 
@@ -139,8 +139,9 @@ export function openCollectionModal({ collection = null, collectionService, t })
                 }
                 close();
             } catch (error) {
-                console.error('Bookmarks: could not save the collection', error);
-                errorLine.textContent = /already exists/i.test(error?.message || '')
+                const taken = /already exists/i.test(error?.message || '');
+                if (!taken) console.error('Bookmarks: could not save the collection', error);
+                errorLine.textContent = taken
                     ? t('bookmarks.collection_modal.duplicate', 'Коллекция с таким названием уже есть')
                     : t('bookmarks.collection_modal.save_error', 'Не удалось сохранить коллекцию');
                 errorLine.hidden = false;

@@ -155,6 +155,12 @@ vm.runInContext(fs.readFileSync(new URL('../src/shared/utils/Utils.js', import.m
 const utilsStub = {
     selectRussianPlural: utilsContext.module.exports.selectRussianPlural,
     formatCompactNumber: utilsContext.module.exports.formatCompactNumber,
+    formatDecimal: utilsContext.module.exports.formatDecimal,
+    filmTitles: utilsContext.module.exports.filmTitles,
+    formatGenres: utilsContext.module.exports.formatGenres,
+    formatMoney: utilsContext.module.exports.formatMoney,
+    pictureAt: utilsContext.module.exports.pictureAt,
+    resolveTmdbImageUrl: utilsContext.module.exports.resolveTmdbImageUrl,
     createPageStateManager: () => ({}),
     escapeHtml: escapeHtmlHelper,
     normalizeRatingComment: (v) => (typeof v === 'string' ? v.trim() : ''),
@@ -186,7 +192,9 @@ const context = vm.createContext({
     Event: class {}
 });
 
+vm.runInContext(fs.readFileSync(new URL('../src/shared/components/MovieCard.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/MetaRenderer.js', import.meta.url), 'utf8'), context);
+vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/UserRatingsPanel.js', import.meta.url), 'utf8'), context);
 vm.runInContext(source, context);
 
 const MovieDetailsManager = context.window.MovieDetailsManager;
@@ -220,11 +228,13 @@ const htmlPendingProvider = manager.createDetailedMovieCard({
     votes: { kp: 3663, imdb: 0 }
 });
 assert(!htmlPendingProvider.includes('rating-item-large kp rating-item-large--loading'), '0. A known KP rating does not wait for IMDb');
-assert(htmlPendingProvider.includes('>5.9</span>'), '0. The known KP rating is on the tile');
+assert(htmlPendingProvider.includes('>5,9</span>'), '0. The known KP rating is on the tile');
 assert(htmlPendingProvider.includes('rating-item-large imdb rating-item-large--loading'), '0. IMDb alone waits behind a skeleton');
-assert.equal((htmlPendingProvider.match(/rating-value--skeleton/g) || []).length, 1, '0. Only the provider still being looked for has a skeleton');
+// The third tile waits for the reviews of «Сеанс», which come on their own.
+const waitingTiles = html => [...html.matchAll(/class="rating-item-large (\w+)(?:(?!rating-item-large ).)*?rating-value--skeleton/gs)].map(([, tile]) => tile);
+assert.deepEqual(waitingTiles(htmlPendingProvider), ['imdb', 'viewers'], '0. Only the provider still being looked for has a skeleton');
 const htmlNoProviderData = manager.createDetailedMovieCard({ kinopoiskId: 401513, name: 'Nothing known yet' });
-assert.equal((htmlNoProviderData.match(/rating-value--skeleton/g) || []).length, 2, '0. Both tiles hold their place before anything is known');
+assert.deepEqual(waitingTiles(htmlNoProviderData), ['kp', 'imdb', 'viewers'], '0. The tiles hold their place before anything is known');
 console.log('  ✅ 0. Each provider tile shows its value as soon as it is known; the rail keeps its height');
 
 const htmlProviderLinks = manager.createDetailedMovieCard({
@@ -264,7 +274,7 @@ console.log('  ✅ 0b. Rating tiles open Kinopoisk / IMDb only for valid provide
     // What other pages found is on the tile from the first paint.
     details.cardRatingsSnapshot = { 'kp:9147477': { kpRating: 5.4, votes: { kp: 621 }, expiresAt: Date.now() + 60_000 } };
     details.updateProviderRatingsUI(movie);
-    assert.equal(tile('kp').querySelector('.rating-value').textContent, '5.4', '0c. A cached rating shows at once');
+    assert.equal(tile('kp').querySelector('.rating-value').textContent, '5,4', '0c. A cached rating shows at once');
     assert.ok(tile('imdb').classList.contains('rating-item-large--loading'), '0c. Only the missing provider waits');
     assert.match(tile('kp').textContent, /900/, '0c. An older cache does not lower the vote count');
     assert.ok(tile('kp').querySelector('[data-count-to]'), '0c. The number rolls up the first time');
@@ -292,7 +302,7 @@ console.log('  ✅ 0b. Rating tiles open Kinopoisk / IMDb only for valid provide
 
     // A later IMDb rating rolls up; the KP number on screen does not start over.
     details.showProviderRatings(details.selectedMovie, { imdbRating: 5, votes: { imdb: 2007 } }, { pending: false });
-    assert.equal(tile('imdb').querySelector('.rating-value').textContent, '5.0', '0c. Ratings read one way');
+    assert.equal(tile('imdb').querySelector('.rating-value').textContent, '5,0', '0c. Ratings read one way');
     assert.ok(tile('imdb').querySelector('[data-count-to]'));
     assert.equal(tile('kp').querySelector('[data-count-to]'), null, '0c. A number rolls up once per title');
 
@@ -325,7 +335,7 @@ console.log('  ✅ 0b. Rating tiles open Kinopoisk / IMDb only for valid provide
     details.selectedMovie = fresh;
     const flow = details.loadProviderRatingsInBackground(fresh, {});
     while (typeof releasePage !== 'function') await new Promise(resolve => setImmediate(resolve));
-    assert.equal(tile('kp').querySelector('.rating-value').textContent, '5.4', '0d. KP does not wait for the hidden page');
+    assert.equal(tile('kp').querySelector('.rating-value').textContent, '5,4', '0d. KP does not wait for the hidden page');
     assert.ok(tile('imdb').classList.contains('rating-item-large--loading'), '0d. IMDb waits for it');
     assert.equal(typeof scrapeOptions.onPartial, 'function', '0d. GraphQL can report before the page answers');
     assert.equal(persisted.length, 1, '0d. Found ratings reach the card cache at once');
@@ -344,21 +354,21 @@ console.log('  ✅ 1. TMDB large left card absent from left rating rail');
 
 // 2. KP left card remains
 assert(htmlFull.includes('rating-item-large kp'), '2. KP rating card must be present on left rail');
-assert(htmlFull.includes('8.0') || htmlFull.includes('8'), '2. KP rating value must be present');
+assert(htmlFull.includes('8,0'), '2. KP rating value must be present');
 console.log('  ✅ 2. KP left card preserved with correct rating');
 
 // 3. IMDb left card remains
 assert(htmlFull.includes('rating-item-large imdb'), '3. IMDb rating card must be present on left rail');
-assert(htmlFull.includes('8.8'), '3. IMDb rating value must be present');
+assert(htmlFull.includes('8,8'), '3. IMDb rating value must be present');
 console.log('  ✅ 3. IMDb left card preserved with correct rating');
 
 // 4. TMDB About row renders
 assert(htmlFull.includes('meta-item--tmdb'), '4. TMDB rating row must render in About tab meta grid');
-assert(htmlFull.includes('Рейтинг TMDB'), '4. Row must explicitly display "Рейтинг TMDB" label');
+assert.match(htmlFull, /meta-item--tmdb"[^>]*><span class="meta-label">TMDB</, '4. The row says whose rating it is');
 console.log('  ✅ 4. TMDB About row renders with explicit provider label');
 
 // 5. TMDB About row rating correct
-assert(htmlFull.includes('8.3'), '5. TMDB rating score 8.3 must be rendered in About row');
+assert(htmlFull.includes('8,3'), '5. TMDB rating score 8.3 must be rendered in About row');
 console.log('  ✅ 5. TMDB About row rating correct (8.3)');
 
 // 6. TMDB votes correct
@@ -384,7 +394,7 @@ const movieMissingVotes = {
 };
 const htmlMissingVotes = manager.createDetailedMovieCard(movieMissingVotes);
 assert(htmlMissingVotes.includes('meta-item--tmdb'), '7b. TMDB row renders when rating > 0 without votes');
-assert(htmlMissingVotes.includes('6.9'), '7b. TMDB rating score 6.9 present');
+assert(htmlMissingVotes.includes('6,9'), '7b. TMDB rating score 6.9 present');
 assert(!htmlMissingVotes.includes('0 оценок'), '7b. 0 votes text omitted cleanly');
 console.log('  ✅ 7. 0/null TMDB omitted, rating without votes cleanly handled');
 
@@ -399,10 +409,10 @@ const htmlTmdbOnly = manager.createDetailedMovieCard(movieTmdbOnly);
 const tmdbOnlyRail = htmlTmdbOnly.slice(htmlTmdbOnly.indexOf('movie-detail-ratings-container'), htmlTmdbOnly.indexOf('movie-actions-container'));
 assert(tmdbOnlyRail.includes('rating-item-large kp rating-item-large--loading'), '8. KP waits behind a skeleton when 0');
 assert(tmdbOnlyRail.includes('rating-item-large imdb rating-item-large--loading'), '8. IMDb waits behind a skeleton when 0');
-assert(!tmdbOnlyRail.includes('8.5'), '8. The TMDB rating never fills a provider tile');
+assert(!tmdbOnlyRail.includes('8,5'), '8. The TMDB rating never fills a provider tile');
 assert(!htmlTmdbOnly.includes('rating-item-large tmdb'), '8. TMDB not in left rail');
 assert(htmlTmdbOnly.includes('meta-item--tmdb'), '8. TMDB in About tab only');
-assert(htmlTmdbOnly.includes('8.5'), '8. TMDB rating 8.5 rendered');
+assert(htmlTmdbOnly.includes('8,5'), '8. TMDB rating 8.5 rendered');
 console.log('  ✅ 8. Rating provider isolation preserved with 0 cross-contamination');
 
 
@@ -465,7 +475,7 @@ assert.equal(listDoc.querySelectorAll('[role="list"] > [role="listitem"].episode
 assert(listHtml.includes('&lt;Pilot&gt;'));
 assert(!listDoc.querySelector('script'), 'TMDB descriptions are escaped');
 assert(!listHtml.includes('TMDB'), 'the list never uses TMDB votes or labels');
-assert(listRow(1).querySelector('.episode-community-score').textContent.includes('8.0'));
+assert(listRow(1).querySelector('.episode-community-score').textContent.includes('8,0'));
 assert.equal(listRow(3).querySelector('.episode-community-score').textContent, 'Оценок нет');
 assert.equal(listRow(3).querySelector('.episode-score-meter'), null, 'no votes, no bar');
 assert.equal(listRow(2).querySelector('[data-action="toggle-episode-watched"]').getAttribute('aria-pressed'), 'true');
@@ -481,12 +491,11 @@ for (const [count, form, episodeForm, seasonForm] of [
     [21, 'оценка', 'серия', 'сезон'], [22, 'оценки', 'серии', 'сезона'],
     [25, 'оценок', 'серий', 'сезонов']
 ]) {
-    assert.equal(manager.getPluralRatings(count), form);
     assert(manager.getEpisodeSeasonSummary([], { average: 9, votes: count }, 1).includes(`${count} ${form}`));
     assert.equal(manager.countLabel(count, 'episode'), `${count} ${episodeForm}`);
     assert.equal(manager.countLabel(count, 'season'), `${count} ${seasonForm}`);
 }
-assert.equal(manager.getPluralRatings(1001), 'оценок', 'compact thousands use the genitive plural');
+assert(manager.getEpisodeSeasonSummary([], { average: 9, votes: 1001 }, 1).includes('1 тыс. оценок'), 'compact thousands use the genitive plural');
 manager.publicEpisodeStats = oldPublicStats;
 manager.publicEpisodeStats = { movieId: 777, episodes: {} };
 assert(!manager.renderEpisodesList(episodes).includes('episode-score-meter'));
@@ -744,6 +753,23 @@ assert.equal(browser.seasonsBrowserSeason, 1, 'player switching another season d
     assert.deepEqual(shown, [false, false]);
 }
 
+// A list of seasons that comes after all brings the page back to «Серии», but not from under a reader.
+{
+    const outside = { document: context.document, window: context.window };
+    const { window } = new JSDOM('<button class="tab-btn active" data-tab="seasons" data-open-tab="true"></button><button class="tab-btn" data-tab="about"></button>');
+    window.document.addEventListener('click', ({ target }) => window.document.querySelectorAll('.tab-btn')
+        .forEach(button => button.classList.toggle('active', button === target)));
+    Object.assign(context, { window, document: window.document });
+    const page = Object.create(MovieDetailsManager.prototype);
+    const open = () => window.document.querySelector('.active').dataset.tab;
+    const steps = [false, true].map(visible => { page.setSeasonsTabVisible(visible); return open(); });
+    page.setSeasonsTabVisible(false);
+    window.scrollY = 300;
+    page.setSeasonsTabVisible(true);
+    assert.deepEqual([...steps, open()], ['about', 'seasons', 'about']);
+    Object.assign(context, outside);
+}
+
 // A failed load has a visible retry, with a forced fetch that can recover.
 browser.tmdbService.getSeasonDetails = async () => { throw new Error('offline'); };
 await browser.loadSelectedSeason(1, { forceRefresh: true });
@@ -852,10 +878,10 @@ rateButton.querySelector = selector => selector === '.rate-movie-label' ? label 
 manager.elements = { movieDetailsContainer: { querySelector: () => rateButton } };
 manager.isPageContextCurrent = () => true;
 manager.patchPersonalRating(titleRating, {});
-assert.equal(label.textContent, 'Ваша оценка: 8/10');
+assert.equal(label.textContent, 'Ваша оценка: 8');
 manager.selectedMovie.type = 'movie';
 manager.patchPersonalRating({ rating: 7 }, {});
-assert.equal(label.textContent, 'Ваша оценка: 7/10', 'all media use the same title label');
+assert.equal(label.textContent, 'Ваша оценка: 7', 'all media use the same title label');
 manager.patchPersonalRating(null, {});
 assert.equal(label.textContent, 'Оценить');
 manager.selectedMovie.type = 'TV_SERIES';
@@ -974,8 +1000,9 @@ console.log('  ✅ Independent title ratings, personal badges and inline episode
         navigationSource.lastIndexOf("if (typeof module !== 'undefined'")
     );
     assert.ok(countUpSource.includes('data-count-to'), 'the count-up block is found');
+    window.Utils = utilsStub;
     window.eval(countUpSource);
-    window.document.body.innerHTML = '<span class="value" data-count-to="7.4">7.4</span>';
+    window.document.body.innerHTML = '<span class="value" data-count-to="7,4">7,4</span>';
     await new Promise(resolve => setTimeout(resolve, 0));
     // Added nodes are scanned in the next frame (batched); that scan starts the count-up.
     assert.equal(frames.length, 1, 'the scan of added nodes waits for a frame');
@@ -986,9 +1013,9 @@ console.log('  ✅ Independent title ratings, personal badges and inline episode
         frames.shift()?.(frameTime);
         shown.push(value.textContent);
     }
-    assert.ok(shown.every(text => Number(text) >= 0), `count-up showed ${shown.join(', ')}`);
-    assert.equal(shown[0], '0.0');
-    assert.equal(shown[shown.length - 1], '7.4');
+    assert.ok(shown.every(text => Number(text.replace(',', '.')) >= 0), `count-up showed ${shown.join(', ')}`);
+    assert.equal(shown[0], '0,0');
+    assert.equal(shown[shown.length - 1], '7,4');
     console.log('  ✅ The rating count-up starts at zero, never below it');
 }
 

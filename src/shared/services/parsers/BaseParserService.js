@@ -6,6 +6,13 @@ const PARSER_SEARCH_FAIL_GAP_MS = 10 * 60 * 1000;
 const PARSER_SEARCH_STORE_PREFIX = 'parserSearchCacheV1:';
 const PARSER_SEARCH_STORE_LIMIT = 150;
 
+/** A text of the player's group in the page's language. */
+const parserText = (key, fallback, params = {}) => globalThis.PlayerLocale?.t?.(key, params, fallback) || fallback;
+/** A line in place of the player. */
+const showParserNote = (container, key, fallback) => {
+    container.innerHTML = `<div class="video-placeholder"><span>${parserText(key, fallback)}</span></div>`;
+};
+
 /**
  * BaseParserService - Abstract base class for all video source parsers.
  * All parsers MUST extend this class and implement search() and getVideoSources().
@@ -95,11 +102,16 @@ class BaseParserService {
      * @param {HTMLElement} container - DOM container element
      * @param {Array<VideoSource>} sources - Video sources
      * @param {Object} [options] - Additional options
+     * @param {'film'|'series'} [options.pageVideo] - The page keeps the place of this video
+     *     (ProgressService) and, in a series, moves between its episodes. It stands in the markup
+     *     because the player's script takes a video over the moment it is in the page: marked
+     *     later, it also gets the script's own place, one per title, and the next episode
+     *     starts where the last one stopped.
      * @returns {boolean} Whether a compatible source was rendered
      */
     renderPlayer(container, sources, options = {}) {
         if (!sources || sources.length === 0) {
-            container.innerHTML = '<div class="video-placeholder"><span>Источники не найдены</span></div>';
+            showParserNote(container, 'source_failed', 'Не удалось загрузить источник.');
             return false;
         }
 
@@ -118,11 +130,12 @@ class BaseParserService {
             || compatibleSources[0];
         if (!source) {
             console.warn(`[BaseParserService] ${this.id} has no supported iframe/video sources`);
-            container.innerHTML = '<div class="video-placeholder"><span>Совместимые источники не найдены</span></div>';
+            showParserNote(container, 'source_failed', 'Не удалось загрузить источник.');
             return false;
         }
 
         const playerType = this.getSourcePlayerType(source);
+        let greets = false;
 
         container._hlsMountVideo = null;
         if (container._hlsInstance) {
@@ -135,13 +148,15 @@ class BaseParserService {
             const mediaSrc = toPlayerMediaSrcAttribute(source.url);
             if (!mediaSrc) {
                 console.warn(`[${this.name}] Rejected media URL with an unsupported scheme`);
-                container.innerHTML = '<div class="video-placeholder"><span>Источник вернул некорректный адрес видео</span></div>';
+                showParserNote(container, 'source_bad_address', 'Источник прислал неверный адрес видео.');
                 return false;
             }
+            const owner = !options.pageVideo ? ''
+                : ` data-progress-owner="canonical"${options.pageVideo === 'series' ? ' data-canonical-episode-nav="true"' : ''}`;
             if (isHls) {
-                container.innerHTML = `<video class="player-surface__media" controls playsinline></video>`;
+                container.innerHTML = `<video class="player-surface__media" controls playsinline${owner}></video>`;
             } else {
-                container.innerHTML = `<video class="player-surface__media" controls playsinline src="${mediaSrc}"><source src="${mediaSrc}" type="video/mp4"></video>`;
+                container.innerHTML = `<video class="player-surface__media" controls playsinline${owner} src="${mediaSrc}"><source src="${mediaSrc}" type="video/mp4"></video>`;
             }
             const video = container.querySelector?.('video');
 
@@ -198,9 +213,11 @@ class BaseParserService {
             const iframeSourceUrl = toPlayerFrameSrcAttribute(withVenomAdFreeParam(frameUrl, this.baseUrl));
             if (!iframeSourceUrl) {
                 console.warn(`[${this.name}] Rejected player URL with an unsupported scheme`);
-                container.innerHTML = '<div class="video-placeholder"><span>Источник вернул некорректный адрес плеера</span></div>';
+                showParserNote(container, 'source_bad_address', 'Источник прислал неверный адрес видео.');
                 return false;
             }
+            greets = carriesPlayerScripts(frameUrl) || (isVenomProviderUrl(frameUrl)
+                && typeof globalThis.chrome?.scripting?.registerContentScripts === 'function');
             const iframeReferrerPolicy = isVenomProviderUrl(frameUrl)
                 ? ' referrerpolicy="no-referrer"'
                 : '';
@@ -225,8 +242,13 @@ class BaseParserService {
             const lifecycleHost = options.lifecycleHost || container;
             const onState = (state, detail) => {
                 if (options.isRequestCurrent && !options.isRequestCurrent()) return;
+                if (detail?.reason === 'provider-unreachable') {
+                    void this._replaceSilentFrame({ frame: playerElement, container, source, sources, options });
+                    return;
+                }
                 lifecycle.setState(lifecycleHost, state, {
-                    message: options.lifecycleMessage,
+                    message: state === 'loading'
+                        ? parserText('loading_source_named', `Загрузка «${this.name}»…`, { source: this.name }) : undefined,
                     onRetry: options.onRetry || (() => this.renderPlayer(container, sources, options)),
                     onResearch: options.onResearch,
                     onTryOther: options.onTryOther
@@ -236,13 +258,10 @@ class BaseParserService {
             const watch = playerType === 'video' ? lifecycle.watchVideo : lifecycle.watchIframe;
             container._playerSourceWatcher = watch(playerElement, {
                 timeoutMs: options.timeoutMs,
+                greets,
                 isRequestCurrent: options.isRequestCurrent,
                 onState
             });
-        }
-
-        if (playerType === 'iframe' && playerElement) {
-            this._watchFrameHello({ frame: playerElement, container, source, sources, options });
         }
 
         // Mount first; probe availability in parallel. Ignore stale mounts.
@@ -267,55 +286,31 @@ class BaseParserService {
     }
 
     /**
-     * The extension's scripts greet the page from inside every balancer frame. Silence means
-     * they are not there, and the frame shows the balancer's own player: the scripts are
-     * registered again and the frame is mounted once more, then the next source takes over.
+     * A frame loaded without a word from the extension's scripts (PlayerSourceLifecycle.watchIframe).
+     * On a site the manifest names for them that is Chrome's own error page: the site did not open.
+     * On a domain the balancer has just moved to they may be missing: the viewer is asked for access,
+     * or they are registered again and the frame is mounted once more. Then the next source takes over.
      * @private
      */
-    _watchFrameHello({ frame, container, source, sources, options }) {
-        const view = frame.ownerDocument?.defaultView;
-        if (!view || options.frameHello === false || !isVenomProviderUrl(BalancerDomains.actualize(source.url))
-            || typeof view.chrome?.scripting?.registerContentScripts !== 'function') return;
-        let timer = null;
-        const stop = () => {
-            view.clearTimeout(timer);
-            frame.removeEventListener('load', arm);
-            view.removeEventListener('message', listen);
-        };
-        const current = () => frame.isConnected && (!options.isRequestCurrent || options.isRequestCurrent());
-        const listen = event => {
-            // A frame replaced before it loaded never arms the timer: let go of it here.
-            if (!frame.isConnected) { stop(); return; }
-            if (event.source === frame.contentWindow && /^PLAYER_/.test(String(event.data?.type || ''))) stop();
-        };
-        const expire = async () => {
-            if (!current()) { stop(); return; }
-            // Chrome holds back a hidden page's frames.
-            if (frame.ownerDocument.hidden) { arm(); return; }
-            stop();
-            const domain = BalancerDomains.domainOf(BalancerDomains.actualHost);
-            console.warn('[BaseParserService] The player frame stayed silent', {
-                providerId: globalThis.PlayerDiagnostics?.safeSourceId(this.id) || 'unknown', domain
-            });
-            if (!await BalancerDomains.hasAccess()) {
-                if (current()) this._askForFrameAccess({ container, sources, options });
-                return;
-            }
-            if (!options.frameRecovery) {
-                await BalancerDomains.attachFrameScripts({ force: true });
-                if (current() && container.isConnected) this.renderPlayer(container, sources, { ...options, frameRecovery: true });
-                return;
-            }
-            if (current()) this._handleStreamFailure({ container, video: frame, failedSource: source, sources, options, reason: 'player-missing' });
-        };
-        const arm = () => {
-            view.clearTimeout(timer);
-            timer = view.setTimeout(() => {
-                expire().catch(error => console.warn('[BaseParserService] Frame recovery failed:', error));
-            }, FRAME_HELLO_TIMEOUT_MS);
-        };
-        frame.addEventListener('load', arm);
-        view.addEventListener('message', listen);
+    async _replaceSilentFrame({ frame, container, source, sources, options }) {
+        const isCurrent = () => frame.isConnected && (!options.isRequestCurrent || options.isRequestCurrent());
+        const isNamed = carriesPlayerScripts(frame.src);
+        const domain = BalancerDomains.domainOf(BalancerDomains.actualHost);
+        const isBalancer = isVenomProviderUrl(frame.src);
+        console.warn('[BaseParserService] The player frame stayed silent', {
+            providerId: globalThis.PlayerDiagnostics?.safeSourceId(this.id) || 'unknown', ...(isBalancer && { domain })
+        });
+        if (isBalancer && !await BalancerDomains.hasAccess()) {
+            if (isCurrent()) this._askForFrameAccess({ container, sources, options });
+            return;
+        }
+        if (!isNamed && !options.frameRecovery && container.isConnected) {
+            await BalancerDomains.attachFrameScripts({ force: true });
+            if (isCurrent()) this.renderPlayer(container, sources, { ...options, frameRecovery: true });
+            return;
+        }
+        if (isCurrent()) this._handleStreamFailure({ container, video: frame, failedSource: source, sources, options,
+            reason: isNamed ? 'provider-unreachable' : 'player-missing' });
     }
 
     /**
@@ -326,7 +321,7 @@ class BaseParserService {
     _askForFrameAccess({ container, sources, options }) {
         const lifecycle = typeof window !== 'undefined' ? window.PlayerSourceLifecycle : null;
         lifecycle?.setState(options.lifecycleHost || container, 'error', {
-            message: 'Источник переехал на новый адрес. Нажмите «Повторить» и разрешите доступ: Chrome спросит один раз.',
+            message: parserText('source_moved', 'Источник переехал на новый адрес. Нажмите «Повторить» и разрешите доступ: Chrome спросит один раз.'),
             onRetry: async () => {
                 await BalancerDomains.requestAccess();
                 this.renderPlayer(container, sources, { ...options, frameRecovery: false });
@@ -391,9 +386,16 @@ class BaseParserService {
             }
         }
 
+        const messages = {
+            'embed-missing': () => parserText('not_on_source', `На «${this.name}» этого видео нет.`, { source: this.name }),
+            'provider-unreachable': () => (globalThis.navigator?.onLine === false
+                ? parserText('no_internet', 'Нет подключения к интернету.')
+                : parserText('source_unreachable', 'Сайт источника не открывается в этом браузере.'))
+        };
         const lifecycle = typeof window !== 'undefined' ? window.PlayerSourceLifecycle : null;
         lifecycle?.setState(host, 'error', {
-            message: 'Поток недоступен: ссылка устарела или сервер не отвечает.',
+            message: messages[reason]?.()
+                || parserText('source_link_dead', 'Видео не открылось: ссылка устарела или источник не отвечает.'),
             onRetry: options.onRetry || (() => this.renderPlayer(container, sources, options)),
             onResearch: options.onResearch,
             onTryOther: options.onTryOther
@@ -448,6 +450,46 @@ class BaseParserService {
     }
 
     /**
+     * Qualities for the player's settings menu: «Авто · 1080p» first, where the connection chooses.
+     * @param {Array<{height: number}>} streams - best first
+     * @param {{height: number}} playing
+     * @param {boolean} isAutomatic
+     * @returns {Array<{id: string, name: string, isActive: boolean}>}
+     */
+    qualityEntries(streams, playing, isAutomatic) {
+        const auto = parserText('auto', 'Авто');
+        return [
+            { id: 'auto', name: isAutomatic ? `${auto} · ${playing.height}p` : auto, isActive: isAutomatic },
+            ...streams.map(stream => ({
+                id: String(stream.height), name: `${stream.height}p`, isActive: !isAutomatic && stream === playing
+            }))
+        ];
+    }
+
+    /**
+     * Fills a hidden list beside the video. The player's settings menu (player-cleaner) reads its
+     * entries and presses the chosen one.
+     * @param {HTMLElement} list
+     * @param {'qualityOption'|'voiceoverOption'} key - dataset name of an entry's id
+     * @param {Array<{id: string, name: string, isActive: boolean}>} entries
+     * @param {(id: string) => void} choose
+     */
+    fillMenuList(list, key, entries, choose) {
+        list.replaceChildren(...entries.map(({ id, name, isActive }) => {
+            const entry = list.ownerDocument.createElement('button');
+            entry.type = 'button';
+            entry.dataset[key] = id;
+            entry.textContent = name;
+            entry.classList.toggle('active', isActive);
+            entry.addEventListener('click', event => {
+                event.stopPropagation();
+                choose(id);
+            });
+            return entry;
+        }));
+    }
+
+    /**
      * Return the list of supported movie types for this parser.
      * Return null to indicate all types are supported.
      * @returns {Array<string>|null} Supported types (e.g. ['tv-series', 'cartoon', 'anime']) or null for all
@@ -481,6 +523,49 @@ class BaseParserService {
 
     isSearchResultCompatible(_result, _movieType) {
         return true;
+    }
+
+    /** A text of the player's group in the page's language. */
+    text(key, fallback, params = {}) {
+        return parserText(key, fallback, params);
+    }
+
+    // ─── Cards in Place of the Player ─────────────────────────────────
+
+    /**
+     * @param {Object} buttons - onRetry, onResearch and onTryOther of the render options
+     * @returns {boolean} false, like every render that mounted no player
+     */
+    showCard(container, state, message, { onRetry, onResearch, onTryOther } = {}) {
+        container.innerHTML = '';
+        if (typeof window !== 'undefined') {
+            window.PlayerSourceLifecycle?.setState(container, state, { message, onRetry, onResearch, onTryOther });
+        }
+        return false;
+    }
+
+    /**
+     * The source has the title, only not this episode. Never another episode under its name, and
+     * not a failure of the source: the viewer picks another episode or source.
+     */
+    showMissingEpisode(container, options) {
+        const params = {
+            source: this.name,
+            season: options.season ?? options.resolvedSeasonNumber ?? 1,
+            episode: options.episode ?? options.resolvedEpisodeNumber
+        };
+        this.showCard(container, 'unavailable',
+            parserText('episode_missing', 'На «{source}» нет серии S{season}E{episode}.', params), { ...options, onRetry: null });
+        options.onLifecycleState?.('unavailable', { reason: 'episode-unavailable', parserId: this.id });
+        return false;
+    }
+
+    /** The source did not give its video: a failed start, so an automatic run moves on. */
+    showLoadFailure(container, options) {
+        this.showCard(container, 'error',
+            parserText('source_load_failed', 'Не удалось получить видео с «{source}».', { source: this.name }), options);
+        options.onLifecycleState?.('error', { reason: 'provider-unavailable', parserId: this.id });
+        return false;
     }
 
     // ─── Title Matching ───────────────────────────────────────────────
@@ -797,9 +882,9 @@ class BaseParserService {
                     if (result) {
                         this._searchCache.set(cacheKey, { data: result, timestamp: Date.now() });
                         this._searchMisses.delete(cacheKey);
-                    } else if (!this.accessRequired) {
+                    } else {
                         // The provider answered and has no such title. A failure
-                        // (thrown below) or a pending access check is asked again.
+                        // (thrown below) is asked again.
                         if (this._searchMisses.size >= PARSER_SEARCH_MISS_LIMIT) {
                             this._searchMisses.delete(this._searchMisses.keys().next().value);
                         }
@@ -838,13 +923,12 @@ class BaseParserService {
 
     /**
      * What broke in a failed search, as a `PlayerMetrics` reason, or null when it is
-     * not the provider's fault (an access check the viewer has to pass, a cancelled race).
+     * not the provider's fault (a cancelled race).
      * @returns {'markup'|'parse'|'token'|'http'|'timeout'|'network'|null}
      */
     static classifySearchFailure(error) {
         const explicit = error?.searchFailure;
         if (['markup', 'parse', 'token', 'http', 'timeout', 'network'].includes(explicit)) return explicit;
-        if (/_ACCESS_REQUIRED$|_PREMIUM_REQUIRED$/.test(String(error?.code || ''))) return null;
         const message = String(error?.message || error || '');
         if (error?.name === 'TimeoutError' || /timed out|timeout/i.test(message)) return 'timeout';
         if (error?.name === 'AbortError') return null;
@@ -1285,8 +1369,8 @@ const PARSER_DEBUG_STORAGE_KEY = 'movieExtension.debugParsers';
 // Background availability check for player embeds; a slow answer keeps the source.
 const EMBED_CHECK_TIMEOUT_MS = 4000;
 
-// From a frame's load event to the first message of the extension's scripts in it.
-const FRAME_HELLO_TIMEOUT_MS = 6000;
+// The script that puts the extension's player into a provider's frame.
+const PLAYER_FRAME_SCRIPT = 'content-scripts/player-cleaner.js';
 
 const VENOM_AD_FREE_HOSTS = new Set([
     'corevia.ws',
@@ -1834,6 +1918,22 @@ function allplayEpisodeFrameUrl(sourceUrl, season, episode) {
     url.searchParams.set('season', String(seasonNumber));
     url.searchParams.set('episode', String(episodeNumber));
     return url.href;
+}
+
+/** Whether the manifest puts the extension's player into a frame at this address. */
+function carriesPlayerScripts(frameUrl) {
+    try {
+        const { protocol, hostname, pathname } = new URL(frameUrl);
+        return globalThis.chrome.runtime.getManifest().content_scripts
+            .filter(entry => entry.js?.includes(PLAYER_FRAME_SCRIPT))
+            .some(entry => entry.matches.some(match => {
+                const [, scheme, anySubdomain, host, path] = /^(\*|https):\/\/(\*\.)?([^/]+)(\/.*)\*$/.exec(match) || [];
+                return (hostname === host || anySubdomain && hostname.endsWith(`.${host}`))
+                    && (protocol === 'https:' || scheme === '*' && protocol === 'http:') && pathname.startsWith(path);
+            }));
+    } catch {
+        return false;
+    }
 }
 
 function isVenomProviderUrl(sourceUrl) {

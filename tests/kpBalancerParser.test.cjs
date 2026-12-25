@@ -292,7 +292,7 @@ test('Alloha opens on the episode by its address, and is opened again for anothe
 
     // The renderer puts that address into the frame.
     const host = w.document.getElementById('host');
-    parser('alloha').renderPlayer(host, [{ ...source, type: 'iframe' }], { season: 3, episode: 5, lifecycle: false, frameHello: false });
+    parser('alloha').renderPlayer(host, [{ ...source, type: 'iframe' }], { season: 3, episode: 5, lifecycle: false });
     const frame = new URL(host.querySelector('iframe').src);
     assert.equal(frame.searchParams.get('season'), '3');
     assert.equal(frame.searchParams.get('episode'), '5');
@@ -334,7 +334,7 @@ test('the three sources are registered, and their adapters say what the frames c
     assert.throws(() => new KpBalancerAdapter('turbo'));
 
     for (const file of ['src/shared/services/player/PlayerDiagnostics.js', 'src/shared/services/player/PlayerMetrics.js',
-        'src/shared/services/player/WatchPreferences.js', 'src/pages/movie-details/PlayerDiagnosticsPanel.js']) {
+        'src/shared/services/player/WatchPreferences.js']) {
         for (const id of KpBalancerAdapter.IDS) assert.ok(read(file).includes(`'${id}'`), `${file}: ${id}`);
     }
 });

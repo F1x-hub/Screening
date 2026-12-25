@@ -212,7 +212,6 @@ test('the current domain gets everything a balancer frame needs from the extensi
         .filter(rule => rule.condition.requestDomains.includes('nextembed.ws'));
     assert.ok(rules.length > 0);
     for (const rule of rules) assert.ok(rule.condition.requestDomains.includes('corevia.ws'), `rule ${rule.id}: the site's Referer must reach it`);
-    assert.ok(manifest.host_permissions.includes('https://*.stream.voidboost.one/*'), 'every HDRezka CDN server');
 });
 
 /** An extension page's scripting API, with the manifest this repository ships. */
@@ -337,8 +336,8 @@ test('outside the .ws zone the Referer rules follow the domain too', async t => 
 });
 
 /** A mounted balancer frame, with its greeting timer under the test's control. */
-function mountedFrame(t, { access = true } = {}) {
-    const env = environment({ fetch: async () => ({ ok: true, status: 200, text: async () => '' }) });
+function mountedFrame(t, { access = true, stored } = {}) {
+    const env = environment({ stored, fetch: async () => ({ ok: true, status: 200, text: async () => '' }) });
     const { w, dom } = env;
     t.after(() => dom.window.close());
     w.console.warn = () => {};
@@ -347,8 +346,9 @@ function mountedFrame(t, { access = true } = {}) {
     let timerId = 900000;
     const realSetTimeout = w.setTimeout.bind(w);
     const realClearTimeout = w.clearTimeout.bind(w);
+    // The wait for a greeting, from the frame's load.
     w.setTimeout = (handler, delay, ...rest) => {
-        if (delay !== 6000) return realSetTimeout(handler, delay, ...rest);
+        if (delay !== 1000) return realSetTimeout(handler, delay, ...rest);
         timers.set(++timerId, handler);
         return timerId;
     };
@@ -356,16 +356,21 @@ function mountedFrame(t, { access = true } = {}) {
     const scripting = scriptingApi(w);
     const asked = [];
     w.chrome.permissions = { contains: async () => access, request: async request => { asked.push(request); access = true; return true; } };
+    w.eval(read('src/shared/services/PlayerSourceLifecycle.js'));
     const states = [];
-    w.PlayerSourceLifecycle = { setState: (_host, state, options) => states.push([state, options]) };
+    const { setState } = w.PlayerSourceLifecycle;
+    w.PlayerSourceLifecycle.setState = (host, state, options) => {
+        states.push([state, options]);
+        return setState(host, state, options);
+    };
     const parser = new w.FrameParser();
     parser.checkEmbedAvailable = async () => true;
     const container = w.document.getElementById('host');
-    const sources = [
+    const reports = [];
+    const mount = (sources = [
         { name: 'KinoGo', url: 'https://api.corevia.ws/embed/movie/1', type: 'iframe' },
         { name: 'KinoGo', url: 'https://walking-as.allarknow.online/?token_movie=a&token=b', type: 'iframe' }
-    ];
-    parser.renderPlayer(container, sources, { lifecycle: false });
+    ]) => parser.renderPlayer(container, sources, { onLifecycleState: (state, { reason }) => reports.push(`${state}:${reason}`) });
     const frame = () => container.querySelector('iframe');
     const load = () => frame().dispatchEvent(new w.Event('load'));
     const expire = async () => {
@@ -375,26 +380,61 @@ function mountedFrame(t, { access = true } = {}) {
         await settle();
     };
     const greet = () => w.dispatchEvent(new w.MessageEvent('message', { data: { type: 'PLAYER_FRAME_HELLO' }, source: frame().contentWindow }));
-    return { w, container, frame, load, expire, greet, scripting, timers, states, asked };
+    return { ...env, container, mount, frame, load, expire, greet, scripting, timers, states, reports, asked };
 }
 
-test('a frame that greets the page is left alone', async t => {
+test('a frame that greets the page is ready and left alone', t => {
     const env = mountedFrame(t);
+    env.mount();
     env.load();
     assert.equal(env.timers.size, 1);
+    assert.equal(env.states.at(-1)[0], 'loading', 'its load alone proves nothing');
+    assert.equal(env.container.querySelector('.player-source-lifecycle__message').textContent, 'Загрузка «Frames»…');
     env.greet();
+    assert.equal(env.states.at(-1)[0], 'ready');
     assert.equal(env.timers.size, 0, 'nothing waits any more');
     env.load();
     assert.equal(env.timers.size, 0, 'the frame may reload itself');
 });
 
-test('a silent frame gets its scripts again, then gives way to the next source instead of the balancer\'s own player', async t => {
+test('a silent site the manifest names did not open: the next source takes its place at once', async t => {
     const env = mountedFrame(t);
+    env.mount();
+    env.load();
+    await env.expire();
+    assert.equal(new URL(env.frame().src).host, 'walking-as.allarknow.online');
+    assert.deepEqual(env.scripting.log, [], 'its scripts are always there');
+    env.load();
+    await env.expire();
+    const [state, options] = env.states.at(-1);
+    assert.equal(state, 'error');
+    assert.equal(options.message, 'Сайт источника не открывается в этом браузере.');
+    assert.equal(env.reports.at(-1), 'error:provider-unreachable', 'the automatic run moves on');
+});
+
+test('the English sources are watched the same way, a frame without the extension\'s scripts by its load', t => {
+    const env = mountedFrame(t);
+    env.mount([{ url: 'https://vidlink.pro/movie/1', type: 'iframe' }]);
+    env.load();
+    assert.equal(env.states.at(-1)[0], 'loading');
+    env.greet();
+    assert.equal(env.states.at(-1)[0], 'ready');
+    env.mount([{ url: 'https://player.veoveo.test/1', type: 'iframe' }]);
+    env.load();
+    assert.equal(env.states.at(-1)[0], 'ready');
+    assert.equal(env.timers.size, 0);
+});
+
+test('a silent frame of a new domain gets its scripts again, then gives way to the next source instead of the balancer\'s own player', async t => {
+    const env = mountedFrame(t);
+    env.domains.apply({ actualHost: 'api.nextone.ws', retired: ['corevia.ws'] });
+    env.mount();
     const first = env.frame();
     env.load();
     await env.expire();
     assert.notEqual(env.frame(), first, 'mounted once more');
-    assert.equal(new URL(env.frame().src).host, 'api.corevia.ws');
+    assert.equal(new URL(env.frame().src).host, 'api.nextone.ws');
+    assert.ok(env.scripting.current().every(script => script.matches[0] === '*://*.nextone.ws/*'));
     env.load();
     await env.expire();
     assert.equal(new URL(env.frame().src).host, 'walking-as.allarknow.online');
@@ -402,6 +442,7 @@ test('a silent frame gets its scripts again, then gives way to the next source i
 
 test('without access to the new domain the viewer is asked by a click, not left with another player', async t => {
     const env = mountedFrame(t, { access: false });
+    env.mount();
     env.load();
     await env.expire();
     const [state, options] = env.states.at(-1);

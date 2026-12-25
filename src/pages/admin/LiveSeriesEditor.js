@@ -60,8 +60,9 @@
                 if (version !== this.version) return false;
                 this.tmdb = catalogue.tmdb;
                 this.movie = { ...movie, tmdbId: catalogue.tmdbId };
-                this.seasons = (catalogue.seasons || []).filter(season => Number.isInteger(Number(season.number)) && Number(season.number) >= 0)
-                    .map(season => ({ ...season, number: Number(season.number) })).sort((a, b) => a.number - b.number);
+                // No live source plays specials (season 0): only one already in the programme still opens.
+                this.seasons = (catalogue.seasons || []).map(season => ({ ...season, number: Number(season.number) }))
+                    .filter(({ number }) => Number.isInteger(number) && (number > 0 || number === initial?.seasonNumber)).sort((a, b) => a.number - b.number);
                 const season = initial ? this.seasons.find(item => item.number === initial.seasonNumber)
                     : this.seasons.find(item => item.number > 0) || this.seasons[0];
                 if (!season) throw new Error('Список сезонов пока не опубликован.');

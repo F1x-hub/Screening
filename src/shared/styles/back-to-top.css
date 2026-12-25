@@ -3,7 +3,6 @@
     position: fixed;
     right: 20px;
     bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    /* Also loaded alone by update_instructions.html: tokens keep fallbacks, motion stays literal. */
     z-index: var(--z-floating, 900);
     display: inline-flex;
     align-items: center;
@@ -31,10 +30,6 @@
     visibility: visible;
     pointer-events: auto;
     transform: translateY(0);
-}
-
-.back-to-top:active {
-    transform: scale(0.97);
 }
 
 .back-to-top:focus-visible {
@@ -72,8 +67,7 @@
         transition: opacity 120ms ease, visibility 120ms ease;
     }
 
-    .back-to-top.is-visible,
-    .back-to-top:active {
+    .back-to-top.is-visible {
         transform: none;
     }
 }

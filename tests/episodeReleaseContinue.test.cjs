@@ -1,7 +1,8 @@
 /**
  * «Продолжить» after an episode watched into its credits, and announced episodes and
  * seasons kept out of every list, count and «next episode». The rules live in
- * PlaybackSelection.js (shared with the page's arrows, auto-next and picker).
+ * PlaybackSelection.js (shared with the page's arrows, auto-next and picker); «досмотрено» itself
+ * is ProgressService's, one for every page.
  * Dates are fixed: «today» is 2026-11-30 unless a case says otherwise.
  */
 const assert = require('node:assert/strict');
@@ -9,8 +10,9 @@ const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
 const {
     resolveWatchTarget, resolveAdjacentEpisode, getReleasedSeasons, getReleasedEpisodes,
-    isEpisodeWatchedThrough, isAirDateReached
+    isAirDateReached, settleEpisodeRefs
 } = require('../src/shared/services/player/PlaybackSelection.js');
+const { ProgressService: { isWatchedThrough, isFilmOver } } = require('../src/shared/services/ProgressService.js');
 const { createHarness } = require('./movieDetailsHeroContinue.test.cjs');
 
 const TODAY = new Date(2026, 10, 30, 12, 0, 0);
@@ -32,17 +34,25 @@ const JOJO = {
 
 test('watched through: 90% of the episode or inside the credits tail, never guessed', () => {
     const ep24 = 24 * 60;
-    assert.equal(isEpisodeWatchedThrough(at(1, 9, 20 * 60, ep24)), false, '4 min left of 24 is not the credits');
-    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60, ep24)), true, 'the last 3 min of an anime episode are its ending');
-    assert.equal(isEpisodeWatchedThrough(at(1, 9, 20 * 60, 23 * 60)), true, '3 min left of 23');
-    assert.equal(isEpisodeWatchedThrough(at(1, 1, 40 * 60, 45 * 60)), false, '5 min left of 45 (89%)');
-    assert.equal(isEpisodeWatchedThrough(at(1, 1, 40.5 * 60, 45 * 60)), true, '90% of 45 min');
-    assert.equal(isEpisodeWatchedThrough(at(1, 1, 8.4 * 60, 10 * 60)), false, 'a 10-minute short keeps a 1:30 tail, not 3 min');
-    assert.equal(isEpisodeWatchedThrough(at(1, 1, 8.6 * 60, 10 * 60)), true);
-    assert.equal(isEpisodeWatchedThrough(at(1, 1, 100, 110)), false, '2 minutes or less is never judged by position');
-    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60)), false, 'no length anywhere: stays where it was');
-    assert.equal(isEpisodeWatchedThrough(at(1, 9, 21 * 60), ep24), true, 'the catalogue runtime stands in for a missing length');
-    assert.equal(isEpisodeWatchedThrough({ season: null, episode: null, timestamp: 7000, duration: 7200 }), false, 'films are not affected');
+    assert.equal(isWatchedThrough(at(1, 9, 20 * 60, ep24)), false, '4 min left of 24 is not the credits');
+    assert.equal(isWatchedThrough(at(1, 9, 21 * 60, ep24)), true, 'the last 3 min of an anime episode are its ending');
+    assert.equal(isWatchedThrough(at(1, 9, 20 * 60, 23 * 60)), true, '3 min left of 23');
+    assert.equal(isWatchedThrough(at(1, 1, 40 * 60, 45 * 60)), false, '5 min left of 45 (89%)');
+    assert.equal(isWatchedThrough(at(1, 1, 40.5 * 60, 45 * 60)), true, '90% of 45 min');
+    assert.equal(isWatchedThrough(at(1, 1, 8.4 * 60, 10 * 60)), false, 'a 10-minute short keeps a 1:30 tail, not 3 min');
+    assert.equal(isWatchedThrough(at(1, 1, 8.6 * 60, 10 * 60)), true);
+    assert.equal(isWatchedThrough(at(1, 1, 100, 110)), false, '2 minutes or less is never judged by position');
+    assert.equal(isWatchedThrough(at(1, 9, 21 * 60)), false, 'no length anywhere: stays where it was');
+    assert.equal(isWatchedThrough(at(1, 9, 21 * 60), ep24), true, 'the catalogue runtime stands in for a missing length');
+    assert.equal(isWatchedThrough(at(1, 9, 60, ep24, true)), true, 'a finished episode stays finished');
+    const film = (timestamp, duration = 7200, completed = false) => at(null, null, timestamp, duration, completed);
+    assert.equal(isWatchedThrough(film(6600)), false, '10 min left of a film are not its credits');
+    assert.equal(isWatchedThrough(film(6840)), true, '95% of a film');
+    assert.equal(isWatchedThrough(film(6600, 7200, true)), true, 'a film finished once: from 90%');
+    assert.equal(isWatchedThrough(film(1800, 7200, true)), false, 'a film watched again is where it is, not finished');
+    assert.equal(isWatchedThrough(film(1800, null, true)), true, 'without a length only the mark tells');
+    assert.deepEqual([film(6840), at(1, 9, 21 * 60, ep24), null].map(record => isFilmOver(record)), [true, false, false],
+        'only a film leaves nothing to go on with');
 });
 
 test('a watched-through episode moves to the next one, across a season, never into specials', () => {
@@ -127,6 +137,35 @@ test('a season list: future and placeholder episodes out, today in, undated gaps
     assert.equal(isAirDateReached('', TODAY), null);
 });
 
+// Two episodes on the first day: TMDB still says «the next one is the first» and nothing has aired.
+const PREMIERE = () => ({
+    kinopoiskId: 43, tmdbId: 9, name: 'Premiere', isSeries: true, type: 'tv-series', status: 'returning',
+    seasons: [{ number: 1, episodeCount: 8, airDate: '2026-11-30', episodes: [] }],
+    lastEpisode: null,
+    nextEpisode: { seasonNumber: 1, episodeNumber: 1, airDate: '2026-11-30', name: 'Pilot' }
+});
+const PREMIERE_DAYS = [[1, '2026-11-30'], [2, '2026-11-30'], [3, '2026-12-07'], [4, '2026-12-14']]
+    .map(([episodeNumber, airDate]) => ({ episodeNumber, airDate, name: `Part ${episodeNumber}`, runtime: 60 }));
+
+test('a loaded season knows better than the catalogue which episodes are out', () => {
+    const refs = settleEpisodeRefs(PREMIERE(), 1, PREMIERE_DAYS, TODAY);
+    assert.deepEqual([refs.lastEpisode.seasonNumber, refs.lastEpisode.episodeNumber], [1, 2]);
+    assert.deepEqual([refs.nextEpisode.episodeNumber, refs.nextEpisode.airDate], [3, '2026-12-07']);
+    const settled = { ...PREMIERE(), ...refs };
+    assert.equal(getReleasedSeasons(settled.seasons, { ...refs, now: TODAY })[0].episodeCount, 2);
+    assert.equal(resolveAdjacentEpisode(settled, { mediaType: 'tv-series', seasonNumber: 1, episodeNumber: 1 }, 'next', { now: TODAY }).episodeNumber, 2);
+    assert.equal(settleEpisodeRefs(settled, 1, PREMIERE_DAYS, TODAY), null, 'said once');
+    // One episode a week: its own day stays on the line under the title.
+    assert.equal(settleEpisodeRefs(PREMIERE(), 1, PREMIERE_DAYS.filter(ep => ep.episodeNumber !== 2), TODAY), null);
+    // An earlier season, an undated one and a title the catalogue says nothing about change nothing.
+    assert.equal(settleEpisodeRefs(JOJO, 5, [{ episodeNumber: 38, airDate: '2022-12-01' }], TODAY), null);
+    assert.equal(settleEpisodeRefs(PREMIERE(), 1, [{ episodeNumber: 1 }, { episodeNumber: 2 }], TODAY), null);
+    assert.equal(settleEpisodeRefs({ seasons: [] }, 1, PREMIERE_DAYS, TODAY), null);
+    // The announced start of the next season stays announced.
+    const between = { lastEpisode: { seasonNumber: 1, episodeNumber: 1, airDate: '2026-11-23' }, nextEpisode: { seasonNumber: 2, episodeNumber: 1, airDate: '2027-01-10' } };
+    assert.equal(settleEpisodeRefs(between, 1, PREMIERE_DAYS, TODAY).nextEpisode, between.nextEpisode);
+});
+
 test('the page: hero button, arrows and the seasons tab use only what is out', () => {
     const { manager: m, dom } = createHarness();
     const doc = dom.window.document;
@@ -192,4 +231,21 @@ test('the page: hero button, arrows and the seasons tab use only what is out', (
     assert.match(m.getEpisodeSeasonSummary(episodes, m.getSeasonEpisodeChartStats(episodes, '2000-01-01'), 1), /^2 серии/, 'the announced one is not counted');
     const tab = m.renderSeasonsTab(m.selectedMovie.seasons, m.selectedMovie.nextEpisode, m.selectedMovie.lastEpisode, 1, null, null, {});
     assert.doesNotMatch(tab, /role="tab"|season-picker/, 'season 2 (announced, empty) is not offered, and one season needs no picker');
+
+    // Two episodes out on the first day: the season's own dates reach the arrows, the player's list and the line under the title.
+    m.selectedMovie = { ...m.selectedMovie, seasons: [{ number: 1, episodeCount: 8, airDate: '2000-01-01', episodes: [] }],
+        lastEpisode: null, nextEpisode: { seasonNumber: 1, episodeNumber: 1, airDate: '2000-01-01' } };
+    const released = () => m.getReleasedMovie().seasons[0].episodeCount;
+    assert.equal(released(), 1, 'all the catalogue knows');
+    m.seasonsBrowserIdentity = null;
+    m.seasonsBrowserCache = new Map([[1, { episodes: [
+        { episodeNumber: 1, airDate: '2000-01-01' }, { episodeNumber: 2, airDate: '2000-01-01' }, { episodeNumber: 3, airDate: '2099-01-01' }
+    ] }]]);
+    m.applySeasonDetails(1);
+    assert.equal(released(), 2);
+    assert.equal(m.resolveAdjacentEpisode(m.selectedMovie, sel(1, 1), 'next').episodeNumber, 2);
+    assert.match(doc.querySelector('.hero-next-episode').textContent, /E3/);
+    m.seasonsBrowserIdentity = 'another title';
+    m.selectedMovie = { ...m.selectedMovie, lastEpisode: null, nextEpisode: { seasonNumber: 1, episodeNumber: 1, airDate: '2000-01-01' } };
+    assert.equal(m.settleEpisodeDates(), false, "another title's seasons say nothing about this one");
 });

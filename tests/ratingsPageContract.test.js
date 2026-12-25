@@ -23,7 +23,7 @@ assertNotPresent(ratingsHtml, /seriesEpisodeEditHint/, 'The title rating modal m
 assertNotPresent(movieCardJs, /userRatingDisplay|userRatingCaption|mc-badge-user-caption/, 'MovieCard must render the title rating without episode overrides or captions');
 assert.match(movieCardJs, /const displayedUserRating = this\.normalizeRating\(rating\)/, 'MovieCard must use the ordinary title rating');
 
-for (const id of ['resultsInfo', 'loadingSection', 'moviesGrid', 'emptyState', 'errorState']) {
+for (const id of ['resultsInfo', 'loadingSection', 'moviesGrid', 'emptyState']) {
     assert.match(ratingsHtml, new RegExp(`id=["']${id}["']`), `Ratings page must keep ${id}`);
 }
 
@@ -56,10 +56,9 @@ for (const pattern of [
 }
 
 assert.match(ratingsJs, /this\.createMovieCard\(movieData\)/, 'Ratings must keep the ordinary card path');
-// Movie details open through Utils.bindMovieCardNavigation; the never-called
-// showMovieDetails() modal path was removed as dead code.
+// A film opens by the links of its card; the never-called showMovieDetails()
+// modal path was removed as dead code.
 assert.doesNotMatch(ratingsJs, /showMovieDetails\(/, 'The dead details modal path stays removed');
-assert.match(ratingsJs, /Utils\.bindMovieCardNavigation\(this\.elements\.moviesGrid\)/, 'Ratings opens details through card navigation');
 assert.match(ratingsJs, /editRating\(/, 'Ratings must keep the ordinary rating path');
 
 assertNotPresent(ratingsCss, /ratings-sphere-/i, 'Sphere CSS must be absent');

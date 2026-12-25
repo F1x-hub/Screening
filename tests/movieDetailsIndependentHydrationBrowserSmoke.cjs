@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
 const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 (async () => {
     const browser = await chromium.launch({ headless: true });
@@ -16,12 +17,15 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
                 page.on('pageerror', error => pageErrors.push(error.message));
                 page.on('console', msg => { if (msg.type() === 'warning') console.error(msg.text()); });
                 await page.setContent(`<html class="${theme}"><head><style>${pageStyles('src/pages/movie-details/movie-details.html')}</style></head><body class="${theme}"><main class="movie-details-page-container"><div id="details"></div></main></body></html>`);
-                await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.fixtureLocales') });
+                await page.addScriptTag({ content: pageScript });
+                await page.addScriptTag({ content: read('src/shared/utils/Icons.js') });
                 await page.addScriptTag({ content: read('src/shared/utils/Utils.js') });
+                await page.addScriptTag({ content: read('src/shared/components/MovieCard.js') });
                 await page.addScriptTag({ content: read('src/pages/movie-details/MetaRenderer.js') });
+                await page.addScriptTag({ content: read('src/pages/movie-details/UserRatingsPanel.js') });
                 for (const file of readMovieDetailsFiles()) await page.addScriptTag({ content: file.source.replace(/^import .*;\r?$/gm, '') });
                 await page.evaluate(() => {
-                    window.i18n = { currentLocale: 'ru', get: key => key.split('.').reduce((v, k) => v?.[k], fixtureLocales.ru) || key };
+                    window.i18n.currentLocale = 'ru';
                     window.isSeriesMedia = () => false;
                     window.KinopoiskService = class {
                         formatGenres() { return 'Драма'; }
@@ -31,11 +35,11 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
                         formatDate() { return ''; }
                     };
                     const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
-                    window.reads = Object.fromEntries(['optional', 'profile', 'collections', 'rating', 'bookmark'].map(k => [k, deferred()]));
+                    window.reads = Object.fromEntries(['optional', 'profile', 'rating', 'bookmark'].map(k => [k, deferred()]));
                     window.readCounts = { rating: 0 };
                     window.chrome = { storage: { local: { set: async () => {} } } };
-                    window.CollectionService = class { getCollections() { return reads.collections.promise; } };
                     window.firebaseManager = {
+                        getCurrentUser: () => ({ uid: 'user-a' }),
                         getUserService: () => ({ getUserProfile: () => reads.profile.promise }),
                         getRatingService: () => ({ getRating: () => { readCounts.rating++; return reads.rating.promise; } }),
                         getFavoriteService: () => ({ getBookmark: () => reads.bookmark.promise }),
@@ -47,16 +51,16 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
                     };
                     window.owner = Object.assign(Object.create(MovieDetailsManager.prototype), {
                         currentUser: { uid: 'user-a' }, authVerified: true, selectedMovie: null,
-                        availableCollections: [], elements: { movieDetailsContainer: document.getElementById('details') },
+                        elements: { movieDetailsContainer: document.getElementById('details') },
                         activePageContext: { generation: 1, kinopoiskId: '101' }, pageGeneration: 1,
                         beginPageGeneration() { return this.capturePageContext(); },
                         page: { showLoader() {}, hideLoader() {}, showContent() {}, showError(e) { throw e; } },
                         updateDocumentMetadata() {}, initPlayerRegistry() {}, refreshMediaPlayerReadiness: async () => {},
                         populateSourceSelector() {}, disconnectActorsGridObserver() {}, bindMovieFrameInteractions() {},
-                        setupActorsGridVisibility() {}, setProtectedControlsEnabled() {}, syncRandomPoolAction() {},
+                        setupActorsGridVisibility() {}, syncRandomPoolAction() {},
                         startPostRenderEnrichment() {}, loadAwardsInBackground() {}, loadFramesInBackground() {},
                         preloadSources() {}, logFranchiseDebug() {}, patchFranchiseSection() {}, patchRelatedRelations() {},
-                        updateSeriesEpisodeRatingUI() {}, renderCollectionsMenu: () => '',
+                        updateSeriesEpisodeRatingUI() {}, isSavingRating: () => false,
                         renderActorsTab: () => '', renderAwardsTab: () => '', renderSequelsAndPrequels: () => '',
                         renderSimilarMovies: () => '', renderMediaSection: () => ''
                     });
@@ -82,7 +86,7 @@ const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
                 assert.equal(await page.evaluate(() => readCounts.rating), 1, 'full render does not refetch personal state');
                 assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal page overflow');
                 await page.screenshot({ path: `artifacts/details-hydration/${theme}-${width}.png`, fullPage: true, animations: 'disabled' });
-                await page.evaluate(() => { reads.profile.resolve(null); reads.collections.resolve([]); });
+                await page.evaluate(() => { reads.profile.resolve(null); });
                 assert.deepEqual(pageErrors, [], 'browser fixture must not raise unhandled page errors');
                 await page.close();
             }

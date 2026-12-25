@@ -14,6 +14,7 @@
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -77,7 +78,7 @@
                     </div>
                     <label class="field-box field-box--sm downloads-search">
                         <svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                        <input type="search" id="downloadsSearch" placeholder="Поиск в загрузках..." aria-label="Поиск в загрузках" autocomplete="off" data-i18n="downloads.controls.search_placeholder">
+                        <input type="search" id="downloadsSearch" placeholder="Поиск в загрузках" aria-label="Поиск в загрузках" autocomplete="off" data-i18n="[placeholder,aria-label]downloads.controls.search_placeholder">
                     </label>
                     <div class="downloads-sort">
                         <label class="sr-only" for="downloadsSort" data-i18n="downloads.controls.sort_label">Сортировка</label>
@@ -142,8 +143,8 @@
     <script defer src="../../shared/services/TMDBService.js"></script>
     <script defer src="../../shared/services/IdMappingService.js"></script>
     <script defer src="../../shared/services/MediaPlayerService.js"></script>
+    <script defer src="../../shared/services/ProgressService.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/ConfirmDialog.js"></script>

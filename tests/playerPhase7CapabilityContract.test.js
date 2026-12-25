@@ -60,9 +60,9 @@ assert.equal(
     'Manual parser source changes must synchronize the canonical active provider'
 );
 assert.equal(
-    movieDetailsSource.includes('manuallyMountedParser'),
-    true,
-    'Already-mounted parser players must reuse parser lifecycle instead of empty adapter mounts'
+    movieDetailsSource.includes('.switchProvider('),
+    false,
+    'The page mounts every source by its own lifecycle, never by an adapter that knows no retry and no other source'
 );
 assert.equal(
     movieDetailsSource.includes('const explicitSource = this.activeSourceValue'),

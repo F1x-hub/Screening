@@ -103,7 +103,7 @@
                 + '<span class="ny-gift__hit"></span></button>').join('');
 
             this.host.innerHTML = '<section class="ny-marquee" aria-labelledby="ny-marquee-title">'
-                + '<div class="ny-marquee__panel"><div class="ny-marquee__burst"></div><canvas class="ny-marquee__aurora"></canvas><canvas class="ny-marquee__floor"></canvas></div>'
+                + '<div class="ny-marquee__panel"><div class="ny-marquee__burst"></div><div class="ny-marquee__aurora"></div><canvas class="ny-marquee__floor"></canvas></div>'
                 + '<svg class="ny-marquee__frame" aria-hidden="true" focusable="false"><defs>'
                 + '<linearGradient id="nyFrameFill" x1="0" y1="0" x2="1" y2="0.3"><stop offset="0" class="season-stop--frame-a"></stop><stop offset="0.5" class="season-stop--frame-b"></stop><stop offset="1" class="season-stop--frame-c"></stop></linearGradient>'
                 + '<linearGradient id="nyFrameLine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" class="season-stop--line-a"></stop><stop offset="0.35" class="season-stop--line-b"></stop><stop offset="0.65" class="season-stop--line-c"></stop><stop offset="1" class="season-stop--line-d"></stop></linearGradient>'
@@ -362,7 +362,7 @@
             });
         }
 
-        /* ---------- Live part: runs on the page's one animation loop ---------- */
+        /* ---------- Live part: drawn while the sign is on the screen (fx.js) ---------- */
 
         attach(fx) {
             this.offTicker?.();
@@ -372,7 +372,7 @@
             fx.setSparklerZone(this.sign);
             fx.setFireworks(this.isToday);
             this.offAurora = fx.addAurora(this.auroraEl);
-            this.offTicker = fx.addTicker((t, dt, pointer) => this.draw(t, dt, pointer));
+            this.offTicker = fx.addTicker((t, dt, pointer) => this.draw(t, dt, pointer), this.sign);
             fx.later(() => {
                 this.sign.classList.add('is-lit');
                 this.wasLit = true;
@@ -380,9 +380,6 @@
         }
 
         draw(t, dt, pointer) {
-            const rect = this.sign.getBoundingClientRect();
-            if (rect.bottom < -160 || rect.top > g.innerHeight + 160) return;
-
             if (!this.tree) this.buildTree();
             if (this.tree) {
                 const tr = this.treeLiveEl.getBoundingClientRect();
@@ -442,18 +439,6 @@
             return this.filmsRequest;
         }
 
-        filmUrl(film) {
-            const params = new URLSearchParams({
-                resolveTmdbId: String(film.tmdbId),
-                source: 'home-tmdb-only',
-                title: String(film.name || ''),
-                originalTitle: String(film.alternativeName || ''),
-                year: String(film.year || ''),
-                mediaType: 'movie'
-            });
-            return `../movie-details/movie-details.html?${params.toString()}`;
-        }
-
         async fillReveal(i) {
             /* The card is never blank, and the last gift's poster does not stay on it. */
             this.revealTitle.textContent = this.translate('gift_loading');
@@ -473,10 +458,10 @@
             }
             this.revealTitle.textContent = film.name || film.alternativeName || '';
             const rating = Number(film.ratingTmdb);
-            this.revealMeta.textContent = [film.year, rating ? `TMDB ${rating.toFixed(1)}` : ''].filter(Boolean).join(' · ');
+            this.revealMeta.textContent = [film.year, rating ? `TMDB ${Utils.formatDecimal(rating)}` : ''].filter(Boolean).join(' · ');
             this.revealPoster.src = film.posterUrl;
             this.revealPoster.hidden = false;
-            this.setCardHref(this.filmUrl(film));
+            this.setCardHref(Utils.filmUrl({ ...film, title: film.name }));
         }
 
         placeReveal(i) {

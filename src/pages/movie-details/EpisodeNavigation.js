@@ -16,6 +16,16 @@ const PICKER_EPISODE_RANGE_MIN_TAIL = 25;
 // The search by number comes with the ranges: a season that fits one list needs none.
 const PICKER_EPISODE_SEARCH_MIN_COUNT = PICKER_EPISODE_RANGE_SIZE + PICKER_EPISODE_RANGE_MIN_TAIL - 1;
 
+/** A text of the player's group in the page's language. */
+const say = (key, fallback, params = {}) =>
+    (typeof window !== 'undefined' && window.PlayerLocale?.t?.(key, params, fallback)) || fallback;
+
+/** «Серия 5», «Эпизод 5» and a playlist's «5 серия SD/FullHD» say no more than the number. */
+const isBareName = name => /^(?:(?:эпизод|серия|episode)\s*\d+|\d+\s*(?:эпизод|серия|episode)(?:\s.*)?)$/i.test(name);
+
+const pickerNote = (text, color = 'var(--theme-text-muted)') =>
+    `<div style="padding: 12px; font-size: 12px; color: ${color}; text-align: center;">${text}</div>`;
+
 class MovieDetailsEpisodeNavigationMethods {
     /**
      * The episode before or after `selection`, from what is out (PlaybackSelection's
@@ -38,11 +48,31 @@ class MovieDetailsEpisodeNavigationMethods {
             });
             if (providerLayout.episodeCounts[currentSeasonNum] != null) options = { ...options, loadedEpisodes: null };
         }
-        return shared.resolveAdjacentEpisode(movie, selection, direction, {
+        const adjacent = shared.resolveAdjacentEpisode(movie, selection, direction, {
             isEpisodePlayableByDate: (ep) => this.isEpisodePlayableByDate(ep),
             ...options,
             now
         });
+        if (adjacent && (!adjacent.episodeTitle || isBareName(adjacent.episodeTitle))) {
+            adjacent.episodeTitle = this.getEpisodeTitle(adjacent.seasonNumber, adjacent.episodeNumber) || null;
+        }
+        return adjacent;
+    }
+
+    /** The episode's own name as the page's lists have it, '' where the source counts its episodes in its own way. */
+    getEpisodeTitle(seasonNumber, episodeNumber) {
+        const season = Number(seasonNumber);
+        const catalogue = this.selectedMovie?.seasons?.find?.(item => Number(item?.number ?? item?.seasonNumber ?? item?.season_number) === season);
+        const episodes = this.seasonsBrowserCache?.get?.(season)?.episodes || catalogue?.episodes || [];
+        const sourceCount = this.getActiveProviderEpisodeLayout?.()?.episodeCounts?.[season];
+        if (sourceCount != null && sourceCount !== episodes.length) return '';
+        const episode = episodes.find(item => Number(item?.episodeNumber ?? item?.episode_number ?? item?.number) === Number(episodeNumber));
+        const name = String(episode?.nameRu || episode?.name || '').trim();
+        return isBareName(name) ? '' : name;
+    }
+
+    isBareEpisodeName(name) {
+        return isBareName(name);
     }
 
     /** PlaybackSelection's shared episode helpers (a page global, or the window's copy). */
@@ -252,31 +282,15 @@ class MovieDetailsEpisodeNavigationMethods {
             isEpisodePlayableByDate: (ep) => this.isEpisodePlayableByDate(ep)
         });
 
-        if (prevBtn) {
-            if (prevAdjacent) {
-                prevBtn.disabled = navigationPending;
-                const prevTitle = prevAdjacent.episodeTitle ? ` · ${prevAdjacent.episodeTitle}` : '';
-                prevBtn.setAttribute('aria-label', `Смотреть предыдущую серию S${prevAdjacent.seasonNumber}E${prevAdjacent.episodeNumber}${prevTitle}`);
-                prevBtn.title = `Предыдущая: S${prevAdjacent.seasonNumber}E${prevAdjacent.episodeNumber}`;
-            } else {
-                prevBtn.disabled = true;
-                prevBtn.setAttribute('aria-label', 'Предыдущая серия недоступна');
-                prevBtn.title = 'Предыдущая серия недоступна';
-            }
-        }
-
-        if (nextBtn) {
-            if (nextAdjacent) {
-                nextBtn.disabled = navigationPending;
-                const nextTitle = nextAdjacent.episodeTitle ? ` · ${nextAdjacent.episodeTitle}` : '';
-                nextBtn.setAttribute('aria-label', `Смотреть следующую серию S${nextAdjacent.seasonNumber}E${nextAdjacent.episodeNumber}${nextTitle}`);
-                nextBtn.title = `Следующая: S${nextAdjacent.seasonNumber}E${nextAdjacent.episodeNumber}`;
-            } else {
-                nextBtn.disabled = true;
-                nextBtn.setAttribute('aria-label', 'Следующая серия недоступна');
-                nextBtn.title = 'Следующая серия недоступна';
-            }
-        }
+        const nameArrow = (button, adjacent, action, missing) => {
+            if (!button) return;
+            button.disabled = !adjacent || navigationPending;
+            button.title = adjacent
+                ? `${action}\n${window.PlayerLocale.episodeName(adjacent.seasonNumber, adjacent.episodeNumber, adjacent.episodeTitle)}` : missing;
+            button.setAttribute('aria-label', button.title);
+        };
+        nameArrow(prevBtn, prevAdjacent, say('previous_episode', 'Предыдущая серия'), say('no_previous_episode', 'Предыдущая серия недоступна'));
+        nameArrow(nextBtn, nextAdjacent, say('next_episode', 'Следующая серия'), say('no_next_episode', 'Следующая серия недоступна'));
 
         this.publishPlayerEpisodeNavigation({
             enabled: supportsPrevNext,
@@ -355,7 +369,7 @@ class MovieDetailsEpisodeNavigationMethods {
         }
 
         const selection = this.playbackController?.getSelection();
-        this.pickerBrowsingSeasonNumber = selection?.seasonNumber || this.selectedSeasonNumber || 1;
+        this.pickerBrowsingSeasonNumber = selection?.seasonNumber ?? this.selectedSeasonNumber ?? 1;
         this.renderEpisodePickerContent();
     }
 
@@ -390,15 +404,15 @@ class MovieDetailsEpisodeNavigationMethods {
         // «Кинозал»: the list is headed by the series' name.
         const seriesTitle = typeof document !== 'undefined' && typeof document.getElementById === 'function'
             ? document.getElementById('pickerSeriesTitle') : null;
-        if (seriesTitle && this.selectedMovie) seriesTitle.textContent = this.selectedMovie.nameRu || this.selectedMovie.name || 'Серии';
+        if (seriesTitle && this.selectedMovie) seriesTitle.textContent = Utils.filmTitles(this.selectedMovie).title || say('episodes', 'Серии');
         void this.syncPickerAutoNextSwitch?.();
 
         const selection = this.playbackController?.getSelection();
-        const activePlayingSeason = selection?.seasonNumber || 1;
+        const activePlayingSeason = selection?.seasonNumber ?? 1;
         // Announced seasons and episodes are not offered: only what is out (getReleasedMovie).
         const catalogueSeasons = this.getReleasedMovie(this.selectedMovie)?.seasons || [];
         const activePlayingEpisode = selection?.episodeNumber || 1;
-        const browsingSeason = Number(this.pickerBrowsingSeasonNumber || activePlayingSeason) || 1;
+        const browsingSeason = Number(this.pickerBrowsingSeasonNumber ?? activePlayingSeason);
         const seasonvarEntry = this.playerRegistry?.seasonvar;
         const seasonvarRegistrySeasons = seasonvarEntry?.renderOptions?.seasons || [];
         const normalizePickerSeason = (season, index = 0) => {
@@ -420,7 +434,6 @@ class MovieDetailsEpisodeNavigationMethods {
                 ...season,
                 seasonNumber,
                 episodeCount,
-                name: season?.name || `${seasonNumber} сезон`,
                 url: season?.url || null
             };
         };
@@ -453,25 +466,20 @@ class MovieDetailsEpisodeNavigationMethods {
         const providerLayout = this.getActiveProviderEpisodeLayout?.() || null;
         let seasons = [];
         if (providerLayout) {
-            seasons = providerLayout.seasons.map(seasonNumber => ({ seasonNumber, name: `${seasonNumber} сезон`, url: null }));
+            seasons = providerLayout.seasons.map(seasonNumber => ({ seasonNumber, url: null }));
         } else if (seasonvarSeasons.length) {
             seasons = seasonvarSeasons;
         } else if (
             catalogueSeasons.length
             && !seasonvarSeasons.some(s => Number(s.seasonNumber) === Number(browsingSeason) && s.url)
         ) {
-            // `number || seasonNumber` turned Season 0 (specials) into «undefined сезон».
-            // A provider moved through its own menus has no Season 0 to open.
-            const nativeBridge = this.playbackController?.getAdapter?.(activeProvider)?.getSelectionMode?.() === 'NATIVE_BRIDGE';
+            // Season 0 (specials) only from torrents: no online source has it (refuseSpecialOnline).
+            const firstSeason = this.playbackController?.getAdapter?.(activeProvider)?.supportsSpecials?.() ? 0 : 1;
             seasons = catalogueSeasons
                 .map(s => Number(s.number ?? s.seasonNumber ?? s.season_number))
-                .filter((seasonNumber, index, list) => Number.isInteger(seasonNumber) && seasonNumber >= 0
-                    && list.indexOf(seasonNumber) === index && !(nativeBridge && seasonNumber === 0))
-                .map(seasonNumber => ({
-                    seasonNumber,
-                    name: seasonNumber === 0 ? 'Спецвыпуски' : `${seasonNumber} сезон`,
-                    url: null
-                }));
+                .filter((seasonNumber, index, list) => Number.isInteger(seasonNumber) && seasonNumber >= firstSeason
+                    && list.indexOf(seasonNumber) === index)
+                .map(seasonNumber => ({ seasonNumber, url: null }));
         }
 
         if (seasonsList && seasonsSection) {
@@ -481,8 +489,8 @@ class MovieDetailsEpisodeNavigationMethods {
                 const short = seasons.length > 3 && Boolean(seasonsList.closest?.('.cinema'));
                 seasonsList.innerHTML = seasons.map(s => {
                     const isSelected = Number(s.seasonNumber) === browsingSeason;
-                    const name = s.name || `${s.seasonNumber} сезон`;
-                    const label = short ? (Number(s.seasonNumber) === 0 ? 'Спец.' : String(s.seasonNumber)) : name;
+                    const name = this.getSeasonLabel(s.seasonNumber);
+                    const label = short ? (Number(s.seasonNumber) === 0 ? say('specials_short', 'Спец.') : String(s.seasonNumber)) : name;
                     const named = short ? ` aria-label="${this.escapeHtml(name)}" title="${this.escapeHtml(name)}"` : '';
                     return `<button type="button" class="picker-season-btn ${isSelected ? 'active' : ''}" data-season-number="${this.escapeHtml(s.seasonNumber)}" data-season-url="${this.escapeHtml(s.url || '')}" aria-pressed="${isSelected}"${named}>${this.escapeHtml(label)}</button>`;
                 }).join('');
@@ -512,7 +520,7 @@ class MovieDetailsEpisodeNavigationMethods {
             const titled = known?.episodes?.length === providerSeasonLength ? known.episodes : null;
             episodes = Array.from({ length: providerSeasonLength }, (_, i) => ({
                 episodeNumber: i + 1,
-                name: titled?.[i]?.nameRu || titled?.[i]?.name || `${i + 1} серия`,
+                name: titled?.[i]?.nameRu || titled?.[i]?.name || '',
                 url: null
             }));
         } else if (browsingSeason === (this.currentSeasonvarPlaybackState?.activeSeasonNumber || activePlayingSeason) && this.currentSeasonvarPlaybackState?.episodes?.length) {
@@ -522,7 +530,7 @@ class MovieDetailsEpisodeNavigationMethods {
             && loadedSeasonNumber === Number(browsingSeason)) {
             episodes = this.currentEpisodes.map((ep, i) => ({
                 episodeNumber: ep.episodeNumber || i + 1,
-                name: ep.nameRu || ep.name || `${ep.episodeNumber || i + 1} серия`,
+                name: ep.nameRu || ep.name || '',
                 url: null
             }));
         } else if (
@@ -534,15 +542,11 @@ class MovieDetailsEpisodeNavigationMethods {
                 if (matchedSeason.episodes?.length) {
                     episodes = matchedSeason.episodes.map((ep, i) => ({
                         episodeNumber: ep.episodeNumber || ep.number || i + 1,
-                        name: ep.nameRu || ep.name || `${ep.episodeNumber || ep.number || i + 1} серия`,
+                        name: ep.nameRu || ep.name || '',
                         url: null
                     }));
                 } else if (matchedSeason.episodeCount > 0) {
-                    episodes = Array.from({ length: matchedSeason.episodeCount }, (_, i) => ({
-                        episodeNumber: i + 1,
-                        name: `${i + 1} серия`,
-                        url: null
-                    }));
+                    episodes = Array.from({ length: matchedSeason.episodeCount }, (_, i) => ({ episodeNumber: i + 1, url: null }));
                 }
             }
         }
@@ -552,11 +556,7 @@ class MovieDetailsEpisodeNavigationMethods {
                 season => season.seasonNumber === browsingSeason
             );
             if (providerSeason?.episodeCount > 0) {
-                episodes = Array.from({ length: providerSeason.episodeCount }, (_, i) => ({
-                    episodeNumber: i + 1,
-                    name: `${i + 1} серия`,
-                    url: null
-                }));
+                episodes = Array.from({ length: providerSeason.episodeCount }, (_, i) => ({ episodeNumber: i + 1, url: null }));
                 console.info('[SeasonPickerTrace] Provider-independent episode fallback', {
                     activeProvider,
                     browsingSeason,
@@ -569,13 +569,9 @@ class MovieDetailsEpisodeNavigationMethods {
         // Providers that number episodes themselves (AnimeGo) supply the list
         // when the catalog has none, plus filler marks for the picker.
         const providerEpisodes = await this.loadProviderSeasonEpisodes?.(browsingSeason) || null;
-        if ((Number(this.pickerBrowsingSeasonNumber || activePlayingSeason) || 1) !== browsingSeason) return;
+        if (Number(this.pickerBrowsingSeasonNumber ?? activePlayingSeason) !== browsingSeason) return;
         if (!episodes.length && providerEpisodes?.length) {
-            episodes = providerEpisodes.map(ep => ({
-                episodeNumber: ep.episodeNumber,
-                name: `${ep.episodeNumber} серия`,
-                url: null
-            }));
+            episodes = providerEpisodes.map(ep => ({ episodeNumber: ep.episodeNumber, url: null }));
         }
 
         if (episodes.length > 0) {
@@ -602,7 +598,7 @@ class MovieDetailsEpisodeNavigationMethods {
             const seasonvarParser = this.parserRegistry?.get?.('seasonvar')
                 || (typeof SeasonvarParser !== 'undefined' ? new SeasonvarParser() : null);
             if (targetSeasonObj?.url && seasonvarParser) {
-                episodesList.innerHTML = '<div style="padding: 12px; font-size: 12px; color: var(--theme-text-muted); text-align: center;">Загрузка серий...</div>';
+                episodesList.innerHTML = pickerNote(this.episodeText('loading'));
                 try {
                     const seriesInfo = await seasonvarParser.getSeriesInfo(targetSeasonObj.url);
                     if (this.pickerBrowsingSeasonNumber === browsingSeason && seriesInfo?.episodes) {
@@ -620,10 +616,10 @@ class MovieDetailsEpisodeNavigationMethods {
                     }
                 } catch (err) {
                     console.error('[MovieDetails] Failed to load season episodes for picker:', err);
-                    episodesList.innerHTML = '<div style="padding: 12px; font-size: 12px; color: #ef4444; text-align: center;">Не удалось загрузить серии</div>';
+                    episodesList.innerHTML = pickerNote(this.episodeText('load_error'), '#ef4444');
                 }
             } else {
-                episodesList.innerHTML = '<div style="padding: 12px; font-size: 12px; color: var(--theme-text-muted); text-align: center;">Нет данных о сериях</div>';
+                episodesList.innerHTML = pickerNote(this.episodeText('no_info'));
             }
         }
     }
@@ -670,30 +666,28 @@ class MovieDetailsEpisodeNavigationMethods {
         const details = rows ? this.getPickerSeasonDetails?.(browsingSeason) : null;
         const detailOf = this.buildPickerDetailLookup(details?.episodes, list);
         const progress = this.currentProgressRecord;
-        const formatDate = value => (value && typeof this.formatDate === 'function' ? this.formatDate(value) : '');
         if (rows) {
             episodesList.innerHTML = visibleEpisodes.map(ep => {
                 const detail = detailOf(ep.episodeNumber);
                 const isPlaying = isPlayingSeason && (ep.episodeNumber === activePlayingEpisode);
                 const isFiller = Boolean(fillerEpisodes?.has(Number(ep.episodeNumber)));
                 const isWatched = Boolean(history[`${browsingSeason}:${ep.episodeNumber}`]);
-                const name = detail?.name || ep.name || `${ep.episodeNumber} серия`;
+                const name = [detail?.name, ep.name].find(text => text && !isBareName(text)) || '';
                 const still = detail?.stillUrl || '';
-                const runtime = Number(detail?.runtime) > 0 ? `${Number(detail.runtime)} мин` : '';
-                const meta = [runtime, formatDate(detail?.airDate)].filter(Boolean).join(' · ');
+                const meta = [this.formatDurationLabel(detail?.runtime), this.formatEpisodeDate(detail?.airDate)].filter(Boolean).join(' · ');
                 // A frame often saves no length: the episode's own runtime stands in for it.
                 const length = Number(progress?.duration) > 0 ? Number(progress.duration) : Number(detail?.runtime) * 60;
                 const position = isPlaying && Number(progress?.season) === Number(browsingSeason) && Number(progress?.episode) === Number(ep.episodeNumber)
                     && length > 0 ? Math.min(100, Math.max(0, Number(progress.timestamp) / length * 100)) : 0;
-                const tag = isPlaying ? '<span class="picker-episode-row__tag picker-episode-row__tag--now">Сейчас</span>'
-                    : isWatched ? '<span class="picker-episode-row__tag"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>Просмотрено</span>'
-                        : isFiller ? '<span class="picker-episode-row__tag">Филлер</span>' : '';
+                const tag = isPlaying ? `<span class="picker-episode-row__tag picker-episode-row__tag--now">${say('episode_now', 'Сейчас')}</span>`
+                    : isWatched ? `<span class="picker-episode-row__tag"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>${say('episode_watched', 'Просмотрено')}</span>`
+                        : isFiller ? `<span class="picker-episode-row__tag">${say('episode_filler', 'Филлер')}</span>` : '';
                 const classes = ['picker-episode-btn', 'picker-episode-row', isPlaying ? 'picker-episode-btn--active' : '',
                     isFiller ? 'picker-episode-btn--filler' : '', isWatched ? 'picker-episode-btn--watched' : ''].filter(Boolean).join(' ');
                 return `<button type="button" class="${classes}" data-season-number="${browsingSeason}" data-episode-number="${escape(ep.episodeNumber)}" aria-current="${isPlaying ? 'true' : 'false'}">`
-                    + `<span class="picker-episode-row__still">${still ? `<img src="${escape(still)}" alt="" loading="lazy" decoding="async">` : `<span>${escape(ep.episodeNumber)}</span>`}`
+                    + `<span class="picker-episode-row__still">${still ? `<img src="${escape(Utils.pictureAt(still, 126))}" alt="" loading="lazy" decoding="async">` : `<span>${escape(ep.episodeNumber)}</span>`}`
                     + `${position ? `<span class="picker-episode-row__bar" aria-hidden="true"><i style="width:${position.toFixed(1)}%"></i></span>` : ''}</span>`
-                    + `<span class="picker-episode-row__text"><b>${escape(ep.episodeNumber)}. ${escape(name)}</b>${meta ? `<small>${escape(meta)}</small>` : ''}</span>`
+                    + `<span class="picker-episode-row__text"><b>${escape(name ? `${ep.episodeNumber}. ${name}` : this.episodeText('untitled', { number: ep.episodeNumber }))}</b>${meta ? `<small>${escape(meta)}</small>` : ''}</span>`
                     + `${tag}</button>`;
             }).join('');
         } else episodesList.innerHTML = visibleEpisodes.map(ep => {
@@ -760,6 +754,7 @@ class MovieDetailsEpisodeNavigationMethods {
             const episodes = typeof this.normalizeBrowserEpisodes === 'function'
                 ? this.normalizeBrowserEpisodes(raw.episodes, number) : raw.episodes;
             if (!this.seasonsBrowserCache.has(number)) this.seasonsBrowserCache.set(number, { ...raw, episodes });
+            this.applySeasonDetails?.(number);
             const context = this.pickerEpisodeContext;
             if (this.isEpisodePickerOpen && context && Number(context.browsingSeason) === number) {
                 this.renderPickerEpisodeButtons(context.episodes, context.activePlayingSeason, context.activePlayingEpisode, context.browsingSeason, { focus: false });
@@ -931,10 +926,9 @@ class MovieDetailsEpisodeNavigationMethods {
             if (label.closest?.('.cinema') && list.length && season != null) {
                 const history = this.currentEpisodeHistory || {};
                 const seen = list.filter(ep => history[`${season}:${ep.episodeNumber}`]).length;
-                const count = list.length;
-                const word = count % 10 === 1 && count % 100 !== 11 ? 'серия'
-                    : [2, 3, 4].includes(count % 10) && ![12, 13, 14].includes(count % 100) ? 'серии' : 'серий';
-                label.textContent = `${count} ${word} · просмотрено ${seen}`;
+                label.textContent = `${this.countLabel(list.length, 'episode')} · ${say('episodes_watched', 'просмотрено {count}', { count: seen })}`;
+            } else if (label.closest?.('.cinema')) {
+                label.textContent = '';
             } else {
                 label.textContent = isListed
                     ? `Серия ${playingEpisode} из ${list.length}`
@@ -980,7 +974,7 @@ class MovieDetailsEpisodeNavigationMethods {
         const episode = context.episodes.find(ep => Number(ep.episodeNumber) === number);
         if (!episode) {
             if (hint) {
-                hint.textContent = 'Такой серии нет';
+                hint.textContent = say('no_such_episode', 'Такой серии нет');
                 hint.hidden = false;
             }
             return false;
@@ -1028,9 +1022,7 @@ class MovieDetailsEpisodeNavigationMethods {
         const currentSel = this.playbackController?.getSelection();
         if (!movie || !currentSel) return;
 
-        const targetSeason = Number(explicitSeasonNumber) > 0
-            ? Number(explicitSeasonNumber)
-            : (this.pickerBrowsingSeasonNumber || currentSel.seasonNumber || 1);
+        const targetSeason = Number(explicitSeasonNumber ?? this.pickerBrowsingSeasonNumber ?? currentSel.seasonNumber ?? 1);
 
         console.log('[SeasonPickerTrace] Episode clicked', {
             requestedSeason: targetSeason,

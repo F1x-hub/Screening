@@ -50,6 +50,26 @@
     display: grid;
 }
 
+/* A narrow window starts with the films: the filters are folded until they are asked for,
+   the search always stays. */
+@media (max-width: 640px) {
+    .filters-section:not(.expanded) .filters-toggle svg {
+        transform: rotate(180deg);
+    }
+
+    .filters-section:not(.expanded) .filters-grid {
+        display: grid !important;
+    }
+
+    .filters-section:not(.expanded) .filters-grid > :not(.filter-group--search) {
+        display: none;
+    }
+
+    .filters-section.collapsed .filters-header {
+        margin-bottom: var(--space-md);
+    }
+}
+
 .filter-group {
     min-width: 0;
 }
@@ -172,9 +192,13 @@
     height: 16px;
 }
 
-.ratings-mode:not(:empty)::before {
-    content: ' · ';
-    white-space: pre;
+/* One line at any width: a longer text must not push the buttons down. */
+.ratings-toolbar .result-count {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* ===== The card: a record of one film ===== */
@@ -187,6 +211,17 @@
 
 .movies-grid .movie-card-component {
     min-height: 0;
+}
+
+/* It keeps its height, so the loader of the next films moves nothing. */
+.ratings-more {
+    display: grid;
+    place-items: center;
+    height: 60px;
+}
+
+.movies-grid:empty + .ratings-more {
+    display: none;
 }
 
 .movies-grid .mc-poster-container {
@@ -207,29 +242,6 @@
 .movies-grid .mc-title {
     font-family: var(--font-heading);
     font-size: var(--font-size-base);
-}
-
-/* One muted line: «фантастика · приключения · драма». */
-.movies-grid .mc-genres:not(.mc-skeleton) {
-    display: block;
-    overflow: hidden;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    line-height: 1.5;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.movies-grid .mc-genre-tag {
-    padding: 0;
-    background: none;
-    font-size: inherit;
-    font-weight: 400;
-}
-
-.movies-grid .mc-genre-tag + .mc-genre-tag::before {
-    content: ' · ';
-    white-space: pre;
 }
 
 .movies-grid .mc-description {
@@ -267,6 +279,10 @@
     justify-content: flex-start;
 }
 
+.movies-grid .mc-content:not(:has(> .mc-user-info)) {
+    padding-bottom: 12px;
+}
+
 /* Who rated it: the foot of the card. */
 .movies-grid .mc-user-info {
     margin: 6px -14px 0;
@@ -276,7 +292,7 @@
     background: none;
 }
 
-.movies-grid .mc-user-info.clickable-username:hover {
+.movies-grid .mc-user-info:has(> .mc-user-link:hover) {
     background: var(--ui-color-surface-muted);
 }
 
@@ -377,17 +393,12 @@
     box-shadow: none;
 }
 
-.movies-grid--list .mc-menu-dropdown {
-    top: calc(50% + 20px);
-    right: 16px;
-}
-
 .movies-grid--list .mc-content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 230px 200px;
     grid-template-areas:
-        "title  ratings user"
-        "genres ratings user";
+        "title ratings user"
+        "facts ratings user";
     align-items: center;
     gap: 2px var(--space-md);
     padding: 0;
@@ -402,8 +413,8 @@
     flex: 0 1 auto;
 }
 
-.movies-grid--list .mc-genres {
-    grid-area: genres;
+.movies-grid--list .mc-meta-subtitle {
+    grid-area: facts;
 }
 
 .movies-grid--list .mc-description {
@@ -425,7 +436,7 @@
     border-radius: var(--radius-md);
 }
 
-.movies-grid--list .mc-user-info.clickable-username:hover {
+.movies-grid--list .mc-user-info:has(> .mc-user-link:hover) {
     background: var(--ui-color-surface-strong);
 }
 
@@ -440,21 +451,49 @@
         grid-template-columns: minmax(0, 1fr) 200px;
         grid-template-areas:
             "title   user"
-            "genres  user"
+            "facts   user"
             "ratings user";
     }
 }
 
 @media (max-width: 640px) {
     .movies-grid:not(.movies-grid--list) {
-        grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+        gap: var(--space-smd);
+    }
+
+    .movies-grid:not(.movies-grid--list) .mc-content {
+        padding-inline: 10px;
+    }
+
+    /* Two lines of the title; the mark of a review stands under them. */
+    .movies-grid:not(.movies-grid--list) .mc-title-row {
+        flex-wrap: wrap;
+    }
+
+    .movies-grid:not(.movies-grid--list) .mc-title {
+        display: -webkit-box;
+        flex-basis: 100%;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+
+    .movies-grid:not(.movies-grid--list) .mc-user-info {
+        margin-inline: -10px;
+        padding-inline: 10px;
+    }
+
+    .movies-grid:not(.movies-grid--list) .mc-description {
+        display: none;
     }
 
     .movies-grid--list .mc-content {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas:
             "title"
-            "genres"
+            "facts"
             "ratings"
             "user";
     }

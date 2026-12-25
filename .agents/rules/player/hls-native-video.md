@@ -5,15 +5,28 @@
 
 - Extension-owned `<video>` elements create hls.js only through `HlsPlaybackFactory`, whose
   `DEFAULT_HLS_CONFIG` holds the quality and buffer defaults; do not set them per call site. Quality
-  is not capped to the player's size; `watchStalls` steps down where qualities are separate streams.
-  It is a ladder after the first frame: a step down (`onPersistent`) on two 2.5 s stops in 2 min,
-  one 8 s stop or 15 s stopped in the window; once that returns `false` (lowest or chosen quality,
+  is not capped to the player's size; where qualities are separate streams `watchStalls` moves between
+  them after the first frame. Down (`onPersistent`): two 2.5 s stops in 2 min, one 8 s stop or 15 s
+  stopped in the window, counted from the last step. Once that returns `false` (lowest or chosen quality,
   or no ladder: the shared HLS mount, Seasonvar), one stop of 20 s from its start or the last step
   or 20 s stopped in 2 min calls `onStuck` once, and the parser fails the stream
-  (`_handleStreamFailure`, HDRezka `HDREZKA_PLAYBACK_STALLED`) so the page moves on at the same
-  moment. The viewer's pause, seeks and a hidden page never count. A watcher rebuilt for a lower
-  quality of the same film passes `started: true`; AnimeGo's ladder replaces the shared mount's
-  watcher (`_movieExtensionStopStallWatch`).
+  (`_handleStreamFailure`) so the page moves on at the same
+  moment. Up (`onSmooth`): 3 min of visible play without a stop, with as much of the film left;
+  `betterStream` wants 1.3 of the bandwidth the better stream takes and fewer than two failures of it in
+  this episode, and one that fails gives way to the stream that played. The viewer's pause, seeks and
+  a hidden page never count. A watcher rebuilt for another quality of the same film passes
+  `started: true`; `holdPicture` leaves the last frame on the screen until the new stream has its own.
+- `NativeStreamParser` is the common middle of AniLiberty, AnimeGo, AnimeVost and Kodik, whose every
+  quality is a stream of its own: the dub and quality kept for the title, the hidden lists the player's
+  menu reads (`fillMenuList`, `qualityEntries`), the ladder and the swap in place (`swapNativeStream`,
+  which takes over from the shared mount's watcher). What a newer choice superseded changes nothing
+  (`_streamSwapToken`). A dub without the current episode is a
+  notice over the film that goes on, never a card and never another episode.
+- The shared mount (`BaseParserService.renderPlayer`) takes sources of type `iframe`, `video` and `hls`
+  only. A parser with a page's own player passes `pageVideo: 'film' | 'series'`, which writes
+  `data-progress-owner="canonical"` into the `<video>`'s markup. It has to be there at once: the cleaner's
+  observer sees the element before the parser goes on, and a video without the mark gets the cleaner's own
+  place, one per title, so another episode began where the last one had stopped.
 - `SourceQualityMemory` (`chrome.storage.local` `sourceQualityV1`, at most 200 entries, 30 days)
   keeps per title (Kinopoisk ID; a series as a whole) and provider the highest height that played
   after 20 s of plain watching (width × 9/16 for wide films, snapped within ±12 px to standard
@@ -26,20 +39,15 @@
   failure never dispatches `extension-hls-fatal`.
 - `UrlPolicy` and `HlsPolicyLoader` load before the factory, and no unmanaged HLS runs on extension
   pages. `networkProfile: 'local'` needs the current torrent session and its `localManifestUrl`.
-  HDRezka has its own `hdrezka` profile (CDN hosts under `stream.voidboost.one`); its signed URLs
-  stay in memory, cached descriptors hold only the public film page, and access challenges need
-  the user's open-site or retry action. Only the HDRezka homepage loses its X-Frame-Options, and
-  only for extension-initiated subframes; a temporary background tab is shared and closed after
-  1.5 idle seconds, while tabs the user opened or focused are left alone.
 - There is one quality selector, in the `player-cleaner` settings menu: labels come from
-  `level.height`, «Автоматически» restores adaptive bitrate, and quality never syncs through a
+  `level.height`, «Авто» restores adaptive bitrate, and quality never syncs through a
   watch room. In provider frames it lists Allplay's hidden `[data-allplay="quality"]` buttons
   (no automatic mode), PlayerJS's levels through the guard's hidden `[data-player-quality-source]`
   list, and Venom's DOM rungs renamed by the real heights the guard publishes in
   `<html data-movie-extension-quality-heights>` (only when rungs and heights pair up). With
   nothing to choose (Allplay shows no quality buttons when its master playlist has one stream,
   e.g. «Подержанные автомобили», KP 7118: 592×320 only, on Alloha and KinoGo alike) the section
-  names the playing height (`playingQualityLabel`: «320p — другого источник не даёт»), not
+  names the playing height (`playingQualityLabel`: «320p · единственное»), not
   «Авто». One dub in `translationMovie` is likewise the provider's own list. Rutube prefers its direct HLS; `RutubeWatchRoomBridge` is used only when the parser
   falls back to the iframe, and rooms store only the public `videoId`.
 - Movie Details marks the torrent `<video>` with `data-player-provider="torrent"` and exposes its
@@ -78,6 +86,9 @@
   Provider frames get no hls.js at load: `player-cleaner` passes `loadHls`, which imports the
   web-accessible `src/shared/lib/hls.min.js` into the isolated world the first time an HLS
   preview is asked for (hover or background fill); only the request still current then opens it.
+- «Диагностика плеера» (`PlayerDiagnosticsPanel.js`) draws those counters as a table, one row a source.
+  `PlayerMetrics.SOURCES`, `TYPES` and `REASONS` are the one vocabulary: what is not in them is not
+  shown, so a new source or reason goes there first.
 - `SourceHealthReport.js` (Movie Details) sends once a day, signed in, yesterday's
   `PlayerMetrics.dayCounters()` summarized per provider (`ok`, `fail`, `searchFail`, `fallback`,
   top reasons) and the version to `sourceHealthReports/{day}_{random}`: no user, film, title or

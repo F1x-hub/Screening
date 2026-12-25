@@ -573,7 +573,8 @@ class TMDBService {
             mediaType: isTv ? 'tv' : 'movie',
             type,
             adult: Boolean(item.adult),
-            isTmdbOnly: true // flag: KP ID not yet resolved
+            isTmdbOnly: true, // flag: KP ID not yet resolved
+            ...(item.searchTitle && { searchTitle: item.searchTitle })
         };
     }
 
@@ -687,6 +688,29 @@ class TMDBService {
         return filtered.map(item => ({ ...this.normalizeTmdbItem(item, 'movie'), mediaType: 'movie' }));
     }
 
+    /** TMDB's genre numbers under Kinopoisk's names, which every other film has; a series' double genres take the first. */
+    static GENRE_NAMES = {
+        28: 'боевик', 12: 'приключения', 16: 'мультфильм', 35: 'комедия', 80: 'криминал', 99: 'документальный',
+        18: 'драма', 10751: 'семейный', 14: 'фэнтези', 36: 'история', 27: 'ужасы', 10402: 'музыка', 9648: 'детектив',
+        10749: 'мелодрама', 878: 'фантастика', 53: 'триллер', 10752: 'военный', 37: 'вестерн', 10759: 'боевик',
+        10762: 'детский', 10763: 'новости', 10764: 'реальное ТВ', 10765: 'фантастика', 10767: 'ток-шоу', 10768: 'военный'
+    };
+
+    /**
+     * @param {Array<number|{id: number, name: string}>} genres as a list of titles or a title's own page gives them
+     * @returns {string[]} their names, each once; a number without a name is left out
+     */
+    static genreNames(genres) {
+        const names = (Array.isArray(genres) ? genres : []).map(genre => TMDBService.GENRE_NAMES[genre?.id ?? genre] || genre?.name);
+        return [...new Set(names)].filter(Boolean);
+    }
+
+    /** Film genres in the series' own numbering: two pairs are one genre there, three do not exist. */
+    static SERIES_GENRES = { 28: 10759, 12: 10759, 14: 10765, 878: 10765, 27: null, 10749: null, 53: null };
+    /** TMDB lists 20 titles a page and at most 500 pages of any selection. */
+    static PAGE_SIZE = 20;
+    static MAX_PAGES = 500;
+
     /**
      * Get one paginated catalogue page with the same semantic categories used
      * by HomeCacheService. KP identity is intentionally left unresolved.
@@ -723,6 +747,7 @@ class TMDBService {
             ? options.country.toUpperCase()
             : '';
         const signal = options.signal || null;
+        const genreOf = kind => (kind === 'tv' && genre in TMDBService.SERIES_GENRES ? TMDBService.SERIES_GENRES[genre] : genre);
 
         const buildParams = (kind, providerPage) => {
             const isTv = kind === 'tv';
@@ -732,7 +757,6 @@ class TMDBService {
                     ? 'primary_release_date.desc'
                     : requestedSort);
             const params = new URLSearchParams({
-                language: this.defaultLanguage,
                 page: String(providerPage),
                 sort_by: sort,
                 include_adult: 'false',
@@ -751,11 +775,12 @@ class TMDBService {
                 }
             }
 
-            if (Number.isInteger(genre) && genre > 0) {
+            const kindGenre = genreOf(kind);
+            if (Number.isInteger(kindGenre) && kindGenre > 0) {
                 if (category === 'films' || category === 'series') {
-                    params.set('with_genres', String(genre));
+                    params.set('with_genres', String(kindGenre));
                 } else {
-                    params.set('with_genres', `16,${genre}`);
+                    params.set('with_genres', `16,${kindGenre}`);
                 }
             }
 
@@ -771,15 +796,20 @@ class TMDBService {
             return params;
         };
 
-        const kinds = category === 'films'
+        const kinds = (category === 'films'
             ? ['movie']
-            : (category === 'series' ? ['tv'] : ['movie', 'tv']);
+            : (category === 'series' ? ['tv'] : ['movie', 'tv'])).filter(kind => genreOf(kind) !== null);
 
-        const isMixedCategory = kinds.length > 1;
-        // TMDB returns at most 20 results per provider page. Fetch enough
-        // provider pages for every catalogue page, not only mixed categories.
-        const providerPageCount = Math.max(1, Math.ceil((page * pageSize) / 20));
-        const filterKey = [category, requestedSort, yearFrom || '', yearTo || '', genre || '', country || '', keyword || ''].join('|');
+        const { PAGE_SIZE, MAX_PAGES } = TMDBService;
+        const isMerged = kinds.length > 1;
+        const startIndex = (page - 1) * pageSize;
+        // One kind is cut straight out of TMDB's own order; two kinds are merged by the chosen
+        // order, so everything before this page takes part.
+        const firstProviderPage = isMerged ? 1 : Math.floor(startIndex / PAGE_SIZE) + 1;
+        const lastProviderPage = Math.min(MAX_PAGES, Math.ceil((startIndex + pageSize) / PAGE_SIZE));
+        const filterKey = [
+            globalThis.i18n?.localeTag, category, requestedSort, yearFrom || '', yearTo || '', genre || '', country || '', keyword || ''
+        ].join('|');
 
         const getProviderPage = async (kind, providerPage) => {
             const cacheKey = `${filterKey}|${kind}|${providerPage}`;
@@ -791,14 +821,7 @@ class TMDBService {
             }
 
             const request = (async () => {
-                const response = await this._fetchWithRotation(
-                    `${this.baseUrl}/discover/${kind}?${buildParams(kind, providerPage)}`,
-                    { method: 'GET', signal }
-                );
-                if (!response.ok) {
-                    throw new Error(`TMDB catalogue request failed: HTTP ${response.status}`);
-                }
-                const result = { kind, data: await response.json() };
+                const result = { kind, data: await this._discover(kind, buildParams(kind, providerPage), signal) };
                 this.catalogProviderPageCache.set(cacheKey, result);
                 while (this.catalogProviderPageCache.size > 120) {
                     this.catalogProviderPageCache.delete(this.catalogProviderPageCache.keys().next().value);
@@ -811,29 +834,28 @@ class TMDBService {
         };
 
         const responses = await Promise.all(kinds.flatMap(kind => (
-            Array.from({ length: providerPageCount }, (_, index) => getProviderPage(kind, index + 1))
+            Array.from({ length: Math.max(0, lastProviderPage - firstProviderPage + 1) }, (_, index) => getProviderPage(kind, firstProviderPage + index))
         )));
 
+        const rows = responses.flatMap(({ kind, data }) => (Array.isArray(data?.results) ? data.results : []).map(item => ({ kind, item })));
+        const offset = startIndex - (firstProviderPage - 1) * PAGE_SIZE;
         const normalized = [];
-        for (const { kind, data } of responses) {
-            const rawResults = Array.isArray(data?.results) ? data.results : [];
-            for (const item of rawResults) {
-                if (!item || item.adult === true || !item.id) continue;
-                if (category === 'anime' && item.original_language !== 'ja') continue;
-                if (category === 'cartoons' && item.original_language === 'ja') continue;
+        for (const { kind, item } of isMerged ? rows : rows.slice(offset, offset + pageSize)) {
+            if (!item || item.adult === true || !item.id) continue;
+            if (category === 'anime' && item.original_language !== 'ja') continue;
+            if (category === 'cartoons' && item.original_language === 'ja') continue;
 
-                const type = category === 'films'
-                    ? 'movie'
-                    : (category === 'series' ? 'tv-series' : category);
-                normalized.push({
-                    ...this.normalizeTmdbItem(item, type),
-                    mediaType: kind,
-                    type,
-                    category,
-                    isTmdbOnly: true,
-                    source: 'catalog-tmdb'
-                });
-            }
+            const type = category === 'films'
+                ? 'movie'
+                : (category === 'series' ? 'tv-series' : category);
+            normalized.push({
+                ...this.normalizeTmdbItem(item, type),
+                mediaType: kind,
+                type,
+                category,
+                isTmdbOnly: true,
+                source: 'catalog-tmdb'
+            });
         }
 
         const unique = [];
@@ -858,19 +880,52 @@ class TMDBService {
                 unique.push(item);
             });
 
-        const startIndex = (page - 1) * pageSize;
-        const totalResults = kinds.reduce((sum, kind) => {
-            const firstPage = responses.find(result => result.kind === kind);
-            return sum + (Number(firstPage?.data?.total_results) || 0);
-        }, 0);
+        const totals = kinds.map(kind => Number(responses.find(result => result.kind === kind)?.data?.total_results) || 0);
+        const reachable = totals.map(total => Math.min(total, MAX_PAGES * PAGE_SIZE));
+        // Titles left out of a merged list make it shorter than TMDB's totals say; its end shows once all of it is read.
+        const isWholeList = isMerged && reachable.every(total => total <= lastProviderPage * PAGE_SIZE);
+        const listLength = isWholeList ? unique.length : reachable.reduce((sum, total) => sum + total, 0);
         return {
-            items: unique.slice(startIndex, startIndex + pageSize),
+            items: isMerged ? unique.slice(startIndex, startIndex + pageSize) : unique,
             page,
-            totalPages: isMixedCategory
-                ? Math.max(1, Math.ceil(totalResults / pageSize))
-                : Math.max(...responses.map(result => Number(result.data?.total_pages) || 1)),
-            totalResults
+            totalPages: Math.max(1, Math.ceil(listLength / pageSize)),
+            totalResults: totals.reduce((sum, total) => sum + total, 0)
         };
+    }
+
+    /**
+     * One page of `/discover` with the titles in the language of the interface, for lists drawn as they come. In another
+     * one than Russian a title also gets its Russian name as `searchTitle`: Kinopoisk finds a film best by it. When that
+     * second answer does not come, the page goes without it.
+     * @param {'movie'|'tv'} kind
+     * @param {URLSearchParams} params - without the language
+     * @param {AbortSignal|null} [signal]
+     * @returns {Promise<Object>} TMDB's answer
+     */
+    async _discover(kind, params, signal = null) {
+        const ask = async language => {
+            const response = await this._fetchWithRotation(
+                `${this.baseUrl}/discover/${kind}?language=${language}&${params}`,
+                { method: 'GET', signal }
+            );
+            if (!response.ok) {
+                const error = new Error(`TMDB list request failed: HTTP ${response.status}`);
+                error.status = response.status;
+                throw error;
+            }
+            return response.json();
+        };
+        const language = globalThis.i18n?.localeTag || this.defaultLanguage;
+        const [data, russian] = await Promise.all([
+            ask(language),
+            language === this.defaultLanguage ? null : ask(this.defaultLanguage).catch(() => null)
+        ]);
+        const names = new Map(russian?.results?.map(item => [item.id, item.title || item.name]));
+        for (const item of data?.results || []) {
+            const name = names.get(item?.id);
+            if (name && name !== (item.title || item.name)) item.searchTitle = name;
+        }
+        return data;
     }
 
     /**
@@ -883,7 +938,7 @@ class TMDBService {
     async getCompanyDetails(companyId, { signal = null } = {}) {
         const id = Number(companyId);
         if (!Number.isSafeInteger(id) || id <= 0) throw new Error('TMDB company ID must be a positive integer');
-        const params = new URLSearchParams({ language: this.defaultLanguage });
+        const params = new URLSearchParams({ language: globalThis.i18n?.localeTag || this.defaultLanguage });
         const response = await this._fetchWithRotation(`${this.baseUrl}/company/${id}?${params}`, { method: 'GET', signal });
         if (!response.ok) {
             const error = new Error(`TMDB company request failed: HTTP ${response.status}`);
@@ -935,7 +990,6 @@ class TMDBService {
             title: kind === 'tv' ? 'name.asc' : 'title.asc'
         }[sort];
         const params = new URLSearchParams({
-            language: this.defaultLanguage,
             page: String(page),
             sort_by: sortBy,
             include_adult: 'false',
@@ -945,13 +999,7 @@ class TMDBService {
         if (sort === 'rating') params.set('vote_count.gte', String(TMDBService.COMPANY_RATING_MIN_VOTES));
         if (sort === 'oldest') params.set(`${dateField}.gte`, '1870-01-01');
 
-        const response = await this._fetchWithRotation(`${this.baseUrl}/discover/${kind}?${params}`, { method: 'GET', signal: options.signal || null });
-        if (!response.ok) {
-            const error = new Error(`TMDB company titles request failed: HTTP ${response.status}`);
-            error.status = response.status;
-            throw error;
-        }
-        const data = await response.json();
+        const data = await this._discover(kind, params, options.signal || null);
         const type = kind === 'tv' ? 'tv-series' : 'movie';
         const items = (Array.isArray(data?.results) ? data.results : [])
             .filter(item => item && item.id && item.adult !== true)
@@ -1338,46 +1386,27 @@ class TMDBService {
      * @param {number|string} tmdbId - TMDB entity ID
      * @param {'movie'|'tv'} [mediaType='movie'] - 'movie' or 'tv'
      * @param {Object} [options={}] - Optional parameters: { page: 1, language, signal }
-     * @returns {Promise<Array<Object>>} Normalized candidate items
+     * @returns {Promise<Array<Object>>} Normalized candidate items; rejects when TMDB did not answer
      */
-    async getRecommendations(tmdbId, mediaType = 'movie', options = {}) {
+    getRecommendations(tmdbId, mediaType, options) {
+        return this._getRelated('recommendations', tmdbId, mediaType, options);
+    }
+
+    async _getRelated(kind, tmdbId, mediaType = 'movie', { page = 1, language = this.defaultLanguage, signal = null } = {}) {
         const numId = Number(tmdbId);
-        if (!numId || isNaN(numId) || numId <= 0) return [];
+        if (!(numId > 0)) return [];
 
         const normType = (mediaType === 'tv' || mediaType === 'tv-series' || mediaType === 'series') ? 'tv' : 'movie';
-        const page = options.page || 1;
-        const language = options.language || this.defaultLanguage;
-        const signal = options.signal || null;
+        const params = new URLSearchParams({ language, page: String(page) });
+        const response = await this._fetchWithRotation(`${this.baseUrl}/${normType}/${numId}/${kind}?${params}`, { method: 'GET', signal });
+        if (response.status === 404) return [];
+        if (!response.ok) throw new Error(`TMDB ${kind} request failed: HTTP ${response.status}`);
 
-        const params = new URLSearchParams({
-            language,
-            page: String(page)
-        });
-
-        try {
-            const response = await this._fetchWithRotation(
-                `${this.baseUrl}/${normType}/${encodeURIComponent(numId)}/recommendations?${params}`,
-                { method: 'GET', signal }
-            );
-
-            if (!response.ok) {
-                if (response.status === 404) return [];
-                console.warn(`TMDBService: recommendations request failed for ${normType}/${numId}: HTTP ${response.status}`);
-                return [];
-            }
-
-            const data = await response.json();
-            const results = Array.isArray(data.results) ? data.results : [];
-            const typeLabel = normType === 'tv' ? 'tv-series' : 'movie';
-
-            return results.map(item => ({
-                ...this.normalizeTmdbItem(item, typeLabel),
-                mediaType: normType
-            }));
-        } catch (error) {
-            console.warn(`TMDBService: getRecommendations failed for ${normType}/${numId}:`, error.message);
-            return [];
-        }
+        const { results } = await response.json();
+        return (results || []).map(item => ({
+            ...this.normalizeTmdbItem(item, normType === 'tv' ? 'tv-series' : 'movie'),
+            mediaType: normType
+        }));
     }
 
     /**
@@ -1416,46 +1445,10 @@ class TMDBService {
      * @param {number|string} tmdbId - TMDB entity ID
      * @param {'movie'|'tv'} [mediaType='movie'] - 'movie' or 'tv'
      * @param {Object} [options={}] - Optional parameters: { page: 1, language, signal }
-     * @returns {Promise<Array<Object>>} Normalized candidate items
+     * @returns {Promise<Array<Object>>} Normalized candidate items; rejects when TMDB did not answer
      */
-    async getSimilar(tmdbId, mediaType = 'movie', options = {}) {
-        const numId = Number(tmdbId);
-        if (!numId || isNaN(numId) || numId <= 0) return [];
-
-        const normType = (mediaType === 'tv' || mediaType === 'tv-series' || mediaType === 'series') ? 'tv' : 'movie';
-        const page = options.page || 1;
-        const language = options.language || this.defaultLanguage;
-        const signal = options.signal || null;
-
-        const params = new URLSearchParams({
-            language,
-            page: String(page)
-        });
-
-        try {
-            const response = await this._fetchWithRotation(
-                `${this.baseUrl}/${normType}/${encodeURIComponent(numId)}/similar?${params}`,
-                { method: 'GET', signal }
-            );
-
-            if (!response.ok) {
-                if (response.status === 404) return [];
-                console.warn(`TMDBService: similar request failed for ${normType}/${numId}: HTTP ${response.status}`);
-                return [];
-            }
-
-            const data = await response.json();
-            const results = Array.isArray(data.results) ? data.results : [];
-            const typeLabel = normType === 'tv' ? 'tv-series' : 'movie';
-
-            return results.map(item => ({
-                ...this.normalizeTmdbItem(item, typeLabel),
-                mediaType: normType
-            }));
-        } catch (error) {
-            console.warn(`TMDBService: getSimilar failed for ${normType}/${numId}:`, error.message);
-            return [];
-        }
+    getSimilar(tmdbId, mediaType, options) {
+        return this._getRelated('similar', tmdbId, mediaType, options);
     }
 
     /**
@@ -1910,7 +1903,7 @@ class TMDBService {
             year: this.getYear(movie.release_date),
             description: movie.overview || '',
             slogan: movie.tagline || '',
-            genres: Array.isArray(movie.genres) ? movie.genres.map(genre => genre.name).filter(Boolean) : [],
+            genres: TMDBService.genreNames(movie.genres),
             countries: Array.isArray(movie.production_countries)
                 ? movie.production_countries.map(country => country.name).filter(Boolean)
                 : [],
@@ -2151,7 +2144,7 @@ class TMDBService {
             year: this.getYear(tv.first_air_date),
             description: tv.overview || '',
             slogan: tv.tagline || '',
-            genres: Array.isArray(tv.genres) ? tv.genres.map(genre => genre.name).filter(Boolean) : [],
+            genres: TMDBService.genreNames(tv.genres),
             countries: Array.isArray(tv.production_countries)
                 ? tv.production_countries.map(country => country.name).filter(Boolean)
                 : (Array.isArray(tv.origin_country) ? tv.origin_country : []),

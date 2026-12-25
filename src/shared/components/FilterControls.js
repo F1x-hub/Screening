@@ -5,9 +5,13 @@ class FilterChoice {
     static disclosures = new WeakMap();
     static summaries = new WeakMap();
     static nextId = 0;
-    static defaultLabels = { neutral: 'Не выбрано', include: 'Включить', exclude: 'Исключить' };
 
-    static create({ label, value, id, state = 'neutral', className = '', onChange, labels = {}, document: ownerDocument = document }) {
+    /** A text of the filters in the language of the page. */
+    static text(key) {
+        return globalThis.i18n?.get(`filter_controls.${key}`) ?? '';
+    }
+
+    static create({ label, value, id, state = 'neutral', className = '', onChange, document: ownerDocument = document }) {
         const button = ownerDocument.createElement('button');
         button.type = 'button';
         button.className = `filter-choice ${className}`.trim();
@@ -27,7 +31,7 @@ class FilterChoice {
         button.setAttribute('aria-label', text.textContent);
         button.setAttribute('aria-describedby', description.id);
         button.append(text, icon, description);
-        FilterChoice.settings.set(button, { labels: { ...FilterChoice.defaultLabels, ...labels }, onChange, description });
+        FilterChoice.settings.set(button, { onChange, description });
         FilterChoice.setState(button, state);
         button.addEventListener('click', () => {
             const next = { neutral: 'include', include: 'exclude', exclude: 'neutral' }[button.dataset.state];
@@ -40,7 +44,7 @@ class FilterChoice {
         if (!button) return;
         const next = ['neutral', 'include', 'exclude'].includes(state) ? state : 'neutral';
         const changed = button.dataset.state !== next;
-        const settings = FilterChoice.settings.get(button) || { labels: FilterChoice.defaultLabels };
+        const settings = FilterChoice.settings.get(button) || {};
         button.dataset.state = next;
         button.dataset.filterState = next;
         for (const prefix of ['state', 'filter']) {
@@ -51,7 +55,7 @@ class FilterChoice {
         button.setAttribute('aria-label', label);
         button.setAttribute('aria-pressed', String(next !== 'neutral'));
         const description = settings.description || button.querySelector('.filter-choice__description');
-        if (description) description.textContent = settings.labels[next];
+        if (description) description.textContent = FilterChoice.text(`states.${next}`);
         const icon = button.querySelector('.tag-status-icon');
         if (icon) icon.textContent = { neutral: '', include: '✓', exclude: '×' }[next];
         FilterChoice.refreshDisclosure(button.closest('.filter-choices'));
@@ -59,16 +63,15 @@ class FilterChoice {
         if (changed && emit) {
             const group = button.closest('.filter-choices');
             const liveRegion = Array.from(group?.children || []).find(child => child.classList.contains('filter-choices__status'));
-            if (liveRegion) liveRegion.textContent = `${label}: ${settings.labels[next]}`;
+            if (liveRegion) liveRegion.textContent = `${label}: ${FilterChoice.text(`states.${next}`)}`;
             settings.onChange?.(next, button);
             const view = button.ownerDocument.defaultView;
             button.dispatchEvent(new view.Event('change', { bubbles: true }));
         }
     }
 
-    static enhanceGroup(container, { label, labels = {}, legendLabels = {}, showLegend = true, legendId = null, compactLimit = 0, moreLabel = 'Ещё {count}', lessLabel = 'Свернуть' } = {}) {
+    static enhanceGroup(container, { label, showLegend = true, legendId = null, compactLimit = 0 } = {}) {
         if (!container) return null;
-        const states = { ...FilterChoice.defaultLabels, ...labels };
         container.classList.add('filter-choices');
         container.setAttribute('role', 'group');
         if (label) container.setAttribute('aria-label', label);
@@ -81,13 +84,12 @@ class FilterChoice {
             container.prepend(legend);
         }
         if (showLegend) {
-            const visibleStates = { ...states, ...legendLabels };
             legend.replaceChildren();
             ['neutral', 'include', 'exclude'].forEach((state, index) => {
                 if (index) legend.append(container.ownerDocument.createTextNode(' → '));
                 const sample = container.ownerDocument.createElement('span');
                 sample.className = `filter-choices__sample filter-choices__sample--${state}`;
-                sample.textContent = `${state === 'include' ? '✓ ' : state === 'exclude' ? '× ' : ''}${visibleStates[state]}`;
+                sample.textContent = `${state === 'include' ? '✓ ' : state === 'exclude' ? '× ' : ''}${FilterChoice.text(`legend.${state}`)}`;
                 legend.append(sample);
             });
         }
@@ -105,16 +107,14 @@ class FilterChoice {
         if (descriptionId) described.add(descriptionId);
         container.setAttribute('aria-describedby', Array.from(described).join(' '));
         container.querySelectorAll('.filter-choice').forEach(button => {
-            const settings = FilterChoice.settings.get(button);
-            if (settings) settings.labels = states;
             FilterChoice.setState(button, button.dataset.state);
         });
-        FilterChoice.configureDisclosure(container, { compactLimit, moreLabel, lessLabel });
+        FilterChoice.configureDisclosure(container, compactLimit);
         return container;
     }
 
     /** Compact long mobile lists without hiding active filters or changing values. */
-    static configureDisclosure(container, { compactLimit, moreLabel, lessLabel }) {
+    static configureDisclosure(container, compactLimit) {
         const choices = Array.from(container.children).filter(child => child.classList.contains('filter-choice'));
         let disclosure = FilterChoice.disclosures.get(container);
         if (compactLimit < 1 || choices.length <= compactLimit) {
@@ -137,7 +137,7 @@ class FilterChoice {
                 FilterChoice.refreshDisclosure(container);
             });
         }
-        Object.assign(disclosure, { compactLimit, moreLabel, lessLabel });
+        disclosure.compactLimit = compactLimit;
         container.classList.add('filter-choices--collapsible');
         container.append(disclosure.button);
         FilterChoice.refreshDisclosure(container);
@@ -150,7 +150,7 @@ class FilterChoice {
         const choices = Array.from(container.children).filter(child => child.classList.contains('filter-choice'));
         choices.forEach((choice, index) => choice.toggleAttribute('data-filter-overflow', index >= disclosure.compactLimit));
         const hiddenChoices = choices.slice(disclosure.compactLimit).filter(choice => choice.dataset.state === 'neutral');
-        disclosure.button.textContent = disclosure.expanded ? disclosure.lessLabel : disclosure.moreLabel.replace('{count}', hiddenChoices.length);
+        disclosure.button.textContent = disclosure.expanded ? FilterChoice.text('less') : FilterChoice.text('more').replace('{count}', hiddenChoices.length);
         disclosure.button.setAttribute('aria-expanded', String(disclosure.expanded));
         disclosure.button.hidden = !disclosure.expanded && hiddenChoices.length === 0;
         container.classList.toggle('filter-choices--expanded', disclosure.expanded);
@@ -161,24 +161,25 @@ class FilterChoice {
         }
     }
 
-    static enhanceSummary(container, labels) {
+    /** The closed filter names its choices beside its heading. */
+    static enhanceSummary(container) {
         const summary = container.closest('.filter-disclosure')?.querySelector('.filter-disclosure__selection');
         if (!summary) return;
-        FilterChoice.summaries.set(container, { summary, ...labels });
+        FilterChoice.summaries.set(container, summary);
         FilterChoice.refreshSummary(container);
     }
 
     static refreshSummary(container) {
-        const settings = FilterChoice.summaries.get(container);
-        if (!settings) return;
+        const summary = FilterChoice.summaries.get(container);
+        if (!summary) return;
         const selected = Array.from(container.querySelectorAll('.filter-choice')).filter(choice => choice.dataset.state !== 'neutral');
         const names = selected.map(choice => `${choice.dataset.state === 'include' ? '✓' : '×'} ${choice.querySelector('.tag-text').textContent}`);
-        const counts = ['include', 'exclude'].map(state => {
+        const counts = [['include', 'included_count'], ['exclude', 'excluded_count']].map(([state, key]) => {
             const count = selected.filter(choice => choice.dataset.state === state).length;
-            return count ? settings[state].replace('{count}', count) : '';
+            return count ? FilterChoice.text(key).replace('{count}', count) : '';
         }).filter(Boolean);
-        settings.summary.textContent = selected.length <= 2 ? names.join(' · ') || settings.empty : counts.join(' · ');
-        settings.summary.title = names.join(' · ');
+        summary.textContent = selected.length <= 2 ? names.join(' · ') || FilterChoice.text('any') : counts.join(' · ');
+        summary.title = names.join(' · ');
     }
 
     /** Style page-owned single selections without taking over their events. */
@@ -249,7 +250,7 @@ class RangeControl {
                 const label = this.document.createElement('label');
                 label.className = 'filter-range__field-label';
                 const caption = this.document.createElement('span');
-                caption.textContent = (index === 0 ? options.fromFieldLabel : options.toFieldLabel) || (index === 0 ? 'От' : 'До');
+                caption.textContent = FilterChoice.text(index === 0 ? 'from' : 'to');
                 const input = this.document.createElement('input');
                 input.type = 'number';
                 input.id = `filter-range-${id}-${index}`;
@@ -360,7 +361,7 @@ class RangeControl {
         });
         this.numberFields?.forEach((input, index) => {
             const caption = input.closest('.filter-range__field-label')?.querySelector(':scope > span');
-            if (caption) caption.textContent = (index === 0 ? this.options.fromFieldLabel : this.options.toFieldLabel) || (index === 0 ? 'От' : 'До');
+            if (caption) caption.textContent = FilterChoice.text(index === 0 ? 'from' : 'to');
             const accessibleLabel = index === 0 ? this.options.fromLabel : this.options.toLabel;
             if (accessibleLabel) input.setAttribute('aria-label', accessibleLabel);
             else input.removeAttribute('aria-label');

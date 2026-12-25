@@ -25,6 +25,7 @@ const CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
 const NAME_LIMIT = 40;
 const LISTING_TTL_MS = 10 * 60 * 1000;
 const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+const SILENT_MS = 4 * 60 * 1000;
 const TURN_MS = 90 * 1000;
 const MAX_SKIPS = 2;
 const LOBBY_LIMIT = 30;
@@ -129,6 +130,19 @@ function lobbyEntry(game) {
   };
 }
 
+/**
+ * A page that waits in a room reports every minute and a half. Players whose page has gone silent
+ * leave the room, and it passes to whoever came next. A seat that never reported (an extension older
+ * than this rule) has no `seenAtMs` and stays.
+ */
+function refreshRoom(game, seat, time) {
+  game.seats[seat].seenAtMs = time;
+  game.touchedAtMs = time;
+  game.seats = game.seats.filter((entry) => !entry.seenAtMs || time - entry.seenAtMs <= SILENT_MS);
+  game.players = game.seats.map((entry) => entry.uid);
+  if (!game.players.includes(game.host)) game.host = game.players[0];
+}
+
 function createZalpService({ db, now = () => Date.now(), random = Math.random } = {}) {
   const gameRef = (code) => db.collection(GAMES).doc(code);
   const turnRef = (code, n) => db.collection(TURNS).doc(turnId(code, n));
@@ -222,7 +236,7 @@ function createZalpService({ db, now = () => Date.now(), random = Math.random } 
         const lobby = vis === "public" ? await readLobby(transaction) : null;
         const game = {
           code, status: "waiting", visibility: vis, host: actor.uid, players: [actor.uid],
-          seats: [{ uid: actor.uid, name: actor.name, team: -1, left: false, skips: 0 }],
+          seats: [{ uid: actor.uid, name: actor.name, team: -1, left: false, skips: 0, seenAtMs: time }],
           theme: chosen, seed: null, turn: null, lastByTeam: [], snapshot: null, craters: [],
           winnerTeam: null, finishedAtMs: null, createdAtMs: time, updatedAtMs: time, touchedAtMs: time,
         };
@@ -255,10 +269,11 @@ function createZalpService({ db, now = () => Date.now(), random = Math.random } 
       const time = now();
       return db.runTransaction(async (transaction) => {
         const game = await readGame(transaction, code);
-        if (game.status !== "waiting" || game.host !== actor.uid) return { status: game.status };
+        const seat = seatOf(game, actor.uid);
+        if (game.status !== "waiting" || seat < 0) return { status: game.status };
         // every read before the first write, as Firestore transactions require
         const lobby = game.visibility === "public" ? await readLobby(transaction) : null;
-        game.touchedAtMs = time;
+        refreshRoom(game, seat, time);
         transaction.set(gameRef(code), game);
         if (lobby) writeLobby(transaction, [lobbyEntry(game), ...lobby.filter((entry) => entry.code !== code)], time);
         return { status: game.status };
@@ -308,6 +323,7 @@ function createZalpService({ db, now = () => Date.now(), random = Math.random } 
         const game = await readGame(transaction, code);
         if (game.host !== actor.uid) throw zalpError("NOT_HOST", "Only the host can start", 403);
         if (game.status !== "waiting") throw zalpError("GAME_CLOSED", "The game is no longer open", 409);
+        refreshRoom(game, seatOf(game, actor.uid), time);
         if (game.seats.length < Rules.MIN_PLAYERS) throw zalpError("NOT_ENOUGH_PLAYERS", "At least two players are needed", 409);
         const lobby = game.visibility === "public" ? await readLobby(transaction) : null;
         const chosen = theme === undefined ? game.theme : normalizeTheme(theme);

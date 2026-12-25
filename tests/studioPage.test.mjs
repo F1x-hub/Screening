@@ -102,34 +102,32 @@ console.log('  ✅ TMDB company details and titles');
     const html = renderer.renderProductionCompanies(companies, { isSeries: true });
     const host = dom.window.document.body;
     host.innerHTML = html;
-    const links = [...host.querySelectorAll('a.production-company-pill')];
+    const links = [...host.querySelectorAll('a.crew-link')];
     assert.equal(links.length, 7, 'studios with a TMDB ID are links');
     assert.equal(links[0].getAttribute('href'), '../studio/studio.html?id=1&media=tv', 'a series opens the series tab');
-    assert.equal(host.querySelectorAll('span.production-company-pill').length, 1, 'a studio without a TMDB ID stays a label');
+    assert.equal(host.querySelectorAll('.production-company:not(:has(a))').length, 1, 'a studio without a TMDB ID stays a name');
     assert.ok(!html.includes('Studio "1"'), 'names are escaped');
-    const extras = [...host.querySelectorAll('[data-extra="true"]')];
-    assert.equal(extras.length, 2);
-    assert.ok(extras.every(pill => pill.hidden));
-    const more = host.querySelector('.production-company-more');
-    assert.equal(more.tagName, 'BUTTON');
-    assert.equal(more.textContent, '+2');
+    const visible = () => [...host.children].filter(node => !node.hidden).map(node => node.textContent).join('');
+    const closed = 'Studio "1", Studio "2", Studio "3", Studio "4"и ещё 4';
+    assert.equal(visible(), closed);
+    const more = host.querySelector('button.crew-link');
+    assert.equal(more.dataset.action, 'toggle-production-companies');
+    assert.equal(more.getAttribute('aria-expanded'), 'false');
 
     renderer.toggleProductionCompanies(more);
-    assert.ok(extras.every(pill => !pill.hidden), '«+2» shows the rest in place');
+    assert.equal(visible(), `${companies.map(({ name }) => name).join(', ')}Свернуть`, '«и ещё 4» shows the rest in place');
     assert.equal(more.getAttribute('aria-expanded'), 'true');
-    assert.equal(more.textContent, 'Свернуть');
     renderer.toggleProductionCompanies(more);
-    assert.ok(extras.every(pill => pill.hidden));
-    assert.equal(more.textContent, '+2');
-    assert.equal(more.getAttribute('aria-label'), 'Показать ещё студии: 2');
+    assert.equal(visible(), closed);
 
     const film = renderer.renderProductionCompanies([{ tmdbId: 5, name: 'Solo' }]);
     assert.ok(film.includes('href="../studio/studio.html?id=5"'), 'a film opens the films tab');
-    assert.ok(!film.includes('production-company-more'), 'no button for six or fewer');
+    const five = renderer.renderProductionCompanies(companies.slice(0, 5));
+    assert.ok(!five.includes('<button') && !five.includes('hidden'), 'five are shown at once');
     delete global.window;
     delete global.i18n;
 }
-console.log('  ✅ Studio row links and «+N»');
+console.log('  ✅ Studio row links and «и ещё N»');
 
 // ---------------------------------------------------------------------------
 // 3. The studio page
@@ -150,8 +148,11 @@ async function makePage({ search = '?id=41077&media=tv', totals = { movie: 45, t
         init: async () => {},
         translatePage() {},
         onLocaleChange() {},
-        get: key => key.split('.').reduce((value, part) => value?.[part], locales.ru) ?? key
+        get: key => key.split('.').reduce((value, part) => value?.[part], locales.ru) ?? key,
+        countryName: code => countryName(code, 'ru')
     };
+    const { formatDecimal, safeImageUrl } = require('../src/shared/utils/Utils.js');
+    window.Utils = { keepPlace: () => ({}), formatDecimal, safeImageUrl };
     window.TMDBService = class {
         static COMPANY_SORTS = TMDBService.COMPANY_SORTS;
         static COMPANY_RATING_MIN_VOTES = TMDBService.COMPANY_RATING_MIN_VOTES;
@@ -183,31 +184,20 @@ async function makePage({ search = '?id=41077&media=tv', totals = { movie: 45, t
             card.innerHTML = '<div class="mc-badges-overlay"></div>';
             return card;
         }
-        bindMovieCardNavigation() {}
+        bindCardMenus() {}
     };
-    const ratingQueries = [];
     window.firebaseManager = {
-        async waitForAuthReady() { return uid ? { uid } : null; },
-        getCurrentUser() { return uid ? { uid } : null; },
-        getRatingService() {
-            return {
-                async getUserRatingsForMovies(userId, ids) {
-                    ratingQueries.push([userId, [...ids]]);
-                    return new Map(ids.filter(id => scores.has(id)).map(id => [String(id), { rating: scores.get(id) }]));
-                }
-            };
-        }
+        savedUserId: async () => uid,
+        getRatingService: () => ({ followScores: async (userId, draw) => draw(scores) })
     };
     window.eval(read('src/shared/components/MovieCard.js'));
     window.eval(read('src/pages/studio/studio.js'));
     const page = new window.StudioPage();
-    // A page script loads the shared country names with import(); window.eval cannot.
-    page.loadCountryNames = async () => { page.countryNameOf = countryName; };
-    return { window, page, calls, deferred, ratingQueries, $: id => window.document.getElementById(id) };
+    return { window, page, calls, deferred, $: id => window.document.getElementById(id) };
 }
 
 {
-    const { window, page, calls, deferred, ratingQueries, $ } = await makePage({ scores: new Map([[555, 8], [556, 0]]) });
+    const { window, page, calls, deferred, $ } = await makePage({ scores: new Map([['555', 8]]) });
     await page.init();
     assert.equal($('studioName').textContent, 'A24');
     assert.equal(window.document.title, 'A24 — Сеанс');
@@ -247,7 +237,7 @@ async function makePage({ search = '?id=41077&media=tv', totals = { movie: 45, t
     sort.value = 'newest';
     sort.dispatchEvent(new window.Event('change'));
     await wait(0);
-    assert.equal($('studioGrid').querySelectorAll('.studio-skeleton').length, 12, 'a new order shows placeholders');
+    assert.equal($('studioGrid').querySelectorAll('.mc-skeleton-card').length, 12, 'a new order shows placeholders');
     sort.value = 'rating';
     sort.dispatchEvent(new window.Event('change'));
     await wait(0);
@@ -260,20 +250,13 @@ async function makePage({ search = '?id=41077&media=tv', totals = { movie: 45, t
     assert.equal(window.localStorage.getItem('studioTitlesSortV1'), 'rating', 'the order is remembered');
 
     // The user's scores follow the Kinopoisk IDs the rating enrichment writes on cards.
-    await wait(300);
     const [first, second] = $('studioGrid').children;
     first.dataset.movieId = '555';
     second.dataset.movieId = '556';
-    await wait(350);
-    assert.deepEqual(ratingQueries.at(-1), ['u1', [555, 556]], 'one batched query for the new IDs');
+    await wait(0);
     assert.ok(first.querySelector('.mc-badge-user')?.textContent.includes('8'), 'a rated title shows the score');
     assert.equal(first.dataset.userRating, '8');
     assert.equal(second.querySelector('.mc-badge-user'), null, 'an unrated title shows none');
-    const queriesBefore = ratingQueries.length;
-    first.dataset.movieId = '555';
-    $('studioGrid').append(page.renderer.createMovieCard({ tmdbId: 1, mediaType: 'movie', sort: 'rating' }));
-    await wait(350);
-    assert.equal(ratingQueries.length, queriesBefore, 'known IDs are not asked again');
     window.close();
 }
 console.log('  ✅ Studio page tabs, paging, orders and scores');
@@ -324,6 +307,7 @@ console.log('  ✅ Studio page tabs, paging, orders and scores');
     await page.init();
     assert.ok(!$('studioError').hidden);
     assert.equal($('studioErrorTitle').textContent, locales.ru.studio.error_invalid_title);
+    assert.equal($('studioErrorTitle').dataset.i18n, 'studio.error_invalid_title', 'a later translation finds the same text');
     assert.ok($('studioErrorRetry').hidden, 'a broken link has nothing to retry');
 }
 {

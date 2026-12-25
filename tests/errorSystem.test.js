@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const i18n = createRequire(import.meta.url)('./helpers/i18n.cjs').loadI18n('ru');
 const sandbox = {
     console,
     Date,
@@ -13,32 +15,7 @@ const sandbox = {
     kinopoiskQuota: {
         getQuotaStatus: () => ({ exhausted: true, until: Date.now() + 3600000, remainingMs: 3600000 })
     },
-    i18n: {
-        currentLocale: 'ru',
-        get(key) {
-            const values = {
-                ru: {
-                    'errors.kinopoisk.daily_limit.title': 'Лимит Kinopoisk API исчерпан',
-                    'errors.kinopoisk.daily_limit.message': 'Данные Kinopoisk временно недоступны. {time}',
-                    'errors.actions.back': 'Вернуться назад',
-                    'errors.actions.close': 'Закрыть',
-                    'errors.details': 'Технические детали',
-                    'errors.generic.title': 'Что-то пошло не так',
-                    'errors.generic.message': 'Не удалось выполнить запрос.'
-                },
-                en: {
-                    'errors.kinopoisk.daily_limit.title': 'Kinopoisk API limit reached',
-                    'errors.kinopoisk.daily_limit.message': 'Kinopoisk is temporarily unavailable. {time}',
-                    'errors.actions.back': 'Go back',
-                    'errors.actions.close': 'Close',
-                    'errors.details': 'Technical details',
-                    'errors.generic.title': 'Something went wrong',
-                    'errors.generic.message': 'The request could not be completed.'
-                }
-            };
-            return values[this.currentLocale]?.[key] || key;
-        }
-    }
+    i18n
 };
 sandbox.window = sandbox.globalThis;
 sandbox.globalThis.kinopoiskQuota = sandbox.kinopoiskQuota;
@@ -95,23 +72,40 @@ assert.equal(runtime.errorNormalizer.normalize({
     message: 'Failed to fetch'
 }, { category: 'provider' }).code, 'KINOPOISK_NETWORK');
 
-const quotaPresentation = runtime.ErrorPresentation.getPresentation(quotaError, {
-    onBack: () => {}
-});
+const quotaPresentation = runtime.ErrorPresentation.getPresentation(quotaError);
 assert.equal(quotaPresentation.primary, 'retry');
-assert.match(quotaPresentation.message, /1 ч\./);
+assert.equal(quotaPresentation.message, 'Данные появятся, когда лимит обновится. Попробуйте через 1\u00a0ч.');
 assert.doesNotMatch(quotaPresentation.message, /daily quota|Failed to get movie details/i);
 
-runtime.i18n.currentLocale = 'en';
-const englishPresentation = runtime.ErrorPresentation.getPresentation(quotaError, {
-    onBack: () => {}
-});
-assert.equal(englishPresentation.title, 'Kinopoisk API limit reached');
+const untimed = runtime.ErrorPresentation.getPresentation(new runtime.AppError('KINOPOISK_DAILY_LIMIT'));
+assert.equal(untimed.message, 'Данные появятся, когда лимит обновится. Попробуйте позже.', 'without a known time it names none');
+
+i18n.currentLocale = 'en';
+const englishPresentation = runtime.ErrorPresentation.getPresentation(quotaError);
+assert.equal(englishPresentation.title, 'No more Kinopoisk requests for today');
 assert.equal(englishPresentation.primaryLabel, 'Try again');
 
 const userMessage = runtime.errorNormalizer.normalize('Пожалуйста, войдите в систему');
 assert.equal(userMessage.code, 'USER_MESSAGE');
 assert.equal(runtime.ErrorPresentation.getPresentation(userMessage).message, 'Пожалуйста, войдите в систему');
+
+// A read that never reached the database is about the server, whatever its text says.
+i18n.currentLocale = 'ru';
+const shown = error => {
+    const { title, primary, primaryLabel } = runtime.ErrorPresentation.getPresentation(error);
+    return [title, primary, primaryLabel];
+};
+const unanswered = Object.assign(new Error('Failed to fetch: network'), { code: 'unavailable' });
+assert.equal(runtime.errorNormalizer.normalize(unanswered, { category: 'provider' }).code, 'SERVER_UNAVAILABLE');
+assert.deepEqual(shown(unanswered), ['Сервер не ответил', 'retry', 'Повторить']);
+runtime.navigator = { onLine: false };
+assert.deepEqual(shown(unanswered), ['Нет интернета', 'retry', 'Повторить'], 'without the internet the page says so');
+
+// What time cannot change offers the way back, and Home in a tab that has nowhere to go back to.
+const final = new runtime.AppError('PROFILE_NOT_FOUND', { retryable: false });
+assert.deepEqual(shown(final).slice(1), ['home', 'На главную']);
+runtime.history = { length: 2 };
+assert.deepEqual(shown(final).slice(1), ['back', 'Вернуться назад']);
 
 const customRegistry = new runtime.ErrorRegistry();
 customRegistry.register({

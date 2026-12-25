@@ -2,12 +2,27 @@ const DEFAULT_CATALOG_SORT_VALUES = Object.freeze(['popularity.desc', 'vote_aver
 
 const KEYWORD_COPY = Object.freeze({ 207317: 'home.season.newyear' });
 
+/* Genres by TMDB number; series have a list of their own there. */
+const FILM_GENRES = Object.freeze({
+    28: 'action', 12: 'adventure', 35: 'comedy', 80: 'crime', 18: 'drama', 14: 'fantasy',
+    27: 'horror', 9648: 'mystery', 10749: 'romance', 878: 'science_fiction', 53: 'thriller'
+});
+const SERIES_GENRES = Object.freeze({
+    10759: 'action_adventure', 35: 'comedy', 80: 'crime', 18: 'drama', 9648: 'mystery', 10765: 'science_fiction_fantasy'
+});
+
+/* The countries most films and series of the database come from; a link may name any other. */
+const CATALOG_COUNTRIES = Object.freeze(['RU', 'SU', 'US', 'GB', 'FR', 'DE', 'IT', 'ES', 'PT', 'JP', 'KR', 'CN', 'HK', 'TW', 'TH', 'IN', 'ID',
+    'CA', 'AU', 'NZ', 'IE', 'SE', 'NO', 'DK', 'FI', 'IS', 'NL', 'BE', 'AT', 'CH', 'PL', 'CZ', 'HU', 'RO', 'RS', 'GR', 'TR', 'IL', 'IR', 'EG', 'AE',
+    'UA', 'BY', 'KZ', 'GE', 'AM', 'MX', 'BR', 'AR', 'CL', 'CO', 'ZA']);
+
 class CatalogPage {
     constructor() {
         this.elements = {
             title: document.getElementById('catalogTitle'),
             description: document.getElementById('catalogDescription'),
             count: document.getElementById('catalogCount'),
+            countWord: document.getElementById('catalogCountWord'),
             toolbar: document.getElementById('catalogToolbar'),
             grid: document.getElementById('catalogGrid'),
             status: document.getElementById('catalogStatus'),
@@ -30,7 +45,8 @@ class CatalogPage {
 
         this.selectControls = {
             sort: window.SortControl?.enhance(this.elements.sort),
-            genre: window.SortControl?.enhance(this.elements.genre)
+            genre: window.SortControl?.enhance(this.elements.genre),
+            country: window.SortControl?.enhance(this.elements.country)
         };
         this.yearRangeControl = RangeControl.enhance(this.elements.yearFrom, this.elements.yearTo, this.getYearRangeLabels());
 
@@ -51,7 +67,7 @@ class CatalogPage {
             : null;
         this.renderer = new HomeRenderer({
             ratingEnricher: this.ratingEnricher,
-            resolveMovie: item => this.navigationService?.resolve(item) ?? null
+            resolveMovie: (item, options) => this.navigationService?.resolve(item, options) ?? null
         });
         this.seenCatalogKeys = new Set();
         this.currentPage = 0;
@@ -80,6 +96,7 @@ class CatalogPage {
     }
 
     async init() {
+        const left = Utils.keepPlace(() => ({ pages: this.currentPage, size: this.pageSize }));
         await window.i18n?.init?.();
         this.applyLocale();
         this.initNavigation();
@@ -88,13 +105,15 @@ class CatalogPage {
         this.renderHeader();
         this.syncControlsFromState();
         this.setupObserver();
-        await this.loadFirstPage();
+        await this.loadFirstPage({ left });
     }
 
     /* Static markup carries data-i18n; text set from code is rendered again from the saved keys. */
     applyLocale() {
         this.renderedLocale = this.getLocale();
         window.i18n?.translatePage?.();
+        this.selectControls?.genre?.setOptions(this.getGenreOptions());
+        this.selectControls?.country?.setOptions(this.getCountryOptions());
         this.yearRangeControl?.updateOptions?.(this.getYearRangeLabels());
         this.setLoadingState(this.isLoading);
         this.setStatus(this.statusKey);
@@ -107,6 +126,7 @@ class CatalogPage {
             if (this.getLocale() === this.renderedLocale) return;
             this.applyLocale();
             this.renderHeader();
+            void this.loadFirstPage();
         };
         window.i18n?.onLocaleChange?.(refresh);
         // Settings saves the language from its own page and announces it to every open page.
@@ -139,7 +159,7 @@ class CatalogPage {
             yearFrom: params.get('yearFrom') || '',
             yearTo: params.get('yearTo') || '',
             genre: params.get('genre') || '',
-            country: params.get('country') || '',
+            country: /^[a-z]{2}$/i.test(params.get('country')) ? params.get('country').toUpperCase() : '',
             // Set by a link such as the New Year sign; it has no control of its own.
             keyword: params.get('keyword') || ''
         };
@@ -166,6 +186,23 @@ class CatalogPage {
         return `newest_${this.getCategoryConfig()?.key || 'films'}`;
     }
 
+    /** The genres this section has, by name in the current language. */
+    getGenreOptions() {
+        const genres = this.state.category === 'series' ? SERIES_GENRES : FILM_GENRES;
+        const option = (value, name) => ({ value, labelKey: `catalog.genres.${name}`, label: this.t(`genres.${name}`) });
+        return [option('', 'all'), ...Object.entries(genres)
+            .map(([value, name]) => option(value, name))
+            .sort((a, b) => a.label.localeCompare(b.label))];
+    }
+
+    /** Countries by name in the current language, the one a link names among them. */
+    getCountryOptions() {
+        const codes = new Set([...CATALOG_COUNTRIES, this.state.country].filter(Boolean));
+        return [{ value: '', labelKey: 'catalog.all_countries', label: this.t('all_countries') }, ...[...codes]
+            .map(value => ({ value, label: window.i18n?.countryName?.(value) || value }))
+            .sort((a, b) => a.label.localeCompare(b.label))];
+    }
+
     getCategoryCopy() {
         const key = this.getCategoryConfig()?.key || 'films';
         return {
@@ -187,7 +224,8 @@ class CatalogPage {
     getQuery(page = 1) {
         return {
             page,
-            pageSize: this.getCatalogPageSize(),
+            // Pages are cut by this size: a window resized halfway must not change it.
+            pageSize: this.pageSize || this.getCatalogPageSize(),
             sort: this.state.sort,
             yearFrom: this.state.yearFrom,
             yearTo: this.state.yearTo,
@@ -242,9 +280,13 @@ class CatalogPage {
         this.state.yearFrom = this.elements.yearFrom.value.trim();
         this.state.yearTo = this.elements.yearTo.value.trim();
         this.elements.genre.value = this.state.genre;
+        // A link may name a genre this section does not have.
+        if (this.elements.genre.value !== this.state.genre) this.elements.genre.value = this.state.genre = '';
+        this.selectControls?.country?.setOptions(this.getCountryOptions());
         this.elements.country.value = this.state.country;
         this.selectControls?.sort?.syncFromNative();
         this.selectControls?.genre?.syncFromNative();
+        this.selectControls?.country?.syncFromNative();
     }
 
     bindEvents() {
@@ -256,49 +298,51 @@ class CatalogPage {
             }
         });
 
-        const reloadFromControls = () => {
+        const reloadFromControls = event => {
             this.state.sort = this.elements.sort.value;
             this.state.yearFrom = this.elements.yearFrom.value.trim();
             this.state.yearTo = this.elements.yearTo.value.trim();
             this.state.genre = this.elements.genre.value;
-            this.state.country = this.elements.country.value.trim().toUpperCase();
-            this.writeStateToUrl();
+            this.state.country = this.elements.country.value;
+            this.writeStateToUrl(event.currentTarget);
             this.renderHeader();
-            this.loadFirstPage();
+            clearTimeout(this.yearTimer);
+            // The arrows go year by year; the list is asked for once they rest.
+            if (event.currentTarget.type === 'number') this.yearTimer = setTimeout(() => this.loadFirstPage(), 250);
+            else this.loadFirstPage();
         };
 
         [this.elements.sort, this.elements.yearFrom, this.elements.yearTo, this.elements.genre, this.elements.country]
             .forEach(control => control?.addEventListener('change', reloadFromControls));
 
-        this.elements.country?.addEventListener('input', () => {
-            this.elements.country.value = this.elements.country.value.replace(/[^a-z]/gi, '').slice(0, 2).toUpperCase();
-        });
-
         this.elements.reset?.addEventListener('click', () => this.resetFilters());
         this.elements.emptyReset?.addEventListener('click', () => this.resetFilters());
-        this.elements.retry?.addEventListener('click', () => this.loadFirstPage(true));
-        this.elements.loadMoreButton?.addEventListener('click', () => this.loadNextPage(false));
+        this.elements.retry?.addEventListener('click', () => this.loadFirstPage({ forceRefresh: true }));
+        this.elements.loadMoreButton?.addEventListener('click', () => {
+            this.autoLoadCount = 0;
+            this.loadNextPage(false);
+        });
 
         window.addEventListener('popstate', () => {
+            clearTimeout(this.yearTimer);
+            this.changedControl = null;
             this.state = this.readStateFromUrl();
             this.renderHeader();
             this.syncControlsFromState();
-            this.loadFirstPage();
+            this.loadFirstPage({ left: Utils.returnToPlace() });
         });
     }
 
     setupObserver() {
         if (!this.elements.sentinel || typeof IntersectionObserver === 'undefined') return;
         this.observer = new IntersectionObserver(entries => {
-            if (!entries.some(entry => entry.isIntersecting)) return;
-            if (this.autoLoadCount >= this.maxAutoLoads) return;
-            this.autoLoadCount += 1;
-            this.loadNextPage(true);
+            if (entries.some(entry => entry.isIntersecting)) this.loadNextPage(true);
         }, { rootMargin: '800px 0px' });
         this.observer.observe(this.elements.sentinel);
     }
 
-    writeStateToUrl() {
+    /** Every changed filter is a step of «Back»; the same one changed again stays one step. */
+    writeStateToUrl(control = null) {
         const url = new URL(window.location.href);
         url.searchParams.set('category', this.state.category);
         const optional = ['sort', 'yearFrom', 'yearTo', 'genre', 'country', 'keyword'];
@@ -307,61 +351,77 @@ class CatalogPage {
             if (value && !(key === 'sort' && value === 'popularity.desc')) url.searchParams.set(key, value);
             else url.searchParams.delete(key);
         });
-        window.history.pushState({}, document.title, url.toString());
+        const isSameStep = control && control === this.changedControl;
+        window.history[isSameStep ? 'replaceState' : 'pushState']({}, document.title, url.toString());
+        this.changedControl = control;
     }
 
     resetFilters() {
         this.state = { ...this.state, sort: 'popularity.desc', yearFrom: '', yearTo: '', genre: '', country: '', keyword: '' };
         this.writeStateToUrl();
+        this.renderHeader();
         this.syncControlsFromState();
         this.loadFirstPage();
     }
 
-    async loadFirstPage(forceRefresh = false) {
+    /**
+     * @param {Object} [options]
+     * @param {{pages?: number, size?: number}} [options.left] - what «Back» returns to: that many pages of that size
+     */
+    async loadFirstPage({ forceRefresh = false, left = {} } = {}) {
         // A new filter/sort supersedes any pending page, including load-more.
         this.requestGeneration = (this.requestGeneration || 0) + 1;
+        clearTimeout(this.yearTimer);
+        this.pageSize = left.size || this.getCatalogPageSize();
+        const through = left.pages || 1;
         this.currentPage = 0;
         this.totalPages = 1;
         this.totalResults = 0;
         this.seenCatalogKeys.clear();
-        this.autoLoadCount = 0;
-        this.elements.grid.innerHTML = this.renderSkeletons();
+        this.autoLoadCount = Math.min(through - 1, this.maxAutoLoads);
+        this.elements.grid.innerHTML = MovieCard.skeletons(this.t('loading'));
         this.elements.empty.hidden = true;
         this.elements.error.hidden = true;
         this.errorKey = '';
         this.elements.loadMore.hidden = true;
         this.renderCount();
-        await this.loadPage(1, { replace: true, forceRefresh });
+        await this.loadPage(1, { through, replace: true, forceRefresh });
     }
 
     async loadNextPage(fromObserver) {
         if (this.isLoading || this.currentPage >= this.totalPages) return;
-        if (fromObserver && this.autoLoadCount > this.maxAutoLoads) return;
+        if (fromObserver && this.autoLoadCount >= this.maxAutoLoads) return;
+        if (fromObserver) this.autoLoadCount += 1;
         await this.loadPage(this.currentPage + 1);
     }
 
-    async loadPage(page, { replace = false, forceRefresh = false } = {}) {
+    /** Loads the pages from `page` through `through`, and further ones while nothing new has come. */
+    async loadPage(page, { through = page, replace = false, forceRefresh = false } = {}) {
         const generation = this.requestGeneration;
         this.isLoading = true;
         this.setLoadingState(true);
         if (!replace) this.setStatus('');
 
         try {
-            const result = await this.catalogService.getCategoryPage(
-                this.state.category,
-                this.getQuery(page),
-                { forceRefresh }
-            );
-
-            if (generation !== this.requestGeneration) return;
-
-            if (replace) this.elements.grid.innerHTML = '';
-            const newItems = result.items.filter(item => {
+            const ask = number => this.catalogService.getCategoryPage(this.state.category, this.getQuery(number), { forceRefresh });
+            const take = results => results.flatMap(({ items }) => items).filter(item => {
                 const key = this.getCatalogItemKey(item);
                 if (this.seenCatalogKeys.has(key)) return false;
                 this.seenCatalogKeys.add(key);
                 return true;
             });
+            const results = await Promise.all(Array.from({ length: through - page + 1 }, (_, index) => ask(page + index)));
+            if (generation !== this.requestGeneration) return;
+            let result = results.at(-1);
+            let newItems = take(results);
+            // A page may hold only titles that are left out or already here; the next ones follow at once.
+            for (let next = through + 1; !newItems.length && next < through + 5 && next <= Number(result.totalPages); next += 1) {
+                result = await ask(next);
+                if (generation !== this.requestGeneration) return;
+                newItems = take([result]);
+            }
+
+            if (replace) this.elements.grid.innerHTML = '';
             this.appendItems(newItems);
 
             this.currentPage = Number(result.page) || page;
@@ -372,6 +432,9 @@ class CatalogPage {
             this.elements.error.hidden = true;
             this.elements.loadMore.hidden = !this.hasMorePages();
             this.setStatus(result.isStale ? 'stale' : '');
+            // An end of the list that is still in view reports itself again.
+            this.observer?.unobserve(this.elements.sentinel);
+            this.observer?.observe(this.elements.sentinel);
         } catch (error) {
             if (generation !== this.requestGeneration) return;
             console.error('[CatalogPage] Failed to load catalogue page:', error);
@@ -381,6 +444,7 @@ class CatalogPage {
                 this.elements.error.hidden = false;
                 this.errorKey = this.getErrorKey(error);
                 this.elements.errorMessage.textContent = this.t(this.errorKey);
+                this.renderCount();
             } else {
                 this.setStatus(this.getErrorKey(error));
                 this.elements.loadMore.hidden = false;
@@ -394,27 +458,19 @@ class CatalogPage {
     }
 
     appendItems(items) {
-        const fragment = document.createDocumentFragment();
-        items.forEach((item, index) => {
-            const card = this.renderer.createMovieCard(item);
-            if (!card) return;
-            card.style.animationDelay = `${Math.min(index * 28, 360)}ms`;
-            card.classList.add('home-card-animate');
-            fragment.appendChild(card);
-        });
-        this.elements.grid.appendChild(fragment);
-        this.renderer.bindMovieCardNavigation(this.elements.grid);
+        this.elements.grid.append(...items.map(item => this.renderer.createMovieCard(item)).filter(Boolean));
+        this.renderer.enterVisibleGrid(this.elements.grid);
+        this.renderer.bindCardMenus(this.elements.grid);
         this.ratingEnricher?.observe?.(this.elements.grid);
     }
 
-    renderSkeletons() {
-        const card = '<div class="catalog-skeleton" aria-hidden="true"><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i></div>';
-        return `<span class="sr-only" role="status">${this.t('loading')}</span>${card.repeat(12)}`;
-    }
-
+    /** While the first page is on its way the line holds its place above the grid. */
     renderCount() {
-        this.elements.toolbar.hidden = !(this.totalResults > 0);
+        const isComing = !this.currentPage && !this.errorKey;
+        this.elements.toolbar.hidden = !isComing && !(this.totalResults > 0);
+        this.elements.toolbar.classList.toggle('holds-place', isComing);
         this.elements.count.textContent = this.formatCount(this.totalResults);
+        this.elements.countWord.textContent = window.i18n.plural('catalog.results', this.totalResults);
     }
 
     getCatalogItemKey(item) {
@@ -438,6 +494,7 @@ class CatalogPage {
         this.statusKey = key || '';
         const { status } = this.elements;
         const isError = this.statusKey.startsWith('error');
+        this.elements.loadMoreButton?.toggleAttribute?.('data-retry', isError);
         status.textContent = this.statusKey ? this.t(this.statusKey) : '';
         status.classList?.toggle('banner--danger', isError);
         status.classList?.toggle('banner--warning', this.statusKey === 'stale');

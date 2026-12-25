@@ -95,7 +95,7 @@ class RandomMarathonService {
             const displayName = Utils.getDisplayName(profile, fallbackUser);
             if (displayName && displayName !== 'Unknown User') return displayName;
         }
-        return profile?.displayName || fallbackUser?.displayName || fallbackUser?.email || 'Участник';
+        return profile?.displayName || fallbackUser?.displayName || fallbackUser?.email || '';
     }
 
     async _decorateItems(items) {
@@ -103,11 +103,10 @@ class RandomMarathonService {
         const profiles = await Promise.all(userIds.map(async (userId) => [userId, await this._getUserProfile(userId)]));
         const profileByUserId = new Map(profiles);
         return items.map((item) => {
-            const fallbackName = item.addedByName || item.addedBy || 'Участник';
             const profile = profileByUserId.get(item.addedBy);
             return {
                 ...item,
-                addedByName: this._getDisplayName(profile, { displayName: fallbackName })
+                addedByName: this._getDisplayName(profile, { displayName: item.addedByName || '' })
             };
         });
     }

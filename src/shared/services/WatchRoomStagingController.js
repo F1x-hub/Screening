@@ -91,36 +91,42 @@ function formatWatchRoomInvite(kinopoiskId, joinCode) {
     return Number.isInteger(id) && id > 0 ? `${id}:${parsed.joinCode}` : parsed.joinCode;
 }
 
-// Server error codes shown to people in Russian. The server keeps English
-// messages for logs; unknown codes fall back to a generic Russian text.
-const WATCH_ROOM_ERROR_MESSAGES = {
-    AUTH_REQUIRED: 'Нужно войти в аккаунт',
-    INVALID_USER: 'Нужно войти в аккаунт',
-    APPROVAL_REQUIRED: 'Аккаунт ещё не одобрен администратором',
-    INVALID_INVITE: 'Код приглашения недействителен',
-    INVITE_INVALID: 'Код приглашения недействителен',
-    INVITE_NOT_FOUND: 'Код приглашения недействителен',
-    INVITE_EXPIRED: 'Срок действия приглашения истёк',
-    INVITE_EXHAUSTED: 'Приглашение уже использовано максимальное число раз',
-    ROOM_FULL: 'В комнате нет свободных мест',
-    ROOM_NOT_FOUND: 'Комната не найдена',
-    ROOM_NOT_JOINABLE: 'Комната уже завершена или истекла',
-    ROOM_ACCESS_DENIED: 'Вы больше не участник этой комнаты',
-    ROOM_OWNER_REQUIRED: 'Это может сделать только создатель комнаты',
-    OWNER_MUST_END_ROOM: 'Создатель не может выйти — только завершить комнату',
-    ROOM_ROLE_TARGET_INVALID: 'Роль создателя изменить нельзя',
-    ROOM_EXTENSION_LIMIT: 'Комнату нельзя продлить дольше 12 часов с момента создания',
-    INVALID_MEMBER_ROLE: 'Недопустимая роль участника',
-    INVALID_CONTENT: 'Сначала откройте фильм с подтверждённым Кинопоиск ID',
-    INVALID_PROVIDER: 'Источник плеера не поддерживается комнатой',
-    INVALID_PROVIDER_SOURCE: 'Не удалось подтвердить ролик для комнаты',
+/** A text of the player's group in the page's language. */
+const roomText = (key, fallback, params = {}) => globalThis.PlayerLocale?.t?.(key, params, fallback) || fallback;
+
+// Server error codes and what people read. The server keeps English messages for logs;
+// unknown codes fall back to a general text.
+const WATCH_ROOM_ERROR_TEXTS = {
+    AUTH_REQUIRED: ['room_error_sign_in', 'Нужно войти в аккаунт'],
+    INVALID_USER: ['room_error_sign_in', 'Нужно войти в аккаунт'],
+    APPROVAL_REQUIRED: ['room_error_approval', 'Аккаунт ещё не одобрен администратором'],
+    INVALID_INVITE: ['room_error_invite', 'Код приглашения недействителен'],
+    INVITE_INVALID: ['room_error_invite', 'Код приглашения недействителен'],
+    INVITE_NOT_FOUND: ['room_error_invite', 'Код приглашения недействителен'],
+    INVITE_EXPIRED: ['room_error_invite_expired', 'Срок действия приглашения истёк'],
+    INVITE_EXHAUSTED: ['room_error_invite_used', 'Приглашение уже использовано максимальное число раз'],
+    ROOM_FULL: ['room_error_full', 'В комнате нет свободных мест'],
+    ROOM_NOT_FOUND: ['room_error_not_found', 'Комната не найдена'],
+    ROOM_NOT_JOINABLE: ['room_error_over', 'Комната уже завершена или истекла'],
+    ROOM_ACCESS_DENIED: ['room_error_not_member', 'Вы больше не участник этой комнаты'],
+    ROOM_OWNER_REQUIRED: ['room_error_owner_only', 'Это может сделать только создатель комнаты'],
+    OWNER_MUST_END_ROOM: ['room_error_owner_leaves', 'Создатель не может выйти — только завершить комнату'],
+    ROOM_ROLE_TARGET_INVALID: ['room_error_owner_role', 'Роль создателя изменить нельзя'],
+    ROOM_EXTENSION_LIMIT: ['room_error_extension', 'Комнату нельзя продлить дольше 12 часов с момента создания'],
+    INVALID_MEMBER_ROLE: ['room_error_role', 'Недопустимая роль участника'],
+    INVALID_CONTENT: ['room_error_content', 'Комнаты работают только для фильмов и сериалов с Кинопоиска'],
+    INVALID_PROVIDER: ['room_error_provider', 'Источник плеера не поддерживается комнатой'],
+    INVALID_PROVIDER_SOURCE: ['room_error_provider_source', 'Это видео нельзя включить в комнате'],
 };
 
 function watchRoomErrorMessage(code, status) {
-    if (WATCH_ROOM_ERROR_MESSAGES[code]) return WATCH_ROOM_ERROR_MESSAGES[code];
-    if (status >= 500 || status === 0) return 'Сервер комнат временно недоступен, попробуйте позже';
-    return 'Не удалось выполнить действие комнаты';
+    if (WATCH_ROOM_ERROR_TEXTS[code]) return roomText(...WATCH_ROOM_ERROR_TEXTS[code]);
+    if (status >= 500 || status === 0) return roomText('room_error_server', 'Сервер комнат временно недоступен, попробуйте позже');
+    return roomText('room_error_unknown', 'Не удалось выполнить действие комнаты');
 }
+
+/** What members are called when they left no name; older rooms keep this very word. */
+const NAMELESS_MEMBER = 'Участник';
 
 // Player command failures reported by the provider bridge.
 const PLAYER_COMMAND_RESULT_TIMEOUT_MS = 8_000;
@@ -267,7 +273,7 @@ class WatchRoomStagingController {
         // from failing locally before any room request reaches the backend.
         const user = firebaseManager?.getCurrentUser?.()
             || await firebaseManager?.waitForAuthReady?.(10_000);
-        if (!user) throw new Error('Нужен авторизованный аккаунт');
+        if (!user) throw new Error(watchRoomErrorMessage('AUTH_REQUIRED'));
         const token = await user.getIdToken();
         const displayName = await this.currentUserDisplayName(user);
         let response;
@@ -286,7 +292,7 @@ class WatchRoomStagingController {
                 }
             );
         } catch (error) {
-            throw new WatchRoomApiError('Соединение с сервером комнаты недоступно', {
+            throw new WatchRoomApiError(roomText('room_error_network', 'Нет связи с сервером комнат'), {
                 code: 'NETWORK_ERROR',
                 cause: error,
             });
@@ -330,7 +336,7 @@ class WatchRoomStagingController {
         const movie = this.getMovie?.();
         const kinopoiskId = Number(movie?.kinopoiskId);
         if (!Number.isInteger(kinopoiskId) || kinopoiskId <= 0) {
-            throw new Error('Сначала откройте фильм с подтверждённым Кинопоиск ID');
+            throw new Error(watchRoomErrorMessage('INVALID_CONTENT'));
         }
         return {
             kinopoiskId,
@@ -340,7 +346,7 @@ class WatchRoomStagingController {
     }
 
     async create() {
-        this.onStatus('Создаю комнату…');
+        this.onStatus(roomText('room_creating', 'Создаём комнату…'));
         const providerHint = this.currentProviderId();
         const content = this.currentContent();
         const providerSource = this.currentProviderSource(providerHint);
@@ -367,24 +373,24 @@ class WatchRoomStagingController {
     async join(inviteText) {
         const invite = parseWatchRoomInvite(inviteText);
         if (!invite) {
-            throw new WatchRoomApiError('Код приглашения не распознан', { code: 'INVALID_INVITE', status: 400 });
+            throw new WatchRoomApiError(roomText('room_error_code_shape', 'Код приглашения не распознан'), { code: 'INVALID_INVITE', status: 400 });
         }
         const current = this.currentContent();
         if (invite.kinopoiskId && invite.kinopoiskId !== current.kinopoiskId) {
             // Checked before redemption so a wrong page does not use up a
             // place in the room.
-            const error = new WatchRoomApiError('Это приглашение в комнату другого фильма', {
+            const error = new WatchRoomApiError(roomText('room_error_other_title', 'Это приглашение в комнату другого фильма'), {
                 code: 'WRONG_MOVIE',
                 status: 409,
             });
             error.kinopoiskId = invite.kinopoiskId;
             throw error;
         }
-        this.onStatus('Подключаюсь…');
+        this.onStatus(roomText('room_joining', 'Подключаемся…'));
         const result = await this.callApi('join', { joinCode: invite.joinCode });
         const expected = current;
         if (Number(result.room?.content?.kinopoiskId) !== expected.kinopoiskId) {
-            throw new Error('В этой комнате выбран другой фильм');
+            throw new Error(roomText('room_error_wrong_title', 'В этой комнате выбран другой фильм'));
         }
         await this.connect(result.room, result.room.role);
         return result.room;
@@ -396,7 +402,7 @@ class WatchRoomStagingController {
         const roomId = this.room?.roomId;
         if (!roomId) return null;
         const action = this.role === 'owner' ? 'end' : 'leave';
-        this.onStatus(action === 'end' ? 'Завершаю комнату…' : 'Выхожу из комнаты…');
+        this.onStatus(action === 'end' ? roomText('room_ending', 'Завершаем комнату…') : roomText('room_leaving', 'Выходим из комнаты…'));
         try {
             await this.callApi(action, { roomId });
         } catch (error) {
@@ -412,30 +418,28 @@ class WatchRoomStagingController {
             this.disconnect(false);
             this.onRoomUpdate({ roomId: null, role: null, members: [] });
         }
-        this.onStatus(action === 'end' ? 'Комната завершена' : 'Вы вышли из комнаты');
+        this.onStatus(action === 'end' ? roomText('room_ended', 'Комната завершена') : roomText('room_left', 'Вы вышли из комнаты'));
         return action;
     }
 
     async connect(room, role) {
         this.disconnect(false);
         const expiresAtMs = Number(room?.expiresAtMs);
-        if (!Number.isFinite(expiresAtMs)) {
-            throw new Error('У комнаты не указано корректное время окончания');
-        }
+        if (!Number.isFinite(expiresAtMs)) throw new Error(roomText('room_unavailable', 'Комната недоступна'));
         this.room = room;
         this.role = role;
         if (this.now() >= expiresAtMs) {
-            this.endExpiredRoomSession('Время комнаты истекло');
+            this.endExpiredRoomSession(roomText('room_time_over', 'Время комнаты истекло'));
             return false;
         }
         this.rtdb = window.firebaseManager?.getRealtimeDatabase?.();
-        if (!this.rtdb) throw new Error('Realtime Database недоступна в этой сборке');
+        if (!this.rtdb) throw new Error(roomText('room_off', 'Комнаты сейчас недоступны'));
         const userId = this.currentUserId();
-        if (!userId) throw new Error('Нужен авторизованный аккаунт');
+        if (!userId) throw new Error(watchRoomErrorMessage('AUTH_REQUIRED'));
         const probe = await this.probePlayer();
         const required = ['observeTime', 'play', 'pause', 'seek', 'duration'];
         if (!required.every((name) => probe.capabilities?.[name] === true)) {
-            throw new Error('Выбранный источник ещё не готов к синхронизации');
+            throw new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
         }
         this.trace('player-probed', { nativeVideo: probe.nativeVideo === true });
         if (role === 'viewer') {
@@ -470,7 +474,7 @@ class WatchRoomStagingController {
             });
             if (this.room?.roomId !== room.roomId) return;
             if (!nextState) {
-                this.endExpiredRoomSession('Комната больше недоступна');
+                this.endExpiredRoomSession(roomText('room_gone', 'Комната больше недоступна'));
                 return;
             }
             const previousState = this.roomState;
@@ -491,7 +495,7 @@ class WatchRoomStagingController {
             }
         }, (error) => {
             this.trace('state-listener-error', { code: error?.code || null });
-            this.onStatus(`Нет доступа к состоянию комнаты: ${error?.message || 'неизвестная ошибка'}`);
+            this.handleRealtimeListenerError(error);
         });
         this.membersRef.on('value', (snapshot) => {
             this.memberState = snapshot.val() || {};
@@ -550,14 +554,14 @@ class WatchRoomStagingController {
     armRoomExpiry(room) {
         this.clearRoomExpiry();
         const expiresAtMs = Number(room?.expiresAtMs);
-        if (!Number.isFinite(expiresAtMs)) throw new Error('У комнаты не указано корректное время окончания');
+        if (!Number.isFinite(expiresAtMs)) throw new Error(roomText('room_unavailable', 'Комната недоступна'));
         const roomId = room.roomId;
         const generation = ++this.roomExpiryGeneration;
         const recheck = () => {
             if (this.roomExpiryGeneration !== generation || this.room?.roomId !== roomId) return;
             const remainingMs = expiresAtMs - this.now();
             if (remainingMs <= 0) {
-                this.endExpiredRoomSession('Время комнаты истекло');
+                this.endExpiredRoomSession(roomText('room_time_over', 'Время комнаты истекло'));
                 return;
             }
             const warningInMs = remainingMs - ROOM_EXPIRY_WARNING_MS;
@@ -616,7 +620,7 @@ class WatchRoomStagingController {
         if (providerHint !== 'rutube') return null;
         const videoId = String(source?.videoId || '').trim();
         if (!/^[a-z0-9_-]{8,80}$/i.test(videoId)) {
-            throw new Error('Для Rutube дождитесь загрузки точного ролика перед созданием комнаты');
+            throw new Error(roomText('room_rutube_wait', 'Дождитесь, пока загрузится видео с Rutube, и создайте комнату ещё раз'));
         }
         return { version: 1, providerId: 'rutube', videoId };
     }
@@ -655,20 +659,22 @@ class WatchRoomStagingController {
             this.completeSelectionSwitch(task, 'timeout', { force: true });
         }, ROOM_SYNC_SELECTION_SWITCH_TIMEOUT_MS);
         task.timeout?.unref?.();
-        this.onStatus(`Переключаю на ${roomSelection.seasonNumber} сезон, ${roomSelection.episodeNumber} серию…`);
+        this.onStatus(roomText('room_episode_opening', 'Открываем: сезон {season}, серия {episode}…',
+            { season: roomSelection.seasonNumber, episode: roomSelection.episodeNumber }));
         this.trace('room-selection-switch-start', { selection: key });
         void Promise.resolve()
             .then(() => this.onSelectionRequest({ ...roomSelection }))
             .then((changed) => {
                 if (this.selectionSwitch !== task) return;
-                if (changed === false) throw new Error('серия недоступна в этом источнике');
+                if (changed === false) throw new Error('EPISODE_UNAVAILABLE');
                 task.requested = true;
                 this.trace('room-selection-requested', { selection: key });
             })
             .catch((error) => {
                 if (this.selectionSwitch !== task) return;
                 this.cancelSelectionSwitch(task);
-                this.onStatus(`Не удалось открыть серию комнаты: ${error?.message || 'неизвестная ошибка'}`);
+                this.trace('room-selection-failed', { selection: key, reason: error?.message || null });
+                this.onStatus(roomText('room_episode_failed', 'Серия комнаты у вас не открылась. Откройте её сами.'));
             });
         return false;
     }
@@ -687,7 +693,7 @@ class WatchRoomStagingController {
         const roomKey = roomSelectionKey(normalizeRoomSelection(this.roomState.selection));
         if (force && roomKey === task.key && roomSelectionKey(this.currentRoomSelection()) !== task.key) {
             // Do not retry in a loop: the member can pick the episode by hand.
-            this.onStatus('Серия комнаты не загрузилась у вас — откройте её вручную');
+            this.onStatus(roomText('room_episode_failed', 'Серия комнаты у вас не открылась. Откройте её сами.'));
             return;
         }
         this.followRoomState(this.roomState);
@@ -715,7 +721,7 @@ class WatchRoomStagingController {
             // A viewer's own auto-next waits for the room's next episode
             // instead of bouncing back to the one that just ended.
             if (!roomKey || selection?.source === 'AUTO_NEXT') return;
-            this.onStatus('Серию в комнате выбирает создатель или управляющий');
+            this.onStatus(roomText('room_episode_by_owner', 'Серию в комнате выбирает создатель или управляющий'));
             this.followRoomState(this.roomState);
             return;
         }
@@ -732,7 +738,7 @@ class WatchRoomStagingController {
 
     async setMemberRole(targetUid, role) {
         if (this.role !== 'owner' || !this.room?.roomId) {
-            throw new Error('Только создатель комнаты может менять роли');
+            throw new Error(roomText('room_error_roles', 'Только создатель комнаты может менять роли'));
         }
         const result = await this.callApi('setMemberRole', {
             roomId: this.room.roomId,
@@ -745,7 +751,7 @@ class WatchRoomStagingController {
     async syncViewerState(state) {
         const providerHint = String(state?.providerHint || 'kinogo').trim().toLowerCase();
         if (!/^[a-z0-9_-]{1,40}$/.test(providerHint)) {
-            this.onStatus('Источник комнаты имеет некорректный идентификатор');
+            this.onStatus(roomText('room_source_failed', 'Источник комнаты у вас не открылся. Обновите страницу, чтобы попробовать ещё раз.'));
             return;
         }
         if (providerHint === this.activeProviderHint) {
@@ -756,11 +762,11 @@ class WatchRoomStagingController {
         if (this.providerSwitch) this.cancelViewerProviderSwitch(this.providerSwitch);
         const task = { providerHint };
         this.providerSwitch = task;
-        this.onStatus('Переключаю источник комнаты…');
+        this.onStatus(roomText('room_source_changing', 'Переключаем источник комнаты…'));
         this.trace('viewer-provider-switch-start', { providerHint });
         try {
             const changed = await this.onProviderChange(providerHint, state?.providerSource || null);
-            if (!changed) throw new Error('Этот источник недоступен у вас');
+            if (!changed) throw new Error('SOURCE_UNAVAILABLE');
             if (this.providerSwitch !== task || !this.room) return;
             if (this.getIframe?.()?.contentWindow) {
                 task.awaitingPlayerReady = true;
@@ -772,7 +778,8 @@ class WatchRoomStagingController {
         } catch (error) {
             if (this.providerSwitch === task) {
                 this.cancelViewerProviderSwitch(task);
-                this.onStatus(`Источник комнаты недоступен: ${error.message}`);
+                this.trace('viewer-provider-error', { providerHint, reason: error?.message || null });
+                this.onStatus(roomText('room_source_failed', 'Источник комнаты у вас не открылся. Обновите страницу, чтобы попробовать ещё раз.'));
             }
         } finally {
             if (this.providerSwitch === task && !task.completionPromise && !task.awaitingPlayerReady) {
@@ -787,7 +794,7 @@ class WatchRoomStagingController {
             if (this.providerSwitch !== task) return;
             this.trace('viewer-provider-ready-timeout', { providerHint: task.providerHint });
             this.cancelViewerProviderSwitch(task);
-            this.onStatus('Новый источник комнаты не подтвердил готовность');
+            this.onStatus(roomText('room_source_failed', 'Источник комнаты у вас не открылся. Обновите страницу, чтобы попробовать ещё раз.'));
         }, 8_000);
     }
 
@@ -807,7 +814,7 @@ class WatchRoomStagingController {
                 const probe = await this.probePlayer();
                 const required = ['observeTime', 'play', 'pause', 'seek', 'duration'];
                 if (!required.every((name) => probe.capabilities?.[name] === true)) {
-                    throw new Error('Новый источник ещё не готов к синхронизации');
+                    throw new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
                 }
                 if (this.providerSwitch !== task || !this.room) return false;
                 const activeProvider = this.currentProviderId();
@@ -831,7 +838,7 @@ class WatchRoomStagingController {
                         reason,
                         code: error?.code || null,
                     });
-                    this.onStatus(`Источник комнаты недоступен: ${error.message}`);
+                    this.onStatus(roomText('room_source_failed', 'Источник комнаты у вас не открылся. Обновите страницу, чтобы попробовать ещё раз.'));
                 }
                 return false;
             } finally {
@@ -877,9 +884,9 @@ class WatchRoomStagingController {
             const memberDisplayName = String(member?.displayName || '').trim();
             const presence = this.getLatestPresenceRecord(this.presenceState[uid]);
             const presenceDisplayName = String(presence?.displayName || '').trim();
-            const displayName = (memberDisplayName && memberDisplayName !== 'Участник'
+            const displayName = (memberDisplayName && memberDisplayName !== NAMELESS_MEMBER
                 ? memberDisplayName
-                : presenceDisplayName || memberDisplayName || (member?.role === 'owner' ? 'Создатель' : 'Участник')
+                : presenceDisplayName || (member?.role === 'owner' ? roomText('room_owner', 'Создатель') : roomText('room_member', NAMELESS_MEMBER))
             ).slice(0, 48);
             const role = member?.role === 'owner'
                 ? 'owner'
@@ -904,9 +911,10 @@ class WatchRoomStagingController {
     handleRealtimeListenerError(error) {
         this.trace('rtdb-listener-error', { code: error?.code || null });
         if (this.room) {
-            this.onStatus(error?.code === 'permission_denied'
-                ? 'Доступ к комнате больше недоступен'
-                : 'Соединение с комнатой восстанавливается…');
+            // The database names its codes in capitals.
+            this.onStatus(String(error?.code).toLowerCase() === 'permission_denied'
+                ? roomText('room_error_not_member', 'Вы больше не участник этой комнаты')
+                : roomText('room_reconnecting', 'Соединение с комнатой восстанавливается…'));
         }
     }
 
@@ -915,7 +923,7 @@ class WatchRoomStagingController {
         this.rtdbConnected = connected;
         this.trace('rtdb-connection-state', { connected });
         if (!connected) {
-            this.onStatus('Соединение с комнатой восстанавливается…');
+            this.onStatus(roomText('room_reconnecting', 'Соединение с комнатой восстанавливается…'));
             this.emitRoomUpdate();
             return;
         }
@@ -969,7 +977,8 @@ class WatchRoomStagingController {
             .catch(() => {})
             .then(() => this.writePresence(options))
             .catch((error) => {
-                this.onStatus(`Не удалось обновить присутствие: ${error.message}`);
+                this.trace('presence-failed', { code: error?.code || null });
+                this.onStatus(roomText('room_presence_failed', 'Другие участники могут не видеть, что вы здесь'), { timeoutMs: 6000 });
                 return false;
             });
         this.presenceWriteChain = task;
@@ -1079,7 +1088,7 @@ class WatchRoomStagingController {
             this.onPlaybackBlocked(false);
         }
         this.unbindNativeVideoTelemetry();
-        this.pending.forEach(({ reject }) => reject?.(new Error('Комната закрыта')));
+        this.pending.forEach(({ reject }) => reject?.(new Error('ROOM_CLOSED')));
         this.pending.clear();
         clearTimeout(this.guestReapplyTimer);
         this.guestReapplyTimer = null;
@@ -1101,12 +1110,12 @@ class WatchRoomStagingController {
         const iframe = this.getIframe?.();
         if (iframe?.contentWindow) {
             const targetOrigin = getWatchRoomFrameOrigin(iframe);
-            if (!targetOrigin) throw new Error('Плеер ещё загружается');
+            if (!targetOrigin) throw new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
             iframe.contentWindow.postMessage(message, targetOrigin);
             return;
         }
         const video = this.getVideo?.();
-        if (!video) throw new Error('Плеер ещё загружается');
+        if (!video) throw new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
         if (message.type === 'ROOM_SYNC_COMMAND' && ROOM_SYNC_TIMELINE_ACTIONS.has(message.action)) {
             if (message.action === 'seek' && Number.isFinite(Number(message.positionMs))) {
                 video.currentTime = Math.max(0, Number(message.positionMs) / 1000);
@@ -1148,14 +1157,14 @@ class WatchRoomStagingController {
                     const result = await this.probeIframe(Math.min(900, Math.max(120, deadline - Date.now())));
                     const required = ['observeTime', 'play', 'pause', 'seek', 'duration'];
                     if (required.every((name) => result.capabilities?.[name] === true)) return result;
-                    lastProbeError = new Error('Источник ещё загружает метаданные');
+                    lastProbeError = new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
                 } catch (error) {
                     lastProbeError = error;
                 }
             }
             await new Promise((resolve) => setTimeout(resolve, 120));
         }
-        throw lastProbeError || new Error('Плеер ещё загружается');
+        throw lastProbeError || new Error(roomText('room_player_loading', 'Плеер ещё загружается'));
     }
 
     handleProviderPlayerMessage(event) {
@@ -1171,7 +1180,7 @@ class WatchRoomStagingController {
         return new Promise((resolve, reject) => {
             const timeout = setTimeout(() => {
                 this.pending.delete(requestId);
-                reject(new Error('Источник не ответил на проверку синхронизации'));
+                reject(new Error(roomText('room_source_silent', 'Источник не отвечает. Дождитесь, когда видео заиграет, или выберите другой источник.')));
             }, timeoutMs);
             this.pending.set(requestId, {
                 resolve: (result) => { clearTimeout(timeout); resolve(result); },
@@ -1194,7 +1203,7 @@ class WatchRoomStagingController {
             if (!pending) return;
             this.pending.delete(data.requestId);
             if (data.type === 'ROOM_SYNC_COMMAND_RESULT' && data.ok !== true) {
-                pending.reject(new Error(data.code || 'Команда плеера не выполнена'));
+                pending.reject(new Error(data.code || 'COMMAND_FAILED'));
             } else {
                 pending.resolve(data);
             }
@@ -1321,7 +1330,7 @@ class WatchRoomStagingController {
         if (normalized === 'rutube') {
             const videoId = String(providerSource?.videoId || '').trim();
             if (!/^[a-z0-9_-]{8,80}$/i.test(videoId)) {
-                this.onStatus('Не удалось подтвердить ролик Rutube для комнаты');
+                this.onStatus(watchRoomErrorMessage('INVALID_PROVIDER_SOURCE'));
                 return;
             }
             normalizedSource = { version: 1, providerId: 'rutube', videoId };
@@ -1382,7 +1391,7 @@ class WatchRoomStagingController {
                     this.trace('host-state-rejected', { revision, code: error?.code || null });
                     // The local player already shows the rejected action; bring
                     // it back to the shared room state so nobody drifts apart.
-                    this.onStatus('Действие не передалось комнате — возвращаю общий момент', { timeoutMs: 5000 });
+                    this.onStatus(roomText('room_action_lost', 'Действие не передалось комнате, возвращаем общий момент'), { timeoutMs: 5000 });
                     this.followRoomState(this.roomState);
                 }
             });
@@ -1409,11 +1418,11 @@ class WatchRoomStagingController {
             return;
         }
         if (action === 'seek' && code === 'INVALID_POSITION') {
-            this.onStatus('Ваша версия видео короче — момент комнаты за её пределами', { timeoutMs: 6000 });
+            this.onStatus(roomText('room_video_shorter', 'Ваша версия видео короче: момент комнаты за её пределами'), { timeoutMs: 6000 });
             return;
         }
         if (code === 'VIDEO_UNAVAILABLE') {
-            this.onStatus('Плеер ещё не готов — синхронизация продолжится после загрузки', { timeoutMs: 5000 });
+            this.onStatus(roomText('room_player_not_ready', 'Плеер ещё не готов, он догонит комнату после загрузки'), { timeoutMs: 5000 });
         }
     }
 
@@ -1435,7 +1444,15 @@ class WatchRoomStagingController {
 
     memberDisplayName(uid) {
         const name = String(this.memberState?.[uid]?.displayName || '').trim();
-        return name && name !== 'Участник' ? name.slice(0, 48) : 'Участник';
+        return name && name !== NAMELESS_MEMBER ? name.slice(0, 48) : roomText('room_member', NAMELESS_MEMBER);
+    }
+
+    /** «Ждём, пока загрузится видео: Ика, вы». */
+    waitingText(uids) {
+        const isMe = uid => uid === this.currentUserId();
+        if (uids.every(isMe)) return roomText('room_waiting_you', 'Ждём, пока видео загрузится у вас');
+        const names = uids.map(uid => (isMe(uid) ? roomText('room_you', 'вы') : this.memberDisplayName(uid)));
+        return roomText('room_waiting', 'Ждём, пока загрузится видео: {names}', { names: names.join(', ') });
     }
 
     // Tells followers what another member just did. Drift re-anchors and
@@ -1449,19 +1466,18 @@ class WatchRoomStagingController {
         const nextSelection = normalizeRoomSelection(next.selection);
         let message = '';
         if (nextSelection && roomSelectionKey(nextSelection) !== previousSelection) {
-            message = `${name} включает ${nextSelection.seasonNumber} сезон, ${nextSelection.episodeNumber} серию`;
+            message = roomText('room_did_episode', '{name} включает: сезон {season}, серия {episode}',
+                { name, season: nextSelection.seasonNumber, episode: nextSelection.episodeNumber });
         } else if (previous.phase !== next.phase && next.phase === 'paused') {
-            const loading = this.bufferingMemberNames(next.updatedBy);
-            message = loading.length
-                ? `Ждём, пока загрузится у ${loading.join(', ')}`
-                : `${name} поставил(а) паузу`;
+            const loading = this.bufferingMembers(next.updatedBy);
+            message = loading.length ? this.waitingText(loading) : roomText('room_did_pause', '{name}: пауза', { name });
         } else if (previous.phase !== next.phase && next.phase === 'playing') {
-            message = `${name} продолжает просмотр`;
+            message = roomText('room_did_play', '{name} продолжает просмотр', { name });
         } else {
             const expectedMs = this.expectedRoomPositionMs(previous, Date.now());
             const nextMs = this.expectedRoomPositionMs(next, Date.now());
             if (Math.abs(nextMs - expectedMs) >= ROOM_SYNC_SEEK_NOTICE_MS) {
-                message = `${name} перемотал(а) на ${formatRoomPosition(nextMs)}`;
+                message = roomText('room_did_seek', '{name}: перемотка на {time}', { name, time: formatRoomPosition(nextMs) });
             }
         }
         if (message) this.onStatus(message, { timeoutMs: 4000 });
@@ -1483,8 +1499,8 @@ class WatchRoomStagingController {
         const controllers = Object.entries(this.memberState || {})
             .filter(([, member]) => member?.role === 'owner' || member?.role === 'controller')
             .map(([uid]) => this.memberDisplayName(uid));
-        const who = controllers.length ? controllers.join(', ') : 'создатель комнаты';
-        this.onStatus(`Просмотром управляет ${who}`, { timeoutMs: 4000 });
+        const names = controllers.length ? controllers.join(', ') : roomText('room_owner_of', 'создатель комнаты');
+        this.onStatus(roomText('room_controlled_by', 'Просмотром управляет {names}', { names }), { timeoutMs: 4000 });
     }
 
     handleAccessExpiry(expiresAtMs) {
@@ -1493,14 +1509,14 @@ class WatchRoomStagingController {
         if (Number.isFinite(currentExpiresAtMs) && expiresAtMs <= currentExpiresAtMs) return;
         this.room = { ...this.room, expiresAtMs };
         this.armRoomExpiry(this.room);
-        const until = new Date(expiresAtMs).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        this.onStatus(`Комната продлена до ${until}`, { timeoutMs: 5000 });
+        const time = new Date(expiresAtMs).toLocaleTimeString(globalThis.i18n?.localeTag || 'ru-RU', { timeStyle: 'short' });
+        this.onStatus(roomText('room_extended', 'Комната продлена до {time}', { time }), { timeoutMs: 5000 });
         this.emitRoomUpdate();
     }
 
     async extendRoom() {
         if (this.role !== 'owner' || !this.room?.roomId) {
-            throw new Error('Продлить комнату может только её создатель');
+            throw new Error(roomText('room_error_extend_owner', 'Продлить комнату может только её создатель'));
         }
         const result = await this.callApi('extend', { roomId: this.room.roomId });
         this.handleAccessExpiry(Number(result?.expiresAtMs));
@@ -1511,10 +1527,10 @@ class WatchRoomStagingController {
         return this.isPresenceOnline(this.getLatestPresenceRecord(this.presenceState[uid]));
     }
 
-    bufferingMemberNames(exceptUid = null) {
+    bufferingMembers(exceptUid = null) {
         return Object.entries(this.readinessState || {})
             .filter(([uid, readiness]) => uid !== exceptUid && readiness?.status === 'resolving')
-            .map(([uid]) => (uid === this.currentUserId() ? 'вас' : this.memberDisplayName(uid)));
+            .map(([uid]) => uid);
     }
 
     // Reports this member's own buffering to the room. A short stall is
@@ -1580,7 +1596,7 @@ class WatchRoomStagingController {
             basePositionMs: positionMs,
             effectiveAtMs: this.serverNow(nowMs),
         }, 'buffer-wait');
-        this.onStatus(`Ждём, пока загрузится у ${members.map((uid) => this.memberDisplayName(uid)).join(', ')}`);
+        this.onStatus(this.waitingText(members));
     }
 
     finishBufferWait(reason) {
@@ -1597,7 +1613,7 @@ class WatchRoomStagingController {
             basePositionMs: wait.positionMs,
             effectiveAtMs: this.serverNow(),
         }, 'buffer-resume');
-        this.onStatus(reason === 'timeout' ? 'Продолжаем без ожидания' : '', { timeoutMs: 3000 });
+        this.onStatus(reason === 'timeout' ? roomText('room_go_on', 'Продолжаем без ожидания') : '', { timeoutMs: 3000 });
     }
 
     cancelBufferWait() {

@@ -36,6 +36,8 @@ const RANDOM_MODES = ['pick', 'pool', 'marathon'];
 const RANDOM_MODE_STORAGE_KEY = 'random_page_mode';
 // Newer rounds of the marathon history; the rest wait behind a button.
 const HISTORY_ROUNDS_SHOWN = 6;
+// How long typing must pause before the words are searched.
+const SEARCH_PAUSE_MS = 300;
 function getSafePosterUrl(value) {
     return typeof PosterUrl !== 'undefined' ? PosterUrl.safe(value) : '';
 }
@@ -139,6 +141,7 @@ class RandomManager {
 
 
     async init() {
+        const left = Utils.keepPlace(() => ({ movie: this.currentMovie }));
         await i18n.init();
         if (this._disposed) return;
         // The wheel overlay is built from translated text, so the locale must be loaded first.
@@ -153,6 +156,11 @@ class RandomManager {
         this.setupEventListeners();
         this._syncSearchLabels();
         this._setupModeTabs();
+        // «Back» from the film: the draw is still there.
+        if (left.movie) {
+            this.toggleConfig(false);
+            void this.displayMovie(left.movie, { transition: false });
+        }
         await this.loadPool();
         if (this._disposed) return;
         await this.initMarathon();
@@ -226,8 +234,6 @@ class RandomManager {
             formatValue, stops,
             fromLabel: `${fieldLabel}: ${i18n.get('random.config.min')}`,
             toLabel: `${fieldLabel}: ${i18n.get('random.config.max')}`,
-            fromFieldLabel: i18n.get('search.from'),
-            toFieldLabel: i18n.get('search.to'),
             onCommit: () => this.savePreferences()
         });
         this.rangeControls.push(control);
@@ -244,33 +250,16 @@ class RandomManager {
             container.replaceChildren(...values.map(value => this.createTag(value, type)));
             const label = container.closest('.filter-disclosure, .filter-section')
                 ?.querySelector('.filter-disclosure__label, label')?.textContent.trim() || '';
-            FilterChoice.enhanceGroup(container, {
-                label, labels: this.getChoiceStateLabels(),
-                legendLabels: this.getChoiceStateLegendLabels(),
-                showLegend: legendId === null, legendId, compactLimit: 6,
-                moreLabel: i18n.get('filter_controls.more'), lessLabel: i18n.get('filter_controls.less')
-            });
+            FilterChoice.enhanceGroup(container, { label, showLegend: legendId === null, legendId, compactLimit: 6 });
             legendId ||= container.querySelector('.filter-choices__legend')?.id || null;
-            FilterChoice.enhanceSummary(container, {
-                empty: i18n.get('filter_controls.any'),
-                include: i18n.get('filter_controls.included_count'),
-                exclude: i18n.get('filter_controls.excluded_count')
-            });
+            FilterChoice.enhanceSummary(container);
         }
-    }
-
-    getChoiceStateLabels() {
-        return Object.fromEntries(['neutral', 'include', 'exclude'].map(state => [state, i18n.get(`random.tag_states.${state}`)]));
-    }
-
-    getChoiceStateLegendLabels() {
-        return Object.fromEntries(['neutral', 'include', 'exclude'].map(state => [state, i18n.get(`random.tag_state_legend.${state}`)]));
     }
 
     createTag(data, type) {
         const label = typeof data === 'object' && data !== null ? data.label : data;
         const value = typeof data === 'object' && data !== null ? data.value : data;
-        const button = FilterChoice.create({ label, value, className: 'tag-btn', labels: this.getChoiceStateLabels() });
+        const button = FilterChoice.create({ label, value, className: 'tag-btn' });
         button.dataset.type = type;
         return button;
     }
@@ -350,8 +339,8 @@ class RandomManager {
         // Try Again
         if (this.elements.tryAgainBtn) {
             this.elements.tryAgainBtn.addEventListener('click', () => {
-                if (this._failureKind === 'network') this.findRandomMovie(this._lastRandomFilters);
-                else this.toggleConfig(true);
+                if (this._failureKind === 'empty') this.toggleConfig(true);
+                else this.findRandomMovie(this._lastRandomFilters);
             });
         }
 
@@ -463,7 +452,7 @@ class RandomManager {
         const filters = this.getFilters();
         const parts = [
             `${filters.yearFrom}–${filters.yearTo}`,
-            `★ ${Number(filters.ratingFrom).toFixed(1)}–${Number(filters.ratingTo).toFixed(1)}`
+            `★ ${Utils.formatDecimal(filters.ratingFrom)}–${Utils.formatDecimal(filters.ratingTo)}`
         ];
         const votesFrom = Number(filters.votesFrom);
         const votesTo = Number(filters.votesTo);
@@ -542,7 +531,6 @@ class RandomManager {
 
     async findRandomMovie(retryFilters = null) {
         if (this._findBusy || this._disposed) return;
-        clearTimeout(this._reloadTimer);
         this._cancelResultTransition();
         const requestId = ++this._requestId;
         this._findBusy = true;
@@ -572,7 +560,7 @@ class RandomManager {
 
         } catch (error) {
             console.error('Error finding random movie:', error);
-            if (requestId === this._requestId && !this._disposed) this._showFailure('network');
+            if (requestId === this._requestId && !this._disposed) this._showFailure(error.code === 'DAILY_LIMIT_REACHED' ? 'limit' : 'network');
         } finally {
             if (requestId === this._requestId) this._findBusy = false;
         }
@@ -602,25 +590,10 @@ class RandomManager {
         }
     }
 
-    /**
-     * Whether the signed-in user rated this movie. One batched query pair per
-     * candidate (it also matches legacy string IDs); answers are remembered per
-     * user for the page session, so repeated draws of a title cost nothing.
-     */
+    /** Whether the signed-in user rated this movie. */
     async _isRatedByUser(id, user) {
         if (!user?.uid) return false;
-        const ratingService = typeof firebaseManager !== 'undefined' ? firebaseManager.getRatingService?.() : null;
-        if (!ratingService?.getUserRatingsForMovies) return false;
-        if (this._ratedCheckUid !== user.uid) {
-            this._ratedCheckUid = user.uid;
-            this._ratedCheckCache = new Map();
-        }
-        const key = String(Number(id));
-        if (!this._ratedCheckCache.has(key)) {
-            const ratings = await ratingService.getUserRatingsForMovies(user.uid, [Number(id)]);
-            this._ratedCheckCache.set(key, Number(ratings?.get?.(key)?.rating) > 0);
-        }
-        return this._ratedCheckCache.get(key);
+        return (await firebaseManager.getRatingService().getScores(user.uid)).has(String(Number(id)));
     }
 
     async _isSeenMovie(movie, recent, user) {
@@ -666,11 +639,14 @@ class RandomManager {
         return movie;
     }
 
+    /** 'empty': the filters leave nothing; 'limit': no requests to Kinopoisk today; 'network': the rest. */
     _showFailure(kind) {
         this._failureKind = kind;
-        document.getElementById('randomFailureText').textContent = i18n.get(`random.states.${kind === 'empty' ? 'no_movie' : 'load_error'}`);
-        document.getElementById('randomFailureHint').textContent = i18n.get(`random.states.${kind === 'empty' ? 'relax_filters' : 'load_error_hint'}`);
+        const [text, hint] = { empty: ['no_movie', 'relax_filters'], limit: ['limit', 'limit_hint'], network: ['load_error', 'load_error_hint'] }[kind];
+        document.getElementById('randomFailureText').textContent = i18n.get(`random.states.${text}`);
+        document.getElementById('randomFailureHint').textContent = i18n.get(`random.states.${hint}`);
         const action = this._escapeHtml(i18n.get(`random.states.${kind === 'empty' ? 'relax_action' : 'retry_load'}`));
+        this.elements.tryAgainBtn.toggleAttribute('data-retry', kind !== 'empty');
         this.elements.tryAgainBtn.innerHTML = kind === 'empty' ? action : `${RETRY_ICON}<span>${action}</span>`;
         const icon = document.getElementById('randomFailureIcon');
         icon.className = kind === 'empty' ? 'empty-state-icon' : 'error-state-icon';
@@ -758,7 +734,6 @@ class RandomManager {
     _cancelMovieRequest() {
         this._requestId++;
         this._findBusy = false;
-        clearTimeout(this._reloadTimer);
         this._cancelResultTransition();
     }
 
@@ -797,7 +772,7 @@ class RandomManager {
             const posterImg = card.querySelector('.cmc-poster');
             if (posterImg && typeof window.ImageLightbox !== 'undefined') {
                 posterImg.style.cursor = 'zoom-in';
-                this._makePosterAccessible(posterImg, movie.name);
+                this._makePosterAccessible(posterImg, Utils.filmTitles(movie).title);
             }
             
             this.elements.movieResult.innerHTML = '';
@@ -826,7 +801,7 @@ class RandomManager {
                 this._stopPosterSpinning();
                 
                 // 2. Focus on actual movie poster
-                skeletonPoster.src = getMarathonPosterUrls(movie.posterUrl, movie.id ?? movie.kinopoiskId)[0] || DEFAULT_SPINNER_POSTER;
+                skeletonPoster.src = getMarathonPosterUrls(movie.posterUrl, movie.id ?? movie.kinopoiskId)[0] || MovieCard.NO_POSTER;
                 skeletonPoster.classList.remove('spinning');
                 
                 // 3. Wait for blur-out transition (350ms in CSS)
@@ -910,15 +885,13 @@ class RandomManager {
             }
         }
         if (!urls.length) return;
-        // MovieCard's own placeholder when no URL is usable.
-        const fallback = '/src/shared/assets/icons/app/icon48.png';
         let index = 0;
         image.addEventListener('error', function next() {
             index += 1;
             if (index < urls.length) image.src = urls[index];
             else {
                 image.removeEventListener('error', next);
-                if (fallback) image.src = fallback;
+                image.src = MovieCard.NO_POSTER;
             }
         });
         image.src = urls[0];
@@ -957,60 +930,12 @@ class RandomManager {
     }
 
     setupCardDelegation() {
-        // Simple delegation for the result container
         if (this.delegationSetup) return;
         this.delegationSetup = true;
-
-        this.elements.movieResult.addEventListener('click', (e) => {
-             // If it's not a left click, let the browser handle it (e.g. middle click for new tab)
-             if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-
-             const target = e.target;
-             const actionBtn = target.closest('[data-action]');
-             if (!actionBtn) return;
-             
-             const action = actionBtn.dataset.action;
-             
-             if (action === 'reload') {
-                 if (this._findBusy || this._disposed) return;
-                 actionBtn.classList.add('is-rolling');
-                 
-                 // Always roll a new random movie (pool rolls only via the pool modal)
-                 clearTimeout(this._reloadTimer);
-                 this._reloadTimer = setTimeout(() => {
-                     this._reloadTimer = null;
-                     this.findRandomMovie();
-                 }, 300);
-                 return;
-             }
-
-             
-             const movieId = actionBtn.dataset.movieId;
-             
-             if (action === 'view-details') {
-                 // Open details page
-                 e.preventDefault();
-                 window.location.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`);
-                 return;
-             }
-             
-             // Handle other actions via helper
-             if (window.firebaseManager) {
-                 this.handleAction(action, movieId, actionBtn, e);
-             }
+        this.elements.movieResult.addEventListener('click', event => {
+            // Always a new random film (the pool draws only from its own dialog).
+            if (event.target.closest('[data-action="reload"]') && !this._findBusy && !this._disposed) void this.findRandomMovie();
         });
-    }
-    
-    async handleAction(action, movieId, btn, e) {
-        // If it's not a left click, let the browser handle it
-        if (e && e.button !== 0) return;
-
-        // Placeholder for quick actions
-        // Ideally we should move action logic to a shared helper or mixin
-        if (action === 'view-details') {
-             if (e) e.preventDefault();
-             window.location.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`);
-        }
     }
 
     showState(state) {
@@ -1132,8 +1057,8 @@ class RandomManager {
 
     /** Apply an operation to current storage; never write a page-local snapshot. */
     async _mutatePool(action, button = null) {
-        if (button?.disabled) return false;
-        if (button) button.disabled = true;
+        if (button?.hasAttribute('aria-busy')) return false;
+        button?.setAttribute('aria-busy', 'true');
         const statuses = ['poolStatus', 'poolListStatus'].map(id => document.getElementById(id)).filter(Boolean);
         for (const status of statuses) status.textContent = '';
         try {
@@ -1149,7 +1074,7 @@ class RandomManager {
             for (const status of statuses) status.textContent = i18n.get('random.pool.save_error');
             return false;
         } finally {
-            if (button) button.disabled = false;
+            button?.removeAttribute('aria-busy');
             this._updatePoolUI();
         }
     }
@@ -1215,20 +1140,7 @@ class RandomManager {
                 resultsEl.replaceChildren();
                 resultsEl.classList.add('hidden');
                 this._poolRenderedQuery = null;
-                
-                if (q.length < 2) { 
-                    resultsEl.classList.add('hidden'); 
-                    searchInput.style.borderColor = '';
-                    return; 
-                }
-                
-                // Показываем что идёт отсчёт
-                searchInput.style.borderColor = 'var(--theme-text-secondary, #999)';
-                
-                this._searchTimer = setTimeout(() => {
-                    searchInput.style.borderColor = 'var(--accent-color, #e67e22)';
-                    this._searchForPool(q, searchId);
-                }, 1000);
+                if (q.length >= 2) this._searchTimer = setTimeout(() => this._searchForPool(q, searchId), SEARCH_PAUSE_MS);
             });
 
             // Re-show results on click if they are hidden but query exists
@@ -1241,14 +1153,9 @@ class RandomManager {
             });
         }
 
-        // Close dropdown on outside click
-        document.addEventListener('click', (e) => {
-            // Ignore if clicking inside search wrap or on the lightbox overlay
-            if (!e.target.closest('.pool-search-wrap') && !e.target.closest('#shared-image-lightbox-overlay')) {
-                const resultsEl = document.getElementById('poolSearchResults');
-                if (resultsEl) resultsEl.classList.add('hidden');
-            }
-        });
+        for (const wrap of document.querySelectorAll('.pool-search-wrap')) {
+            Utils.closeOnLeave(wrap, () => wrap.querySelector('.pool-search-results')?.classList.add('hidden'));
+        }
 
         // Clear pool
         const clearPoolBtn = document.getElementById('clearPoolBtn');
@@ -1284,11 +1191,12 @@ class RandomManager {
                 const results = document.getElementById('marathonSearchResults');
                 results?.replaceChildren();
                 results?.classList.add('hidden');
-                if (query.length < 2) {
-                    results?.classList.add('hidden');
-                    return;
-                }
-                this._marathonSearchTimer = setTimeout(() => this._searchForMarathon(query, searchId), 500);
+                if (query.length >= 2) this._marathonSearchTimer = setTimeout(() => this._searchForMarathon(query, searchId), SEARCH_PAUSE_MS);
+            });
+            // A press on the field shows the found films again.
+            marathonSearchInput.addEventListener('click', () => {
+                const results = document.getElementById('marathonSearchResults');
+                if (results?.hasChildNodes()) results.classList.remove('hidden');
             });
         }
     }
@@ -1379,7 +1287,7 @@ class RandomManager {
     }
 
     _hasForegroundDialog() {
-        return window.ConfirmDialog?.isOpen() || document.getElementById('shared-image-lightbox-overlay')?.classList.contains('visible');
+        return window.ConfirmDialog?.isOpen() || document.getElementById('shared-image-lightbox-overlay')?.open;
     }
 
     _openModal(id, focusId = null) {
@@ -1426,12 +1334,15 @@ class RandomManager {
         if (previous?.isConnected && !previous.disabled && !previous.closest('[hidden], .hidden')) previous.focus();
     }
 
+    /** The small poster of a found film; a press on it opens the whole picture. */
     _createPoster(value) {
         const image = document.createElement('img');
         image.alt = '';
         const safe = getSafePosterUrl(value);
-        if (safe) image.src = safe;
-        else image.hidden = true;
+        if (safe) {
+            image.src = Utils.pictureAt(safe, 36);
+            image.dataset.full = safe;
+        } else image.hidden = true;
         image.addEventListener('error', () => { image.hidden = true; }, { once: true });
         return image;
     }
@@ -1450,7 +1361,7 @@ class RandomManager {
         image.tabIndex = 0;
         image.setAttribute('role', 'button');
         image.setAttribute('aria-label', this._t('open_poster', { title: title || this._t('movie') }));
-        const show = () => window.ImageLightbox.show(image.src);
+        const show = () => window.ImageLightbox.show(image.dataset.full || image.src);
         image.addEventListener('click', show);
         image.addEventListener('keydown', event => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -1563,9 +1474,8 @@ class RandomManager {
     }
 
     _addMovieToMarathon(movie) {
-        if (this._marathonMutationRunning || !this.marathonService) return null;
         const round = this.marathonState?.round;
-        if (!round || round.status !== 'collecting') return null;
+        if (!this.marathonService || !round || round.status !== 'collecting') return null;
 
         const entry = typeof RandomPoolService !== 'undefined' ? RandomPoolService.createEntry(movie) : null;
         const movieKey = this._getMarathonMovieKey(round.roundId, entry);
@@ -1639,6 +1549,13 @@ class RandomManager {
             current.replaceChildren();
         }
         if (listCard) listCard.hidden = false;
+        const isGuest = !user && !round && !error && !this._marathonLoading;
+        const guest = document.getElementById('marathonGuest');
+        summary.hidden = isGuest;
+        if (guest) {
+            guest.hidden = !isGuest;
+            if (isGuest && !guest.firstChild) guest.innerHTML = Utils.guestHtml('random.pool_marathon.guest', 'rows');
+        }
 
         if (this._marathonLoading && !error) {
             if (searchWrap) searchWrap.hidden = true;
@@ -1659,7 +1576,7 @@ class RandomManager {
             summary.replaceChildren();
             const notice = document.createElement('p');
             notice.className = 'marathon-round-notice';
-            notice.textContent = error || (user ? this._t('no_round') : this._t('sign_in'));
+            notice.textContent = error || this._t('no_round');
             summary.appendChild(notice);
             const listText = error ? this._t('try_later') : (user ? this._t('admin_can_create') : '');
             list.innerHTML = listText ? `<div class="pool-list-empty">${this._escapeHtml(listText)}</div>` : '';
@@ -1691,19 +1608,14 @@ class RandomManager {
         const queued = displayItems.filter((item) => item.state === 'queued' && item !== selected);
         const watched = displayItems.filter((item) => item.state === 'watched');
         const removed = displayItems.filter((item) => item.state === 'removed');
-        const statusLabel = ['collecting', 'active', 'completed', 'cancelled'].includes(round.status) ? this._t(`status_${round.status}`) : round.status;
 
-        // Round card: number, status, one-line counts and the stage track.
+        // Round card: number, one-line counts and the stage track.
         summary.replaceChildren();
         const info = document.createElement('div');
         info.className = 'marathon-round-info';
         const title = document.createElement('h2');
         title.className = 'panel-title marathon-round-title';
         title.textContent = this._t('round_title', { n: Number(round.roundId) || 0 });
-        const status = document.createElement('span');
-        status.className = `tag${collecting ? ' tag--warning' : active ? ' tag--success' : ''}`;
-        status.textContent = statusLabel;
-        title.append(' ', status);
         const counts = document.createElement('p');
         counts.className = 'marathon-round-sub';
         counts.textContent = collecting
@@ -1753,7 +1665,7 @@ class RandomManager {
                 heading.appendChild(currentLink);
                 const meta = document.createElement('p');
                 meta.className = 'marathon-spotlight-meta';
-                meta.textContent = [selected.year, `${this._t('added_by')} ${selected.addedByName || selected.addedBy || this._t('participant')}`].filter(Boolean).join(' · ');
+                meta.textContent = [selected.year, this._t('brought_by', { name: selected.addedByName || this._t('participant') })].filter(Boolean).join(' · ');
                 const row = document.createElement('div');
                 row.className = 'marathon-spotlight-actions';
                 row.innerHTML = this.marathonIsAdmin
@@ -1952,8 +1864,8 @@ class RandomManager {
             const line = document.createElement('p');
             line.className = 'marathon-history-best';
             const name = document.createElement('b');
-            name.textContent = this._t('history_best', { title: best.title, score: this._formatMarathonScore(best.average) });
-            line.append(name, ` ${this._t('history_brought_by', { name: best.addedByName || this._t('participant') })}`);
+            name.textContent = this._t('history_best', { title: best.title, score: Utils.formatDecimal(best.average) });
+            line.append(name, ` ${this._t('brought_by', { name: best.addedByName || this._t('participant') })}`);
             parts.push(line);
         }
         if (people.length > 1) {
@@ -1968,7 +1880,7 @@ class RandomManager {
                 const name = document.createElement('span');
                 name.textContent = person.name || this._t('participant');
                 const score = document.createElement('b');
-                score.textContent = person.average === null ? '—' : this._formatMarathonScore(person.average);
+                score.textContent = person.average === null ? '—' : Utils.formatDecimal(person.average);
                 item.append(name, score);
                 list.append(item);
             }
@@ -1986,17 +1898,13 @@ class RandomManager {
         const poster = this._createMarathonPoster(film);
         const meta = document.createElement('div');
         meta.className = 'pool-list-item-meta';
-        const title = document.createElement('a');
-        title.className = 'pool-list-item-title marathon-current-movie-link';
-        title.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${film.kpId}`);
-        title.textContent = film.title || this._t('untitled');
         const by = document.createElement('p');
         by.className = 'pool-list-item-sub';
         by.textContent = [
-            this._t('history_brought_by', { name: film.addedByName || this._t('participant') }),
+            this._t('brought_by', { name: film.addedByName || this._t('participant') }),
             film.watchedAt ? new Intl.DateTimeFormat(i18n.currentLocale, { day: 'numeric', month: 'short' }).format(film.watchedAt) : ''
         ].filter(Boolean).join(' · ');
-        meta.append(title, by);
+        meta.append(this._createFilmLink(film), by);
         if (film.scores.length) {
             const scores = document.createElement('p');
             scores.className = 'pool-list-item-sub';
@@ -2005,15 +1913,23 @@ class RandomManager {
         }
         const score = document.createElement('span');
         score.className = 'marathon-history-score';
-        score.textContent = film.average === null ? '—' : this._formatMarathonScore(film.average);
+        score.textContent = film.average === null ? '—' : Utils.formatDecimal(film.average);
         if (film.average !== null) score.insertAdjacentHTML('afterbegin', window.Icons?.STAR || '');
         score.title = film.average === null ? this._t('history_unscored') : this._t('history_score_hint');
         row.append(poster, meta, score);
         return row;
     }
 
-    _formatMarathonScore(value) {
-        return value.toLocaleString(i18n.currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    /** The film's title as the link that covers its whole row. */
+    _createFilmLink(film) {
+        const title = document.createElement('span');
+        title.className = 'pool-list-item-title';
+        title.textContent = film.title || this._t('untitled');
+        const link = document.createElement('a');
+        link.className = 'card-link';
+        link.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${film.kpId}`);
+        link.append(title);
+        return link;
     }
 
     _formatRoundDates({ from, to }) {
@@ -2048,6 +1964,7 @@ class RandomManager {
         poster.className = 'marathon-item-poster';
         poster.alt = item.title ? this._t('open_poster_of', { title: item.title }) : this._t('open_poster_plain');
         let posterUrlIndex = 0;
+        let fullPosterUrl = '';
         const markPosterUnavailable = () => {
             poster.classList.add('marathon-item-poster--unavailable');
             // An empty frame, not the alt text spilling out of it; the row link names the movie.
@@ -2062,7 +1979,8 @@ class RandomManager {
                 markPosterUnavailable();
                 return;
             }
-            poster.src = posterUrls[posterUrlIndex++];
+            fullPosterUrl = posterUrls[posterUrlIndex++];
+            poster.src = Utils.pictureAt(fullPosterUrl, 88);
         };
         poster.tabIndex = posterUrls.length ? 0 : -1;
         if (posterUrls.length) {
@@ -2072,8 +1990,7 @@ class RandomManager {
             const openPoster = (event) => {
                 event.stopPropagation();
                 if (!poster.hasAttribute('src')) return;
-                const currentPosterUrl = poster.currentSrc || poster.src;
-                if (currentPosterUrl && typeof window.ImageLightbox !== 'undefined') window.ImageLightbox.show(currentPosterUrl);
+                if (typeof window.ImageLightbox !== 'undefined') window.ImageLightbox.show(fullPosterUrl);
             };
             poster.addEventListener('click', openPoster);
             poster.addEventListener('keydown', (event) => {
@@ -2092,20 +2009,14 @@ class RandomManager {
         const row = document.createElement('div');
         row.className = 'pool-list-item marathon-list-item';
         if (item.state === 'watched' || item.state === 'removed') row.classList.add('is-resolved');
-        row.tabIndex = 0;
-        row.setAttribute('role', 'button');
-        row.setAttribute('aria-label', this._t('open_movie', { title: item.title || this._t('untitled') }));
         const addedBy = item.addedByName || item.addedBy || this._t('participant');
         const poster = this._createMarathonPoster(item);
         const meta = document.createElement('div');
         meta.className = 'pool-list-item-meta';
-        const title = document.createElement('div');
-        title.className = 'pool-list-item-title';
-        title.textContent = item.title || this._t('untitled');
         const author = document.createElement('div');
         author.className = 'marathon-item-author';
-        author.textContent = [item.year, `${this._t('added_by')} ${addedBy}`].filter(Boolean).join(' · ');
-        meta.append(title, author);
+        author.textContent = [item.year, this._t('brought_by', { name: addedBy })].filter(Boolean).join(' · ');
+        meta.append(this._createFilmLink(item), author);
         const rowActions = document.createElement('div');
         rowActions.className = 'marathon-item-actions';
         // Groups name the state; only an optimistic add still needs its own label.
@@ -2120,21 +2031,11 @@ class RandomManager {
             const score = document.createElement('span');
             score.className = 'marathon-history-score';
             score.title = this._t('history_score_hint');
-            score.textContent = this._formatMarathonScore(film.average);
+            score.textContent = Utils.formatDecimal(film.average);
             score.insertAdjacentHTML('afterbegin', window.Icons?.STAR || '');
             rowActions.appendChild(score);
         }
         row.append(poster, meta, rowActions);
-        row.addEventListener('click', () => {
-            window.location.href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${item.kpId}`);
-        });
-        row.addEventListener('keydown', (event) => {
-            if (event.target.closest?.('button')) return;
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                row.click();
-            }
-        });
         if (!item.__pending && ((round.status === 'collecting' && item.addedBy === user?.uid) || (this.marathonIsAdmin && item.state !== 'watched' && item.state !== 'removed'))) {
             const remove = document.createElement('button');
             remove.type = 'button';
@@ -2142,8 +2043,7 @@ class RandomManager {
             remove.title = this._t('remove_from_marathon');
             remove.setAttribute('aria-label', this._t('remove_title_from_marathon', { title: item.title || this._t('movie') }));
             remove.innerHTML = window.Icons?.TRASH || '';
-            remove.addEventListener('click', async (event) => {
-                event.stopPropagation();
+            remove.addEventListener('click', async () => {
                 this._marathonPendingRemovals.add(item.id);
                 this._renderMarathon();
                 await this._runMarathonAction(() => this.marathonService.removeMovie(item.id), { pendingRemovalId: item.id });
@@ -2238,17 +2138,19 @@ class RandomManager {
         if (this._marathonRenderDeferred) this._renderMarathon();
     }
 
-    /** Re-render the pool list and keep focus on the same control of the same movie. */
+    /** Re-render the pool list and keep focus on the same control of the same movie, or of the one that took its place. */
     _refreshPoolList() {
         const list = document.getElementById('poolList');
         if (!list) return;
+        const rows = () => [...list.querySelectorAll('.pool-list-item')];
         const focused = document.activeElement;
-        const itemId = list.contains(focused) ? focused?.closest('.pool-list-item')?.dataset.movieId : null;
-        const targetClass = ['pool-list-item-remove', 'pool-list-item-marathon-add', 'pool-list-item-title'].find(name => focused?.classList.contains(name));
+        const index = rows().findIndex(row => row.contains(focused));
+        const itemId = rows()[index]?.dataset.movieId;
+        const targetClass = ['pool-list-item-remove', 'pool-list-item-marathon-add', 'card-link'].find(name => focused?.classList.contains(name));
         this._renderPoolList();
         if (itemId && targetClass) {
-            const row = Array.from(list.querySelectorAll('.pool-list-item')).find(item => item.dataset.movieId === itemId);
-            (row?.querySelector(`.${targetClass}`) || list.querySelector('.pool-list-item-title, [data-random-mode]') || document.getElementById('poolSearchInput'))?.focus();
+            const row = rows().find(item => item.dataset.movieId === itemId) || rows()[index] || rows().at(-1);
+            (row?.querySelector(`.${targetClass}`) || row?.querySelector('.card-link') || list.querySelector('[data-random-mode]'))?.focus({ preventScroll: true });
         }
     }
 
@@ -2307,9 +2209,14 @@ class RandomManager {
         });
     }
 
+    /** Films are added and removed one after another, in the order of the presses; anything else is refused while an action runs. */
     async _runMarathonAction(action, { pendingRemovalId = null, pendingAddKey = null, pendingAction = null, deferRender = false } = {}) {
-        if (this._marathonMutationRunning) return null;
+        while (this._marathonMutationRunning) {
+            if (!pendingRemovalId && !pendingAddKey) return null;
+            await this._marathonTurn.promise;
+        }
         this._marathonMutationRunning = true;
+        this._marathonTurn = Promise.withResolvers();
         this._marathonPendingAction = pendingAction;
         let shouldRender = true;
         this._syncMarathonActionState();
@@ -2330,6 +2237,7 @@ class RandomManager {
             if (pendingAddKey) this._marathonPendingAdds.delete(pendingAddKey);
             this._marathonMutationRunning = false;
             this._marathonPendingAction = null;
+            this._marathonTurn.resolve();
             if (!this._disposed) {
                 if (shouldRender) this._renderMarathon();
                 else this._syncMarathonActionState();
@@ -2365,7 +2273,7 @@ class RandomManager {
         if (error?.code === 'permission-denied' || /permission|insufficient permissions/i.test(error?.message || '')) {
             return this._t('no_access');
         }
-        return error?.message || this._t('action_failed');
+        return this._t('action_failed');
     }
 
     async _searchForMarathon(query, searchId = ++this._marathonSearchId) {
@@ -2374,7 +2282,7 @@ class RandomManager {
         results.innerHTML = `<div class="pool-result-note">${this._escapeHtml(this._t('searching'))}</div>`;
         results.classList.remove('hidden');
         try {
-            const data = await this.kinopoiskService.searchMovies(query, 1, 20);
+            const data = await this.kinopoiskService.searchMovies(query, 1, 20, { cardsOnly: true });
             if (this._disposed || searchId !== this._marathonSearchId || document.getElementById('marathonSearchInput').value.trim() !== query) return;
             const movies = this.kinopoiskService.withoutEmptyRecords?.(data.docs, query) ?? (data.docs || []);
             results.innerHTML = '';
@@ -2388,7 +2296,8 @@ class RandomManager {
                 const poster = this._createPoster(movie.posterUrl);
                 const meta = document.createElement('div');
                 meta.className = 'pool-result-meta';
-                const title = this._createMovieLink(RandomPoolService.getMovieId(movie), movie.name || movie.alternativeName, 'pool-result-title');
+                const name = Utils.filmTitles(movie).title;
+                const title = this._createMovieLink(RandomPoolService.getMovieId(movie), name, 'pool-result-title');
                 const year = document.createElement('div');
                 year.className = 'pool-result-sub';
                 year.textContent = movie.year || '';
@@ -2399,19 +2308,16 @@ class RandomManager {
                 button.innerHTML = ADD_ICON;
                 button.setAttribute('aria-label', this._t('add_to_marathon'));
                 row.append(poster, meta, button);
-                this._makePosterAccessible(poster, movie.name || movie.alternativeName);
-                row.querySelector('button').addEventListener('click', async (event) => {
+                this._makePosterAccessible(poster, name);
+                button.addEventListener('click', (event) => {
                     event.stopPropagation();
-                    const pending = this._addMovieToMarathon(movie);
-                    if (pending) results.classList.add('hidden');
-                    const result = pending ? await pending : null;
-                    if (result) results.classList.add('hidden');
+                    if (this._addMovieToMarathon(movie)) results.classList.add('hidden');
                 });
                 results.appendChild(row);
             });
-        } catch (error) {
+        } catch {
             if (this._disposed || searchId !== this._marathonSearchId || document.getElementById('marathonSearchInput').value.trim() !== query) return;
-            results.innerHTML = `<div class="pool-result-note pool-result-note--error">${this._escapeHtml(error.message || this._t('search_error'))}</div>`;
+            results.innerHTML = `<div class="pool-result-note pool-result-note--error">${this._escapeHtml(this._t('search_error'))}</div>`;
         }
     }
 
@@ -2433,13 +2339,10 @@ class RandomManager {
         resultsEl.classList.remove('hidden');
 
         try {
-            const data = await this.kinopoiskService.searchMovies(query, 1, 20);
+            const data = await this.kinopoiskService.searchMovies(query, 1, 20, { cardsOnly: true });
             if (this._disposed || searchId !== this._poolSearchId || document.getElementById('poolSearchInput').value.trim() !== query) return;
             const movies = this.kinopoiskService.withoutEmptyRecords?.(data.docs, query) ?? (data.docs || []);
-            const sortedMovies = (data.searchSource === 'kinopoisk-graphql' || data.searchSource === 'kinopoisk-offscreen-scrape' || data.searchSource === 'kinopoisk-scrape')
-                ? movies.slice(0, 8)
-                : this.kinopoiskService.sortMoviesByRelevance(movies, query).slice(0, 8);
-            this._renderSearchResults(sortedMovies, resultsEl);
+            this._renderSearchResults(movies.slice(0, 8), resultsEl);
             this._poolRenderedQuery = query;
         } catch {
             if (this._disposed || searchId !== this._poolSearchId || document.getElementById('poolSearchInput').value.trim() !== query) return;
@@ -2459,15 +2362,16 @@ class RandomManager {
             const inPool = this._isInPool(kpId);
             const item = document.createElement('div');
             item.className = 'pool-result-item';
+            const name = Utils.filmTitles(m).title;
             const image = this._createPoster(m.posterUrl);
-            this._makePosterAccessible(image, m.name || m.alternativeName);
+            this._makePosterAccessible(image, name);
             const meta = document.createElement('div');
             meta.className = 'pool-result-meta';
-            const title = this._createMovieLink(kpId, m.name || m.alternativeName, 'pool-result-title');
+            const title = this._createMovieLink(kpId, name, 'pool-result-title');
             const sub = document.createElement('div');
             sub.className = 'pool-result-sub';
             const rawRating = m.kpRating;
-            const rating = rawRating !== null && rawRating !== undefined && rawRating !== '' && Number.isFinite(Number(rawRating)) ? Number(rawRating).toFixed(1) : '—';
+            const rating = rawRating !== null && rawRating !== undefined && rawRating !== '' && Number.isFinite(Number(rawRating)) ? Utils.formatDecimal(rawRating) : '—';
             sub.textContent = this._t('kp_rating', { year: m.year || '', rating });
             meta.append(title, sub);
             const addBtn = document.createElement('button');
@@ -2476,7 +2380,7 @@ class RandomManager {
             addBtn.innerHTML = inPool ? ADDED_ICON : ADD_ICON;
             addBtn.dataset.movieId = kpId;
             addBtn.title = inPool ? this._t('pool_already') : this._t('add');
-            addBtn.setAttribute('aria-label', this._t('add_to_pool_title', { title: m.name || m.alternativeName || this._t('movie') }));
+            addBtn.setAttribute('aria-label', this._t('add_to_pool_title', { title: name || this._t('movie') }));
             addBtn.setAttribute('aria-pressed', String(inPool));
             addBtn.addEventListener('click', async () => {
                 if (!this._isInPool(kpId)) await this._mutatePool(() => RandomPoolService.addMovie(m), addBtn);
@@ -2525,23 +2429,14 @@ class RandomManager {
             && (this.marathonIsAdmin || marathonOwnCount < RandomMarathonService.maxMoviesPerUser);
 
         this.pool.forEach(m => {
-            const addedDate = m.addedAt ? new Date(m.addedAt) : new Date();
             const diffDays = this._getDaysInPool(m.addedAt);
             const bonusPercent = diffDays * POOL_DAILY_BONUS_PERCENT;
             const weight = 1.0 + diffDays * POOL_DAILY_WEIGHT_STEP;
-            const chancePercent = totalWeight > 0 ? ((weight / totalWeight) * 100).toFixed(1) : '0.0';
+            const chancePercent = Utils.formatDecimal(totalWeight > 0 ? (weight / totalWeight) * 100 : 0);
             const numericRating = Number(m.rating);
             const subLine = Number.isFinite(numericRating) && numericRating > 0
-                ? this._t('kp_rating', { year: m.year || '', rating: numericRating.toFixed(1) })
+                ? this._t('kp_rating', { year: m.year || '', rating: Utils.formatDecimal(numericRating) })
                 : String(m.year || '');
-
-            let dateStr;
-            const today = new Date();
-            if (today.toDateString() === addedDate.toDateString()) {
-                dateStr = this._t('today');
-            } else {
-                dateStr = addedDate.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit' });
-            }
 
             const inMarathon = marathonRound && marathonItems.some((marathonItem) =>
                 marathonItem.roundId === marathonRound.roundId
@@ -2559,10 +2454,10 @@ class RandomManager {
             item.innerHTML = `
                 <img alt="">
                 <div class="pool-list-item-meta">
-                    <a class="pool-list-item-title" href="${chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${m.kpId}`)}">${this._escapeHtml(m.title || '—')}</a>
+                    <a class="card-link" href="${chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${m.kpId}`)}"><span class="pool-list-item-title">${this._escapeHtml(m.title || '—')}</span></a>
                     <div class="pool-list-item-sub">${this._escapeHtml(subLine)}</div>
                     <div class="pool-list-item-bonus">
-                        <span>${this._escapeHtml(this._t('added_on', { date: dateStr }))}</span>
+                        <span>${this._escapeHtml(this._t('added_on', { date: i18n.formatRelativeTime(m.addedAt || Date.now()) }))}</span>
                         <span class="tag bonus-tag" title="${this._escapeHtml(this._t('bonus_title', { n: bonusPercent }))}">+${bonusPercent}%</span>
                         <span class="tag chance-tag" title="${this._escapeHtml(this._t('chance_title'))}">${chancePercent}%</span>
                     </div>
@@ -2581,8 +2476,10 @@ class RandomManager {
                 const posterUrls = getMarathonPosterUrls(m.poster, m.kpId);
                 const showNextPoster = () => {
                     const next = posterUrls.shift();
-                    if (next) img.src = next;
-                    else { img.removeAttribute('src'); img.style.visibility = 'hidden'; }
+                    if (next) {
+                        img.src = Utils.pictureAt(next, 48);
+                        img.dataset.full = next;
+                    } else { img.removeAttribute('src'); img.style.visibility = 'hidden'; }
                 };
                 img.addEventListener('error', showNextPoster);
                 showNextPoster();
@@ -2592,14 +2489,19 @@ class RandomManager {
 
             const removeButton = item.querySelector('.pool-list-item-remove');
             removeButton.addEventListener('click', async () => {
-                await this._mutatePool(() => RandomPoolService.removeMovie(m.kpId), removeButton);
+                const index = this.pool.findIndex(entry => entry.kpId === m.kpId);
+                if (!await this._mutatePool(() => RandomPoolService.removeMovie(m.kpId), removeButton) || this._disposed) return;
+                Utils.showToast(this._t('pool_removed', { title: m.title || this._t('movie') }), 'info', 3000, {
+                    actionLabel: i18n.get('confirm_dialog.undo'),
+                    onAction: () => this._mutatePool(() => RandomPoolService.restoreMovie(m, index))
+                });
             });
 
             const addToMarathonBtn = item.querySelector('.pool-list-item-marathon-add');
             if (addToMarathonBtn) {
-                addToMarathonBtn.addEventListener('click', async (event) => {
+                addToMarathonBtn.addEventListener('click', (event) => {
                     event.stopPropagation();
-                    await this._addMovieToMarathon(m);
+                    this._addMovieToMarathon(m);
                 });
             }
 
@@ -2833,8 +2735,8 @@ class RandomManager {
         };
         el.addEventListener('click', (event) => {
             if (!volumePanel.contains(event.target) && !volumeButton.contains(event.target)) hideVolume();
-            if (event.target === el) close();
         });
+        el.addEventListener('mousedown', event => { if (event.target === el) close(); });
         el.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && !volumePanel.hidden) {
                 event.stopPropagation();
@@ -2970,7 +2872,7 @@ class RandomManager {
                     poster.remove();
                     return;
                 }
-                poster.src = posterUrls[idx++];
+                poster.src = Utils.pictureAt(posterUrls[idx++], 48);
             };
             poster.addEventListener('error', tryNext);
             tryNext();
@@ -2986,7 +2888,7 @@ class RandomManager {
             meta.className = 'roll-winner-meta';
             const parts = [];
             if (yearText) parts.push(yearText);
-            if (hasRating) parts.push(`★ ${numericRating.toFixed(1)}`);
+            if (hasRating) parts.push(`★ ${Utils.formatDecimal(numericRating)}`);
             meta.textContent = parts.join(' · ');
             info.appendChild(meta);
         }

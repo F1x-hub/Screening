@@ -243,6 +243,10 @@ that does not contain `manifest.json`. Only one hub window can be open at a time
    `KP_UPSTREAM_UNAVAILABLE` without exposing provider credentials. After the
    new flow is verified, revoke any previously exposed Kinopoisk keys.
 
+   The bot that announces screenings (`telegram-bot/`, on Vercel) has a secret of its own. Put one
+   random value into `ANNOUNCE_BOT_SECRET` the same way and into `API_SECRET` of the bot's Vercel
+   project; the `screeningAnnounce` function is the only one that uses it.
+
 4. Configure Firebase for the target project and deploy the rules/functions that
    belong to that environment. Keep credentials and service-account files out of
    version control.
@@ -302,7 +306,7 @@ settings and pairing. See the
 
 | Command | Purpose |
 | --- | --- |
-| `npm run build` | Clean, copy, bundle the deferred scripts of Home, the film page and eleven more pages (`scripts/bundle-pages.js`), and minify the production build into `dist/` |
+| `npm run build` | Clean, copy, bundle the deferred scripts of Home, the film page and twelve more pages (`scripts/bundle-pages.js`), and minify the production build into `dist/` |
 | `npm run dev` | Build once and rebuild when source files change |
 | `npm run lint` | Run ESLint for source and content-script JavaScript |
 | `npm test` | Run the complete regression suite |
@@ -321,6 +325,8 @@ settings and pairing. See the
 | `npm run test:new-year-browser` | Run the built extension with a pinned clock through the New Year season: sign, gifts, countdown, snow and reduced motion |
 | `npm run test:popup` | Verify popup interactions, request races, failure recovery, profile caches and shared surface contracts |
 | `npm run test:media-player` | Verify the local MediaPlayer client and torrent picker contract |
+| `npm run test:sources` | Verify source search and failures, subtitles and the rating card in the player, the main watch button and the torrent window's layout |
+| `npm run test:services` | Verify error texts, the catalogue, reactions, relations of films, caches and other shared services; fails when a test file is in no script |
 | `npm run test:component-updates` | Verify the signed component catalog, the Suite release and the Settings Updates pane in Chromium, with the real Extension Hub client in an unpacked extension |
 | `npm run test:hub-updates` | Verify `HubUpdates.js` (busy reasons, page closing, the media player port, the migration from 1.7.0), the update texts of every state in both languages and the Extension Hub prompt |
 | `npm run test:player-smoke` | Load the unpacked extension in Chromium and verify synthetic HLS frames with local fixtures and blocked external probes |
@@ -345,88 +351,6 @@ listener. For the T0 harness, use a free loopback port if the real MediaPlayer
 already occupies that port (PowerShell: `$env:PLAYER_FIXTURE_PORT='0'; npm run test:player-smoke`).
 This verifies the offline harness; the separate `test:player-hls-policy` checks the
 implemented controlled-HLS boundary. Neither test verifies live providers.
-
-## HDRezka film source
-
-HDRezka searches the film's title and year from the normal source rail. Only
-matching films are offered; series and premium streams are not supported yet.
-The player requests fresh links on each start and dubbing change, with one
-bounded refresh if a link expires. Quality uses the shared player menu;
-quality and dubbing changes preserve position and pause. HDRezka dubbing is
-selected under **Settings → Voiceover** in the player, without a toolbar selector.
-Premium-labelled translations (including `b-prem_translator`) are excluded
-before choosing the default; duplicate mobile/desktop entries are merged.
-Errors distinguish a browser challenge from unavailable or Premium-only streams.
-Playback failures log `[HDRezka] Playback failed` with a closed stage/code
-record, a closed CDN/HLS reason and an HTTP error status when available,
-without stream URLs or tokens. CDN diagnostics distinguish a network failure,
-timeout, HTTP error, rejected final URL and a response without an HLS playlist;
-unexpected bodies are classified as HTML, JSON, empty or other without logging them.
-
-Search and stream discovery reuse an already-open HDRezka tab with its normal
-session, without navigating or closing it. When no site tab is open, requests
-first run from the extension with browser-managed cookies. If that context is
-rejected, discovery uses a shared hidden HDRezka frame in the existing offscreen
-document. Its isolated content bridge validates the extension sender, frame,
-origin and per-context nonce. The frame cannot open popups or navigate the film
-page. A narrow rule removes only the homepage's X-Frame-Options for subframes
-initiated by this extension; other pages, CSP and CDN policies are unchanged.
-
-If hidden discovery cannot acquire access, one temporary inactive site tab
-obtains the requested data and retries the hidden context. Concurrent requests
-share the temporary tab without switching focus. It closes after 1.5 seconds
-with no discovery requests in flight; quality changes use the acquired stream
-variants and do not reopen it. Session storage retains only its tab ID so an
-interrupted cleanup can recover after a service-worker restart. User-opened tabs,
-and temporary tabs that the user focuses or navigates, are preserved.
-If the site still requires a browser check, use **Открыть HDRezka** to focus
-the existing session, complete the check, then return and press
-**Повторить поиск HDRezka**. Retry validates both search and film details; if
-HDRezka is still the selected source, it resumes the pending playback. A different
-active provider keeps playing. The extension does not solve challenges or export
-cookies. Rebuild and reload the extension before testing from a film card
-(for example, «Человек-паук», 2002).
-
-Signed links stay in memory. Preferences store only quality and dubbing IDs.
-The routing host `stream.voidboost.one` resolves in a hidden bundled iframe
-inside the existing extension page. Its own Content Security Policy checks
-every connection and redirect, allowing only that host and the servers directly under it,
-such as `weyland.stream.voidboost.one`. The CDN keeps adding servers, so they are not named.
-Different quality variants can route to different hosts; the default 480p path
-is checked separately from higher-quality playback. CDN resolution and quality
-changes do not create browser tabs; the resolver frame is removed on success,
-failure, timeout or disposal.
-Playback omits cookies, rejects further redirects, and restricts HLS requests
-to the resolved manifest's origin and directory. Other provider policies keep
-their existing allowlists.
-
-Run `npm run test:hdrezka-provider` for synthetic search/session, matching,
-quality/dubbing, challenge, redirect-boundary and cleanup checks. These tests
-do not establish that a user's installed browser session passes the live site.
-
-### Manual playback pilot
-
-Open `src/pages/hdrezka-probe/hdrezka-probe.html` under the loaded extension's
-`chrome-extension://<extension-id>/` origin after rebuilding and reloading it.
-Import a local Network HAR and press **Воспроизвести** to test a captured stream
-in the shared HLS player. **Остановить** disposes playback; **Очистить** also
-forgets the imported sources. The HAR is not uploaded and signed URLs are kept
-only in page memory. Captures may expire and need to be recorded again.
-
-The separate pilot tests a captured stream. It does not search HDRezka, select
-dubbing, or refresh signed links. Only successful `.m3u8` responses on the seven
-final hosts listed above are accepted; routing URLs must resolve first.
-Its separate `hdrezka` transport profile omits cookies, rejects redirects, and
-restricts child requests to the captured manifest's origin and directory. The
-existing remote-provider profile retains its previous host allowlist.
-
-Run `npm run test:hdrezka-probe` for offline import, playback, seeking, error and
-layout checks. An explicit live check uses
-`$env:HDREZKA_PROBE_HAR='<absolute HAR path>'; node tests/hdrezkaProbeBrowser.cjs`
-in PowerShell; it loads only the pilot/player files into an empty Chromium
-profile and contacts the captured CDN. Reports contain aggregate results, not
-signed URLs, and are written under `artifacts/hdrezka-probe/`.
-Set `$env:HDREZKA_PROBE_DIST='1'` as well to check the generated `dist/` files.
 
 ## Data and security notes
 

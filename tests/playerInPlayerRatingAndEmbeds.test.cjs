@@ -49,7 +49,7 @@ test('BaseParserService.renderPlayer skips known-failed .ws balancer embeds when
     parser.renderPlayer(container, [
         { type: 'iframe', url: 'https://api.datavex.ws/embed/movie/123' },
         { type: 'iframe', url: 'https://rarity-as.stravers.live/?token=abc' }
-    ], { lifecycle: false, frameHello: false });
+    ], { lifecycle: false });
 
     assert.match(container.innerHTML, /rarity-as\.stravers\.live/, 'should mount healthy Allplay embed first');
     assert.doesNotMatch(container.innerHTML, /datavex\.ws|corevia\.ws/);
@@ -58,7 +58,7 @@ test('BaseParserService.renderPlayer skips known-failed .ws balancer embeds when
     const onlyFailedContainer = { innerHTML: '', querySelector: () => null };
     parser.renderPlayer(onlyFailedContainer, [
         { type: 'iframe', url: 'https://api.datavex.ws/embed/movie/123' }
-    ], { lifecycle: false, frameHello: false });
+    ], { lifecycle: false });
     assert.match(onlyFailedContainer.innerHTML, /api\.datavex\.ws\/embed\/movie\/123/);
 });
 
@@ -81,13 +81,13 @@ test('WatchEntryPage exposes torrent action for TV series when MediaPlayer telev
 });
 
 test('PlayerHost in-player rating card context handles film and series episode eligibility and dismissal', () => {
-    const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'movie-details', 'PlayerHost.js'), 'utf8');
+    const code = ['shared/services/player/PlayerLocale.js', 'pages/movie-details/PlayerHost.js']
+        .map(file => fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8')).join('\n');
     const posted = [];
     const context = {
         window: {
             location: { origin: 'chrome-extension://test' },
-            postMessage: msg => posted.push(msg),
-            PlayerLocale: { t: (_k, _p, fb) => fb }
+            postMessage: msg => posted.push(msg)
         },
         globalThis: null,
         console,
@@ -116,15 +116,12 @@ test('PlayerHost in-player rating card context handles film and series episode e
 
     manager.handlePlayerRatingPrompt({ active: true, reason: 'credits' });
     assert.equal(manager.elements.playerRatingPrompt.hidden, false);
-    assert.equal(posted.at(-1).type, 'PLAYER_RATING_STATE');
-    assert.equal(posted.at(-1).eligible, true);
 
     // Dismissing suppresses subsequent prompts for the same mediaKey
     manager.dismissPlayerRatingPrompt();
     assert.equal(manager.elements.playerRatingPrompt.hidden, true);
     manager.handlePlayerRatingPrompt({ active: true, reason: 'credits' });
     assert.equal(manager.elements.playerRatingPrompt.hidden, true);
-    assert.equal(posted.at(-1).eligible, false);
 
     // Series episode mode
     manager.selectedMovie = { kinopoiskId: 404900, tmdbId: 1396, name: 'Во все тяжкие', type: 'tv-series' };
@@ -407,7 +404,8 @@ test('GhostPlayer aborts background work on active video seek and searches the f
 });
 
 test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and settles on success and failure', async () => {
-    const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'movie-details', 'PlayerHost.js'), 'utf8');
+    const code = ['shared/services/player/PlayerLocale.js', 'pages/movie-details/PlayerHost.js']
+        .map(file => fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8')).join('\n');
     const posted = [];
     const makeEl = () => {
         const classes = new Set();
@@ -439,8 +437,7 @@ test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and se
     const context = {
         window: {
             location: { origin: 'chrome-extension://test' },
-            postMessage: msg => posted.push(msg),
-            PlayerLocale: { t: (_k, _p, fb) => fb }
+            postMessage: msg => posted.push(msg)
         },
         document: { createElement: () => makeEl() },
         globalThis: null,
@@ -495,10 +492,6 @@ test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and se
     assert.equal(scale.children[7].classList.contains('is-pending'), true);
     assert.equal(scale.children[7].classList.contains('is-selected'), true);
     assert.equal(scale.children[8].classList.contains('is-selected'), false);
-    assert.equal(posted.at(-1).type, 'PLAYER_RATING_STATE');
-    assert.equal(posted.at(-1).saving, true);
-    assert.equal(posted.at(-1).saved, false);
-    assert.equal(posted.at(-1).score, 8);
 
     // Duplicate click while saving is ignored, and active:false does not hide mid-save
     assert.equal(await manager.submitInPlayerRating(9, { mediaKey: 'film:843650' }), false);
@@ -515,12 +508,9 @@ test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and se
     assert.equal(scale.children.every(b => !b.disabled), true);
     assert.equal(reviewBtn.disabled, false);
     assert.equal(hint.textContent, 'Ваша оценка: 8/10');
-    assert.equal(posted.at(-1).saving, false);
-    assert.equal(posted.at(-1).saved, true);
-    assert.equal(posted.at(-1).score, 8);
     clearTimeout(manager.playerRatingAutoHideTimer);
 
-    // Failure path clears saving state and notifies fullscreen overlay with error:true
+    // Failure path clears saving state and says so
     manager.saveRating = async () => { throw new Error('network'); };
     manager.playerRatingPromptState = null;
     manager.handlePlayerRatingPrompt({ active: true, reason: 'credits' });
@@ -537,7 +527,4 @@ test('PlayerHost.submitInPlayerRating publishes immediate saving feedback and se
     assert.equal(root.dataset.saved, 'false');
     assert.equal(scale.children.every(b => !b.disabled && !b.classList.contains('is-pending')), true);
     assert.equal(hint.textContent, 'Не удалось сохранить оценку');
-    assert.equal(posted.at(-1).saving, false);
-    assert.equal(posted.at(-1).saved, false);
-    assert.equal(posted.at(-1).error, true);
 });

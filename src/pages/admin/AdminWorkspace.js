@@ -126,7 +126,7 @@
             if (options.replaceHistory) window.history.replaceState(null, '', url);
             else window.history.pushState(null, '', url);
         }
-        document.title = `${SECTIONS[section]} — Админ-панель`;
+        document.title = `${SECTIONS[section]} · Админ-панель — Сеанс`;
 
         if (!alreadyShown) {
             this.ensureSectionLoaded(section);
@@ -160,8 +160,9 @@
         if (this.loadedSections.has(section)) return;
         this.loadedSections.add(section);
         if (section === 'overview') this.loadOverview();
-        else if (section === 'users') this.loadUsers();
+        else if (section === 'users') this.refreshUsers();
         else if (section === 'approvals') this.loadApprovals();
+        else if (section === 'reports') void this.loadUsers(); // who wrote
         else if (section === 'ratings') this.loadMovies();
         else if (section === 'tmdb-fallbacks') this.loadTmdbFallbacks();
     };
@@ -289,7 +290,9 @@
         const items = [];
         const add = (item) => items.push(item);
 
-        if (this.reportsLoaded && this.pendingReports?.length) {
+        if (this.reportsLoadFailed) {
+            add({ tone: 'error', title: 'Не удалось загрузить репорты', detail: 'Новые сообщения сейчас не видны.', action: 'Повторить', run: () => this.initReports() });
+        } else if (this.pendingReports?.length) {
             const count = this.pendingReports.length;
             const detail = this.pendingReports.slice(0, 2)
                 .map((report) => (report.text || '').trim().replace(/\s+/g, ' ').slice(0, 90))
@@ -554,7 +557,12 @@
             }
         });
         input.addEventListener('input', () => this.updateAdminSearch(input.value));
-        input.addEventListener('focus', () => { if (input.value.trim()) this.updateAdminSearch(input.value); });
+        input.addEventListener('focus', () => {
+            if (!this.usersReadAt) void this.loadUsers();
+            if (input.value.trim()) this.updateAdminSearch(input.value);
+        });
+        // The accounts came while the search was open.
+        this.refreshAdminSearch = () => { if (!results.hidden) this.updateAdminSearch(input.value); };
         input.addEventListener('keydown', (event) => {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault();
@@ -601,10 +609,7 @@
             if (haystack.includes(query)) results.push({ kind: 'section', group: 'Разделы', label, meta: 'Открыть раздел', section: key });
         });
 
-        const cachedUsers = (() => {
-            try { return this.cacheService?.getCachedUsers?.() || []; } catch { return []; }
-        })();
-        [...(this.pendingUsers || []), ...(this.users || []), ...cachedUsers].forEach((user) => {
+        [...this.pendingUsers, ...this.users].forEach((user) => {
             if (!user?.id || seenUsers.has(user.id)) return;
             const haystack = `${user.displayName || ''} ${user.email || ''} ${user.id}`.toLowerCase();
             if (!haystack.includes(query)) return;
@@ -651,7 +656,7 @@
         if (!this.searchResults.length) {
             const empty = document.createElement('div');
             empty.className = 'admin-note';
-            empty.textContent = 'Ничего не нашлось. Пользователи ищутся среди загруженных страниц.';
+            empty.textContent = 'Ничего не нашлось.';
             nodes.push(empty);
         }
         this.searchResults.forEach((item, index) => {
@@ -705,13 +710,7 @@
             this.showSection(item.section, { focus: true });
         } else if (item.kind === 'user') {
             this.showSection('users');
-            this.selectedUserId = item.user.id;
-            const known = (this.users || []).find((user) => user.id === item.user.id);
-            this.renderUserDetail(known || item.user);
-            document.querySelectorAll('#usersTableBody tr[data-user-id]').forEach((row) => {
-                row.classList.toggle('is-selected', row.dataset.userId === item.user.id);
-            });
-            $('userDetailPanel')?.scrollIntoView({ block: 'nearest' });
+            this.selectUser(item.user.id);
         } else if (item.kind === 'identity') {
             this.showSection('tmdb-fallbacks');
             this.selectIdentityTask?.(item.key, { focus: true });

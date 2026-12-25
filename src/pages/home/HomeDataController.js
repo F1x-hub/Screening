@@ -13,23 +13,20 @@ const HOME_COMMUNITY_PRIOR_VOTES = 5;
 // Fixed prior mean: the candidate pools are biased towards high averages, so
 // their own mean would let single-vote films keep winning.
 const HOME_COMMUNITY_PRIOR_MEAN = 7;
-const HOME_FAVORITES_REUSE_MS = 30 * 1000;
-// v2 ignores previews that may have captured a conflicting legacy nested ID.
-const HOME_PERSONAL_CACHE_PREFIX = 'home_personal_preview_v2_';
-const HOME_PERSONAL_REVISION_PREFIX = 'home_personal_preview_revision_';
-const HOME_PERSONAL_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const HOME_RATING_STATS_TTL_MS = 5 * 60 * 1000;
-const HOME_RATING_STATS_CACHE_PREFIX = 'home_rating_stats_v1_';
 const HOME_PROGRESS_STORAGE_PREFIX = 'watching_progress_';
 // Community picks are the same for every user; reading both candidate pools
 // (~49 documents) on every visit cost ten times the original 5 reads.
 const HOME_COMMUNITY_CACHE_KEY = 'home_community_top_v2';
-// v1 held four picks; it goes once v2 is written.
-const HOME_COMMUNITY_LEGACY_KEYS = Object.freeze(['home_community_top_v1']);
 const HOME_COMMUNITY_TTL_MS = 30 * 60 * 1000;
 // "Because you rated": newest ratings scanned for a seed, and seeds tried in turn.
 const HOME_BECAUSE_RATINGS_WINDOW = 20;
 const HOME_BECAUSE_MAX_SEEDS = 3;
+// The row found last time; sign-out removes every `profile_cache_` key.
+const HOME_BECAUSE_PREFIX = 'profile_cache_because_';
+const HOME_BECAUSE_TTL_MS = 24 * 60 * 60 * 1000;
+// The frames of «Продолжить просмотр», kept apart from the films' whole copies.
+const HOME_ARTWORK_PREFIX = 'profile_cache_home_art_';
+const HOME_ARTWORK_TTL_MS = 24 * 60 * 60 * 1000;
 
 function homeTimestampMs(value) {
     if (!value) return 0;
@@ -41,6 +38,8 @@ function homeTimestampMs(value) {
     return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+const homeFilmId = item => String(item?.movieId || item?.kinopoiskId || '');
+
 class HomeDataController {
     /**
      * @param {Object} [firebaseManager] - Instance of FirebaseManager
@@ -48,9 +47,7 @@ class HomeDataController {
     constructor(firebaseManager = window.firebaseManager) {
         this.firebaseManager = firebaseManager;
         this.servicesOwner = undefined;
-        this.favoriteListsRequest = null;
-        this.personalCacheEpochs = new Map();
-        this.personalCacheWrites = new Map();
+        this.artwork = { readAt: 0, films: {}, asked: new Set() };
         this.initServices();
     }
 
@@ -72,7 +69,8 @@ class HomeDataController {
                 : null);
         this.favoriteService = fm?.getFavoriteService?.() || (typeof FavoriteService !== 'undefined' && fm ? new FavoriteService(fm) : null);
         this.movieCacheService = fm?.getMovieCacheService?.() || (typeof MovieCacheService !== 'undefined' && fm ? new MovieCacheService(fm) : null);
-        this.profileService = (typeof ProfileService !== 'undefined' && fm) ? new ProfileService(fm) : null;
+        this.ratingService = fm?.getRatingService?.() || null;
+        this.progressService = typeof ProgressService !== 'undefined' ? new ProgressService() : null;
     }
 
     /**
@@ -82,19 +80,6 @@ class HomeDataController {
     getCurrentUser() {
         const fm = this.firebaseManager || window.firebaseManager;
         return fm?.getCurrentUser?.() || fm?.user || fm?.auth?.currentUser || null;
-    }
-
-    /**
-     * Ensure Firebase Auth session is ready before proceeding
-     * @param {number} [timeoutMs=1000]
-     * @returns {Promise<Object|null>}
-     */
-    async ensureAuthReady(timeoutMs = 1000) {
-        const fm = this.firebaseManager || window.firebaseManager;
-        if (fm?.waitForAuthReady) {
-            return await fm.waitForAuthReady(timeoutMs);
-        }
-        return this.getCurrentUser();
     }
 
     /**
@@ -174,157 +159,77 @@ class HomeDataController {
         }
     }
 
+    // ---------- the signed-in person ----------
+
     /**
-     * Kinopoisk IDs of the user's «Буду смотреть», from the lists the personal tier reads.
+     * What this browser keeps of a person, for the first frame of the page. A part it does not have is null.
      * @param {string} uid
-     * @returns {Promise<Set<number>|null>} null when the list could not be read
+     * @returns {Promise<{bookmarks: Object[]|null, ratings: Object[]|null, community: Object[]|null}>}
      */
-    async getWatchlistMovieIds(uid) {
-        this.initServices();
-        if (!uid || !this.favoriteService) return null;
-        const lists = await this.getFavoriteLists(uid);
-        if (lists.watchlistFailed) return null;
-        return new Set(lists.watchlist
-            .map(item => Number(item?.movieId || item?.kinopoiskId))
-            .filter(id => Number.isSafeInteger(id) && id > 0));
-    }
-
-    resolveUid(userParam) {
-        if (typeof userParam === 'string') return userParam;
-        if (userParam && userParam.uid) return userParam.uid;
-        if (userParam === null || userParam === undefined) return this.getCurrentUser()?.uid || null;
-        return null;
-    }
-
-    clearFavoriteLists(uid) {
-        if (!uid || this.favoriteListsRequest?.uid === uid) this.favoriteListsRequest = null;
-    }
-
-    // Store only preview fields, never bookmark notes or authentication data.
-    compactPersonalPreview(uid, data) {
-        if (!uid || !data?.isAuthenticated || data.userId !== uid) return null;
-        if (!Array.isArray(data.watching) || !Array.isArray(data.watchlist)) return null;
-        const fields = ['id', 'movieId', 'kinopoiskId', 'tmdbId', 'imdbId', 'isTmdbOnly',
-            'name', 'movieTitle', 'title', 'alternativeName', 'originalTitle', 'originalName',
-            'original_title', 'original_name', 'movieTitleEn', 'englishTitle', 'nameEn',
-            'englishName', 'searchTitle', 'posterUrl', 'posterPath', 'poster', 'year',
-            'releaseYear', 'releaseDate', 'release_date', 'mediaType', 'type', 'kpRating',
-            'ratingKp', 'imdbRating', 'ratingImdb', 'rating', 'avgRating', 'averageRating',
-            'ratingsCount', 'ratingId', 'backdropUrl', 'movieLength'];
-        const project = item => {
-            if (!item || typeof item !== 'object') return null;
-            const result = {};
-            for (const field of fields) {
-                const value = item[field];
-                if (typeof value === 'string' || typeof value === 'boolean'
-                    || (typeof value === 'number' && Number.isFinite(value))) result[field] = value;
-            }
-            if (Array.isArray(item.genres)) {
-                result.genres = item.genres.slice(0, 20).map(genre =>
-                    typeof genre === 'string' ? genre : { name: String(genre?.name || genre?.genre || '') });
-            }
-            if (item.movie) result.movie = project(item.movie);
-            if (item.watchProgress) {
-                result.watchProgress = {};
-                for (const field of ['season', 'episode', 'timestamp', 'duration', 'updatedAt']) {
-                    const value = Number(item.watchProgress[field]);
-                    if (Number.isFinite(value)) result.watchProgress[field] = value;
-                }
-            }
-            return result;
-        };
-        const watching = data.watching.slice(0, HOME_PERSONAL_PREVIEW_LIMIT).map(project).filter(Boolean);
-        const watchlist = data.watchlist.slice(0, HOME_PERSONAL_PREVIEW_LIMIT).map(project).filter(Boolean);
-        const total = (value, items) => Math.max(items.length,
-            Number.isFinite(Number(value)) ? Math.floor(Number(value)) : items.length);
-        return {
-            isAuthenticated: true, userId: uid, watching, watchlist,
-            watchingTotal: total(data.watchingTotal, watching),
-            watchlistTotal: total(data.watchlistTotal, watchlist),
-            hasContent: watching.length > 0 || watchlist.length > 0
-        };
-    }
-
-    async getPersonalRevision(uid) {
-        return this.readStorage(`${HOME_PERSONAL_REVISION_PREFIX}${uid}`);
-    }
-
-    async getPersonalPreview(uid) {
-        const epoch = this.personalCacheEpochs.get(uid) || 0;
-        const [cached, revision] = await Promise.all([
-            this.readStorage(`${HOME_PERSONAL_CACHE_PREFIX}${uid}`), this.getPersonalRevision(uid)
+    async readPerson(uid) {
+        const [bookmarks, ratings, community, artwork] = await Promise.all([
+            FavoriteService.readCopy('bookmarks', uid),
+            this.ratingService.readKeptRatings(uid),
+            this.readStorage(HOME_COMMUNITY_CACHE_KEY),
+            this.readStorage(`${HOME_ARTWORK_PREFIX}${uid}`)
         ]);
-        if (epoch !== (this.personalCacheEpochs.get(uid) || 0)) return null;
-        const age = Date.now() - Number(cached?.timestamp);
-        if (cached?.schemaVersion !== 2 || cached.userId !== uid || age < 0
-            || !Number.isFinite(age) || age >= HOME_PERSONAL_CACHE_TTL_MS
-            || (cached.revision || null) !== revision) return null;
-        return this.compactPersonalPreview(uid, cached.data);
-    }
-
-    async savePersonalPreview(uid, data, revision = undefined) {
-        const preview = this.compactPersonalPreview(uid, data);
-        if (!preview || data.loadFailed || data.partialFailure) return;
-        const epoch = this.personalCacheEpochs.get(uid) || 0;
-        const expectedRevision = revision === undefined ? await this.getPersonalRevision(uid) : revision;
-        const previous = this.personalCacheWrites.get(uid) || Promise.resolve();
-        const write = previous.then(async () => {
-            if (epoch !== (this.personalCacheEpochs.get(uid) || 0)
-                || expectedRevision !== await this.getPersonalRevision(uid)) return;
-            await this.writeStorage(`${HOME_PERSONAL_CACHE_PREFIX}${uid}`, {
-                schemaVersion: 2, userId: uid, timestamp: Date.now(), revision: expectedRevision, data: preview
-            });
-        });
-        this.personalCacheWrites.set(uid, write);
-        await write;
-        if (this.personalCacheWrites.get(uid) === write) this.personalCacheWrites.delete(uid);
-    }
-
-    async invalidatePersonalPreview(uid) {
-        if (!uid) return;
-        this.personalCacheEpochs.set(uid, (this.personalCacheEpochs.get(uid) || 0) + 1);
-        this.clearFavoriteLists(uid);
-        await this.personalCacheWrites.get(uid);
-        try {
-            await chrome.storage.local.remove([`${HOME_PERSONAL_CACHE_PREFIX}${uid}`]);
-        } catch {
-            // Cache invalidation must not block authentication or rendering.
-        }
+        this.artwork = { readAt: 0, films: {}, ...artwork, asked: new Set() };
+        return { bookmarks: bookmarks?.items || null, ratings: ratings?.ratings || null, community: community?.movies || null };
     }
 
     /**
-     * Load the user's watching and watchlist bookmarks once and share them
-     * between the personal tier and dashboard counters.
+     * The same parts asked from the database, each on its own: one that fails does not hold the others.
      * @param {string} uid
-     * @returns {Promise<{watching: Array, watchlist: Array}>}
+     * @returns {Object<string, Promise<Object[]|null>>} null means that the kept part holds
      */
-    getFavoriteLists(uid) {
-        const cached = this.favoriteListsRequest;
-        if (cached && cached.uid === uid && Date.now() - cached.createdAt < HOME_FAVORITES_REUSE_MS) {
-            return cached.promise;
-        }
+    askPerson(uid) {
+        // Positions saved by the TV app or another browser come into this browser's storage; they are private.
+        this.firebaseManager.getVisitor().then(() => this.progressService?.syncAllFromCloud()).catch(() => {});
+        return {
+            bookmarks: this.favoriteService.refreshCopy(uid),
+            ratings: this.ratingService.loadUserRatings(uid),
+            community: this.getCommunityTop()
+        };
+    }
 
-        const read = status => (this.favoriteService
-            ? this.favoriteService.getFavorites(uid, status, 'createdAt', 'desc', { throwOnError: true })
-            : Promise.resolve([]));
+    /**
+     * «Продолжить просмотр» and «Буду смотреть» of a person, as HomeRenderer draws them.
+     * @param {string} uid
+     * @param {Object[]} bookmarks - every bookmark of the person
+     * @returns {Promise<Object>}
+     */
+    async getPersonalRows(uid, bookmarks) {
+        const listOf = status => bookmarks.filter(item => item.status === status)
+            .sort((a, b) => homeTimestampMs(b.createdAt) - homeTimestampMs(a.createdAt));
+        const allWatching = listOf('watching');
+        const allPlanned = listOf('plan_to_watch');
+        const progress = await this.getWatchingProgress(allWatching);
+        const watching = this.sortByRecentActivity(allWatching.filter(item => !ProgressService.isFilmOver(progress[homeFilmId(item)])), progress)
+            .slice(0, HOME_PERSONAL_PREVIEW_LIMIT)
+            .map(item => ({ ...item, ...this.artwork.films[homeFilmId(item)], watchProgress: progress[homeFilmId(item)] }));
+        return {
+            isAuthenticated: true,
+            userId: uid,
+            watching,
+            watchlist: allPlanned.slice(0, HOME_PERSONAL_PREVIEW_LIMIT),
+            watchingTotal: allWatching.length,
+            watchlistTotal: allPlanned.length,
+            hasContent: watching.length + allPlanned.length > 0
+        };
+    }
 
-        const promise = (async () => {
-            const [watchingRes, watchlistRes] = await Promise.allSettled([read('watching'), read('plan_to_watch')]);
-            const lists = {
-                watching: (watchingRes.status === 'fulfilled' && Array.isArray(watchingRes.value)) ? watchingRes.value : [],
-                watchlist: (watchlistRes.status === 'fulfilled' && Array.isArray(watchlistRes.value)) ? watchlistRes.value : [],
-                watchingFailed: watchingRes.status === 'rejected',
-                watchlistFailed: watchlistRes.status === 'rejected'
-            };
-            // Failed reads must not be reused: the next render retries them.
-            if ((lists.watchingFailed || lists.watchlistFailed) && this.favoriteListsRequest?.promise === promise) {
-                this.favoriteListsRequest = null;
-            }
-            return lists;
-        })();
-
-        this.favoriteListsRequest = { uid, createdAt: Date.now(), promise };
-        return promise;
+    /**
+     * The line of the person's own numbers; «—» for one that is not known.
+     * @param {Object[]|null} ratings
+     * @param {Object[]|null} bookmarks
+     */
+    getOwnNumbers(ratings, bookmarks) {
+        const scores = ratings && [...this.ratingService.scoresOf(ratings).values()];
+        return {
+            totalRatings: scores ? scores.length : '—',
+            averageRating: scores?.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : '—',
+            watchingCount: bookmarks ? bookmarks.filter(({ status }) => status === 'watching').length : '—'
+        };
     }
 
     /**
@@ -339,11 +244,6 @@ class HomeDataController {
             .map(String);
         if (ids.length === 0) return {};
         try {
-            // Positions saved by the TV app or another browser arrive through the cloud copy.
-            if (typeof ProgressService !== 'undefined') {
-                this.progressService = this.progressService || new ProgressService();
-                await this.progressService.syncAllFromCloud().catch(() => {});
-            }
             const keys = ids.map(id => `${HOME_PROGRESS_STORAGE_PREFIX}${id}`);
             const stored = await chrome.storage.local.get(keys);
             const progress = {};
@@ -377,84 +277,36 @@ class HomeDataController {
     }
 
     /**
-     * Fetch personal tier data (Watching and Watchlist/Plan to watch)
-     * @param {string|Object} [userParam] - User ID string or User object
-     * @returns {Promise<Object>}
+     * «Продолжить просмотр» shows a wide frame and, for films, how much is left. Both are in the film's whole
+     * copy in this browser (the film page saved it), up to 150 KB each: they are read after the row is drawn
+     * and kept in a small record for the next visits. A film without a copy keeps its poster.
+     * @param {string} uid
+     * @param {Object[]} items - the films of the row
+     * @returns {Promise<boolean>} true when the row has something new to show
      */
-    async fetchPersonalData(userParam = null) {
-        this.initServices();
-        const uid = this.resolveUid(userParam);
-
-        if (!uid) {
-            return {
-                isAuthenticated: false,
-                watching: [],
-                watchingTotal: 0,
-                watchlist: [],
-                watchlistTotal: 0
+    async findArtwork(uid, items) {
+        const { artwork } = this;
+        const isOld = Date.now() - artwork.readAt > HOME_ARTWORK_TTL_MS;
+        const row = items.map(homeFilmId).filter(Boolean);
+        const ids = row.filter(id => !artwork.asked.has(id) && (isOld || !artwork.films[id]));
+        if (!ids.length) return false;
+        ids.forEach(id => artwork.asked.add(id));
+        const copies = await this.movieCacheService.getLocalCachedMovies(ids);
+        const before = JSON.stringify(artwork.films);
+        for (const id of ids) {
+            const movie = copies[id];
+            if (!movie) continue;
+            const backdrop = movie.backdropUrl || movie.backdrop?.url || movie.backdrop;
+            const minutes = Number(movie.movieLength || movie.duration);
+            artwork.films[id] = {
+                ...(typeof backdrop === 'string' && backdrop.startsWith('https://') ? { backdropUrl: backdrop } : {}),
+                ...(minutes > 0 ? { movieLength: minutes } : {})
             };
         }
-
-        const lists = await this.getFavoriteLists(uid);
-        if (lists.watchingFailed && lists.watchlistFailed) {
-            return {
-                isAuthenticated: true,
-                userId: uid,
-                loadFailed: true,
-                watching: [],
-                watchingTotal: 0,
-                watchlist: [],
-                watchlistTotal: 0,
-                hasContent: false
-            };
-        }
-
-        const progress = await this.getWatchingProgress(lists.watching);
-        const watching = this.sortByRecentActivity(lists.watching, progress)
-            .slice(0, HOME_PERSONAL_PREVIEW_LIMIT)
-            .map(item => {
-                const record = progress[String(item?.movieId || item?.kinopoiskId || '')];
-                return record ? { ...item, watchProgress: record } : item;
-            });
-        await this.addWatchingArtwork(watching);
-        const watchingAll = lists.watching;
-        const watchlistAll = lists.watchlist;
-        const watchlist = watchlistAll.slice(0, HOME_PERSONAL_PREVIEW_LIMIT);
-
-        return {
-            ...this.compactPersonalPreview(uid, {
-                isAuthenticated: true, userId: uid, watching, watchlist,
-                watchingTotal: watchingAll.length, watchlistTotal: watchlistAll.length
-            }),
-            watchingFailed: lists.watchingFailed,
-            watchlistFailed: lists.watchlistFailed,
-            partialFailure: lists.watchingFailed || lists.watchlistFailed
-        };
-    }
-
-    /**
-     * «Продолжить просмотр» shows a wide frame and, for films, how much is left. Both come
-     * from the film's copy in this browser's movie cache (the film page saved it), so this
-     * costs no request; a film without a copy keeps its poster.
-     * @param {Object[]} items - watching bookmarks, changed in place
-     */
-    async addWatchingArtwork(items = []) {
-        const movieCache = this.firebaseManager?.getMovieCacheService?.();
-        if (!items.length || typeof movieCache?.getLocalCachedMovies !== 'function') return;
-        try {
-            const ids = items.map(item => item?.movieId || item?.kinopoiskId).filter(Boolean).map(String);
-            const cached = await movieCache.getLocalCachedMovies(ids);
-            items.forEach(item => {
-                const movie = cached?.[String(item?.movieId || item?.kinopoiskId || '')];
-                if (!movie) return;
-                const backdrop = movie.backdropUrl || movie.backdrop?.url || movie.backdrop;
-                if (typeof backdrop === 'string' && /^https:\/\//.test(backdrop)) item.backdropUrl = backdrop;
-                const minutes = Number(movie.movieLength || movie.duration);
-                if (Number.isFinite(minutes) && minutes > 0) item.movieLength = minutes;
-            });
-        } catch {
-            // Artwork is decoration: the poster stays.
-        }
+        if (isOld) artwork.readAt = Date.now();
+        const films = Object.fromEntries(row.filter(id => artwork.films[id]).map(id => [id, artwork.films[id]]));
+        void this.writeStorage(`${HOME_ARTWORK_PREFIX}${uid}`, { readAt: artwork.readAt, films });
+        return JSON.stringify(artwork.films) !== before;
     }
 
     async readStorage(key) {
@@ -470,39 +322,8 @@ class HomeDataController {
         try {
             await chrome.storage.local.set({ [key]: value });
         } catch {
-            // Statistics cache is an optimization only.
+            // The copy only makes the next visit faster.
         }
-    }
-
-    /**
-     * Rating statistics read every rating document of the user, so Home keeps
-     * a short-lived local copy instead of repeating that scan on every visit.
-     * @param {string} uid
-     * @returns {Promise<{totalRatings: number, averageRating: number}|null>}
-     */
-    async getRatingStatistics(uid) {
-        const cacheKey = `${HOME_RATING_STATS_CACHE_PREFIX}${uid}`;
-        const cached = await this.readStorage(cacheKey);
-        if (cached && Date.now() - Number(cached.timestamp || 0) < HOME_RATING_STATS_TTL_MS) {
-            return cached.stats;
-        }
-
-        if (!this.profileService?.getRatingsStatistics) return cached?.stats || null;
-        // A failed read must not be stored as zero ratings: it would show
-        // «0 оценок» until the copy expires. Fall back to the last good copy.
-        let stats;
-        try {
-            stats = await this.profileService.getRatingsStatistics(uid, { throwOnError: true });
-        } catch (error) {
-            if (cached?.stats) return cached.stats;
-            throw error;
-        }
-        const compact = {
-            totalRatings: Number(stats?.totalRatings) || 0,
-            averageRating: Number(stats?.averageRating) || 0
-        };
-        await this.writeStorage(cacheKey, { timestamp: Date.now(), stats: compact });
-        return compact;
     }
 
     /**
@@ -534,117 +355,87 @@ class HomeDataController {
      * Community picks from two candidate pools, the highest averages and the
      * most rated films (ranking only the top averages missed widely rated
      * films), cached locally for every user of this browser.
-     * @returns {Promise<Array<Object>>}
+     * @returns {Promise<Array<Object>>} rejects when the database does not answer and nothing is kept
      */
     async getCommunityTop() {
         const cached = await this.readStorage(HOME_COMMUNITY_CACHE_KEY);
         if (cached && Array.isArray(cached.movies) && Date.now() - Number(cached.timestamp || 0) < HOME_COMMUNITY_TTL_MS) {
             return cached.movies;
         }
-        if (!this.movieCacheService) return cached?.movies || [];
-
-        const [topAverageRes, mostRatedRes] = await Promise.allSettled([
+        const pools = await Promise.allSettled([
             this.movieCacheService.getMoviesByAvgRating({ sortBy: 'avgRating', sortDir: 'desc', limit: HOME_COMMUNITY_POOL_SIZE }),
-            this.movieCacheService.getMostRatedMovies
-                ? this.movieCacheService.getMostRatedMovies(HOME_COMMUNITY_POOL_SIZE)
-                : Promise.resolve([])
+            this.movieCacheService.getMostRatedMovies(HOME_COMMUNITY_POOL_SIZE)
         ]);
-        const toArray = result => {
-            if (result.status !== 'fulfilled') return [];
-            return Array.isArray(result.value) ? result.value : (result.value?.movies || []);
-        };
-        const anyFailed = topAverageRes.status === 'rejected' || mostRatedRes.status === 'rejected';
-        if (topAverageRes.status === 'rejected' && mostRatedRes.status === 'rejected') {
-            return cached?.movies || [];
+        const failed = pools.filter(({ status }) => status === 'rejected');
+        if (failed.length === pools.length) {
+            if (cached?.movies) return cached.movies;
+            throw failed[0].reason;
         }
 
         const communityById = new Map();
-        [...toArray(topAverageRes), ...toArray(mostRatedRes)].forEach(movie => {
+        pools.flatMap(({ value }) => (Array.isArray(value) ? value : value?.movies || [])).forEach(movie => {
             if (movie?.id && !communityById.has(movie.id)) communityById.set(movie.id, movie);
         });
         const top = this.rankCommunityTop([...communityById.values()]);
         // A partial or empty answer is shown but not stored, so one bad read does
         // not leave «Пока нет оцененных фильмов» on Home for the whole TTL.
-        if (anyFailed || top.length === 0) {
+        if (failed.length || top.length === 0) {
             return top.length ? top : (cached?.movies || []);
         }
         // Firestore Timestamps and other class instances become plain data.
         const storable = JSON.parse(JSON.stringify(top));
         await this.writeStorage(HOME_COMMUNITY_CACHE_KEY, { timestamp: Date.now(), movies: storable });
-        try { await chrome.storage.local.remove([...HOME_COMMUNITY_LEGACY_KEYS]); } catch { /* an optimization only */ }
         return top;
     }
 
+    // ---------- «Потому что вы оценили» ----------
+
+    /** The films the row may start from, the newest first: up to three the person rated 8 or higher lately. */
+    becauseSeeds(ratings) {
+        return this.ratingService.newestFirst(ratings || [])
+            .slice(0, HOME_BECAUSE_RATINGS_WINDOW)
+            .filter(({ movieId, rating }) => Number(rating) >= 8 && Number(movieId) > 0)
+            .slice(0, HOME_BECAUSE_MAX_SEEDS)
+            .map(({ movieId }) => Number(movieId));
+    }
+
     /**
-     * Fetch dashboard data (User Statistics and Community Top)
-     * @param {string|Object|boolean} [userParam] - User ID string, User object, or false if logged out
-     * @returns {Promise<Object>}
+     * The row found last time. It is looked up again when it started from other films, when it is a day
+     * old, and when nothing was found: a source that failed looks the same.
+     * @returns {Promise<{row: Object|null, isFresh: boolean}|null>} null when none was looked up yet
      */
-    async fetchDashboardData(userParam = null) {
-        this.initServices();
-        const uid = this.resolveUid(userParam);
-
-        if (!uid) {
-            return {
-                isAuthenticated: false,
-                stats: null,
-                communityTop: []
-            };
-        }
-
-        const [ratingStatsRes, listsRes, communityRes] = await Promise.allSettled([
-            this.getRatingStatistics(uid),
-            this.getFavoriteLists(uid),
-            this.getCommunityTop()
-        ]);
-
-        const ratingStats = ratingStatsRes.status === 'fulfilled' ? ratingStatsRes.value : null;
-        const lists = listsRes.status === 'fulfilled' ? listsRes.value : null;
-        const countOrDash = (failed, list) => (failed ? '—' : list.length);
-
+    async readBecause(uid, seeds, locale) {
+        const kept = await this.readStorage(`${HOME_BECAUSE_PREFIX}${uid}`);
+        if (kept?.locale !== locale) return null;
         return {
-            isAuthenticated: true,
-            userId: uid,
-            stats: (ratingStats || lists) ? {
-                totalRatings: ratingStats ? ratingStats.totalRatings : '—',
-                averageRating: ratingStats?.averageRating ? Number(ratingStats.averageRating).toFixed(1) : '—',
-                watchingCount: lists ? countOrDash(lists.watchingFailed, lists.watching) : '—'
-            } : null,
-            communityTop: communityRes.status === 'fulfilled' ? communityRes.value : []
+            row: kept.row,
+            isFresh: Boolean(kept.row) && kept.seeds === String(seeds) && Date.now() - kept.at < HOME_BECAUSE_TTL_MS
         };
     }
 
     /**
-     * Recommendations seeded by the user's most recently added rating of 8 or higher.
-     * Ratings are read newest first (`userId` + `createdAt desc`, an indexed query).
-     * Rating documents carry only the Kinopoisk ID, so the title comes from the
-     * movie cache and the TMDB identity from IdMappingService (movie, then tv).
-     * Titles the user already rated are removed with one batched lookup of the
-     * recommended IDs, not by scanning the user's whole history.
-     * RecommendationService caches results for days, so repeat visits stay cheap.
+     * Recommendations for the first of the `seeds` that has any, without the titles the person has rated.
+     * Rating documents carry only the Kinopoisk ID, so the title comes from the movie cache and
+     * the TMDB identity from IdMappingService (movie, then tv).
      * @param {string} uid
-     * @param {string} [locale]
-     * @returns {Promise<{source: {kinopoiskId: number, name: string}, items: Object[]}|null>}
+     * @param {Object} options
+     * @param {number[]} options.seeds
+     * @param {Map<string, number>} options.scores - the person's scores by film ID
+     * @param {string} [options.locale]
+     * @returns {Promise<{source: {kinopoiskId: number, name: string}, items: Object[]}|null>} rejects when
+     *   nothing was found and a source did not answer
      */
-    async getBecauseYouRated(uid, locale = 'ru') {
-        this.initServices();
-        const fm = this.firebaseManager || window.firebaseManager;
-        const ratingService = fm?.getRatingService?.();
-        const idMapping = fm?.getIdMappingService?.();
-        if (!uid || !ratingService?.getAllRatings || !idMapping || typeof RecommendationService === 'undefined') return null;
-        this.recommendationService ||= new RecommendationService({
-            tmdbService: fm?.getTMDBService?.(),
-            idMappingService: idMapping
-        });
+    async getBecauseYouRated(uid, { seeds, scores, locale = 'ru' }) {
+        const fm = this.firebaseManager;
+        // The shared table of film IDs answers only a signed-in reader.
+        await fm.getVisitor();
+        const idMapping = fm.getIdMappingService();
+        this.recommendationService ||= new RecommendationService({ tmdbService: fm.getTMDBService?.(), idMappingService: idMapping });
 
-        const { ratings = [] } = await ratingService.getAllRatings(HOME_BECAUSE_RATINGS_WINDOW, null, uid) || {};
-        const seeds = ratings
-            .filter(rating => Number(rating?.rating) >= 8 && Number(rating?.movieId) > 0)
-            .slice(0, HOME_BECAUSE_MAX_SEEDS);
-
-        for (const seed of seeds) {
-            const kinopoiskId = Number(seed.movieId);
-            const cached = await this.movieCacheService?.getCachedMovie?.(kinopoiskId, { localOnly: true }).catch(() => null);
+        let row = null;
+        let failure = null;
+        for (const kinopoiskId of seeds) {
+            const cached = await this.movieCacheService.getCachedMovie(kinopoiskId, { localOnly: true }).catch(() => null);
             const isSeries = Boolean(cached?.isSeries || ['tv-series', 'mini-series', 'animated-series', 'tv-show'].includes(cached?.type));
             let mapping = null;
             for (const mediaType of isSeries ? ['tv', 'movie'] : ['movie', 'tv']) {
@@ -659,22 +450,24 @@ class HomeDataController {
                 tmdbId: mapping.tmdbId,
                 mediaType: mapping.mediaType || (isSeries ? 'tv' : 'movie')
             };
-            const items = await this.recommendationService.getRecommendationsForMovie(source, {
+            const found = await this.recommendationService.getRecommendationsForMovie(source, {
                 language: locale === 'en' ? 'en-US' : 'ru-RU',
                 // The row scrolls sideways: twelve is nearly two screens of it at seven in view.
                 targetCount: 12
-            }).catch(() => []);
+            }).catch(error => {
+                failure = error;
+                return [];
+            });
             // Already rated titles are not news; keep the row about discovery.
-            const candidates = (items || []).filter(item => Number(item?.kinopoiskId) > 0);
-            const rated = candidates.length && ratingService.getUserRatingsForMovies
-                ? await ratingService.getUserRatingsForMovies(uid, candidates.map(item => Number(item.kinopoiskId))).catch(() => new Map())
-                : new Map();
-            const fresh = candidates.filter(item => !(Number(rated.get?.(String(Number(item.kinopoiskId)))?.rating) > 0));
-            if (fresh.length) {
-                return { source: { kinopoiskId, name: cached?.name || cached?.alternativeName || '' }, items: fresh };
+            const items = found.filter(item => Number(item?.kinopoiskId) > 0 && !scores.has(String(Number(item.kinopoiskId))));
+            if (items.length) {
+                row = { source: { kinopoiskId, name: cached?.name || cached?.alternativeName || '' }, items };
+                break;
             }
         }
-        return null;
+        if (!row && failure) throw failure;
+        await this.writeStorage(`${HOME_BECAUSE_PREFIX}${uid}`, { locale, seeds: String(seeds), at: Date.now(), row });
+        return row;
     }
 }
 

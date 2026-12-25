@@ -6,8 +6,6 @@ const root = path.resolve(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'src/pages/admin/admin.html'), 'utf8');
 const adminJs = fs.readFileSync(path.join(root, 'src/pages/admin/admin.js'), 'utf8');
 const adminCss = fs.readFileSync(path.join(root, 'src/shared/styles/admin.css'), 'utf8');
-const reportWidget = fs.readFileSync(path.join(root, 'src/shared/components/ReportWidget.js'), 'utf8');
-const reportCss = fs.readFileSync(path.join(root, 'src/shared/styles/report-widget.css'), 'utf8');
 const fullPageAuth = fs.readFileSync(path.join(root, 'src/shared/components/FullPageAuth.js'), 'utf8');
 const navigation = fs.readFileSync(path.join(root, 'src/shared/components/Navigation.js'), 'utf8');
 const locales = fs.readFileSync(path.join(root, 'src/shared/i18n/locales.js'), 'utf8');
@@ -29,7 +27,9 @@ assert.ok(adminHtml.includes('id="usersCount">0 пользователей'), 'U
 // User deletion confirms through the shared ConfirmDialog (tests/adminSettingsConfirmations.test.cjs).
 assert.ok(adminJs.includes("confirmLabel: 'Удалить пользователя'"), 'User delete action must be localized');
 
-assert.ok(!adminJs.includes("addEventListener('mousedown'"), 'Admin controls must use click, not mousedown');
+// Only the dimmed page around a window answers to mousedown: a selection that ends there must not close it.
+assert.deepEqual(adminJs.match(/\S+(?=\.addEventListener\('mousedown')/g), ['addProviderKeyModal', "document.getElementById('ratingEditModal')?"],
+    'Admin controls must use click, not mousedown');
 const initStart = adminJs.indexOf('async init()');
 const initBody = adminJs.slice(initStart, adminJs.indexOf('async waitForFirebase()', initStart));
 const setupIndex = initBody.indexOf('this.setupEventListeners();');
@@ -41,8 +41,9 @@ assert.ok(workspaceJs.includes('ensureSectionLoaded'), 'Sections must load when 
 assert.ok(workspaceJs.includes('history.replaceState') && workspaceJs.includes("addEventListener('popstate'"), 'The open section must live in the URL hash');
 assert.ok(!workspaceJs.includes("addEventListener('mousedown'"), 'Admin workspace controls must use click, not mousedown');
 const adminServiceJs = fs.readFileSync(path.join(root, 'src/shared/services/AdminService.js'), 'utf8');
-const usersPageBody = adminServiceJs.slice(adminServiceJs.indexOf('async getUsersPage('), adminServiceJs.indexOf('async getUserActivityCounts('));
-assert.ok(!usersPageBody.includes("collection('ratings')"), 'The users page must not count ratings before it renders');
+const usersStart = adminServiceJs.indexOf('async getUsers(');
+const usersBody = adminServiceJs.slice(usersStart, adminServiceJs.indexOf('});', usersStart));
+assert.ok(usersStart !== -1 && !/ratings|countDocuments/.test(usersBody), 'The list of accounts must not count ratings before it renders');
 assert.ok(!adminServiceJs.includes(".where('userId', '==', doc.id).get()"), 'Counting must never download every rating of a user');
 assert.ok(adminJs.includes('this.isAdmin = false;'), 'Admin access state must default to denied');
 assert.ok(adminJs.includes('setAdminAccessState(isAdmin)'), 'Admin shell visibility must follow authorization');
@@ -66,7 +67,8 @@ assert.ok(adminJs.includes('this.displayedRatings.length > 0'), 'Ratings paginat
 });
 assert.ok(adminHtml.includes('id="adminError" role="alert" aria-live="assertive" aria-hidden="true"'), 'Admin errors need an explicit hidden state');
 
-const loadMoviesStart = adminJs.indexOf('async loadMovies()');
+const loadMoviesStart = adminJs.indexOf('async loadMovies(');
+assert.ok(loadMoviesStart !== -1);
 const loadMoviesEnd = adminJs.indexOf('async changePage', loadMoviesStart);
 const loadMoviesBody = adminJs.slice(loadMoviesStart, loadMoviesEnd);
 assert.ok(loadMoviesBody.includes('this.showSkeletonRows'), 'Movie refreshes must use table skeletons');
@@ -75,17 +77,11 @@ assert.ok(adminJs.includes('renderMoviesError'), 'Movie loading failures need a 
 assert.ok(adminJs.includes('this.renderApprovalsError();'), 'Approval loading failures need a visible table state');
 assert.ok(adminJs.includes('clearAdminError()'), 'Admin retries must clear stale global errors');
 
-assert.ok(reportWidget.includes('role="dialog"'), 'Report widget must expose dialog semantics');
-assert.ok(reportWidget.includes('aria-modal="true"'), 'Report widget must be modal');
-assert.ok(reportWidget.includes('handleDrawerKeydown'), 'Report widget must manage Escape and Tab');
-assert.ok(!reportWidget.includes("addEventListener('mousedown'"), 'Report widget controls must use click');
-assert.ok(reportCss.includes('color: var(--text-secondary, #a1a1aa);'), 'Report counter needs readable contrast');
-
 assert.ok(fullPageAuth.includes('getSafeAuthErrorMessage'), 'Auth UI must map technical errors to safe copy');
 assert.ok(fullPageAuth.includes("errorBanner.setAttribute('role', 'alert')"), 'Auth errors must be announced');
-assert.ok(fullPageAuth.includes("wrapper.setAttribute('role', 'dialog')"), 'Auth modal needs dialog semantics');
-assert.ok(fullPageAuth.includes("wrapper.setAttribute('aria-labelledby', 'fullPageAuthTitle')"), 'Auth modal needs a labelled title');
-assert.ok(fullPageAuth.includes('focusTarget.focus()'), 'Auth modal must move focus into the form');
+assert.ok(fullPageAuth.includes("createElement(isModal ? 'dialog' : 'div')") && fullPageAuth.includes('wrapper.showModal()'),
+    'Auth modal is a native dialog: Tab, Esc and the way back of the focus are the browser\'s');
+assert.ok(fullPageAuth.includes("root.setAttribute('aria-labelledby', 'fullPageAuthTitle')"), 'Auth modal needs a labelled title');
 assert.ok(fullPageAuth.includes('aria-describedby="fpaLoginEmailError"'), 'Auth fields need stable error associations');
 assert.ok(fullPageAuth.includes("inputEl.setAttribute('aria-invalid', 'true')"), 'Auth validation must expose invalid fields');
 assert.ok(fullPageAuth.includes('role="alert" aria-live="polite"'), 'Field validation errors must be announced');
@@ -94,9 +90,7 @@ assert.ok(!fullPageAuth.includes("this.showError(`${this.t('popup.auth.loading_l
 assert.ok(adminCss.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'), 'Admin nav needs a mobile two-column layout');
 assert.ok(adminCss.includes('users-table-container:focus-visible'), 'Admin table regions need visible focus');
 assert.ok(adminCss.includes('.admin-table-state-retry'), 'Table error states need styled retry controls');
-assert.ok(reportCss.includes('@media (max-width: 640px)'), 'Report trigger needs a mobile safe position');
-assert.ok(reportCss.includes('bottom: calc(80px + env(safe-area-inset-bottom, 0px));'), 'Mobile report trigger must leave the alert area');
-assert.ok(navigation.includes("if (this.currentPage === 'admin')"), 'Admin navigation must select its Russian locale');
+assert.ok(navigation.includes("this.currentPage === 'admin') i18n.currentLocale = 'ru'"), 'Admin navigation must select its Russian locale');
 assert.ok(locales.includes('home: "Главная"'), 'Russian home label must exist for icon-only navigation');
 assert.ok(locales.includes('open_menu: "Открыть меню"'), 'Russian mobile menu label must exist');
 assert.ok(locales.includes('calendar: "Календарь"'), 'Russian calendar label must exist');

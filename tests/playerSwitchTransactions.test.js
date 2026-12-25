@@ -58,6 +58,16 @@ assert.deepStrictEqual(renderedSources, ['fifth'], 'only the last selected sourc
 assert.deepStrictEqual(sourceResults, [false, false, false, false, true]);
 assert.strictEqual(manager.currentVideoUrl, 'fifth');
 
+// The releases cover the stage: a source the viewer chooses must not play under them. Attempts the
+// page makes by itself leave the list the viewer is reading.
+let closings = 0;
+manager.closeTorrentPicker = () => { closings += 1; };
+await manager.changeVideoSource('second');
+assert.strictEqual(closings, 0);
+await manager.changeVideoSource('first', { userInitiated: true });
+assert.strictEqual(closings, 1);
+delete manager.closeTorrentPicker;
+
 const mountedParserMarkup = '<iframe src="https://api.variyt.ws/embed/kp/487409"></iframe>';
 manager.currentVideoUrl = '';
 manager.isPlaying = false;

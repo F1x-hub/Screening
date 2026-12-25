@@ -14,7 +14,7 @@ const { test, expect, emulator } = require('../lib/fixtures.cjs');
 const config = require('../lib/config.cjs');
 const { launchExtensionContext } = require('../../helpers/extensionContext.cjs');
 const { installInitScripts } = require('../lib/initScripts.cjs');
-const { installTmdb } = require('../lib/externalWorld.cjs');
+const { installTmdb, installFirestoreRest } = require('../lib/externalWorld.cjs');
 
 process.env.FIRESTORE_EMULATOR_HOST ||= `${config.FIRESTORE_HOST}:${config.FIRESTORE_PORT}`;
 process.env.FIREBASE_AUTH_EMULATOR_HOST ||= new URL(config.AUTH_ORIGIN).host;
@@ -72,6 +72,7 @@ async function launchRival(extension) {
         firestoreHost: config.FIRESTORE_HOST, firestorePort: config.FIRESTORE_PORT,
     });
     await installTmdb(harness.context);
+    await installFirestoreRest(harness.context);
     const page = await harness.context.newPage();
     await page.goto(`chrome-extension://${extension.id}/src/pages/home/home.html`);
     await page.waitForFunction(() => globalThis.firebaseManager?.isInitialized);
@@ -140,10 +141,9 @@ test('two players: a room, two turns replayed alike, then one gives up', async (
             await shooter.keyboard.down('ArrowUp'); await shooter.waitForTimeout(250); await shooter.keyboard.up('ArrowUp');
             await shooter.keyboard.down('Space'); await shooter.waitForTimeout(650); await shooter.keyboard.up('Space');
             if (turn === 1) { await shooter.waitForTimeout(700); await shot(shooter, 'turn1-flight'); }
-            await expect.poll(async () => {
-                const [a, b] = [await zalpState(alice), await zalpState(bob.page)];
-                return Boolean(a && b && a.turn > turn && b.turn > turn);
-            }, { timeout: 120000, message: `both pages finished turn ${turn} and moved on` }).toBe(true);
+            await expect.poll(async () => ({ alice: await zalpState(alice), bob: await zalpState(bob.page) }),
+                { timeout: 120000, message: `both pages finished turn ${turn} and moved on` })
+                .toMatchObject({ alice: { turn: turn + 1 }, bob: { turn: turn + 1 } });
             const game = (await db.collection('zalpGames').doc(code).get()).data();
             expect(game.snapshot.n).toBe(turn);
             const [a, b] = [await zalpState(alice), await zalpState(bob.page)];
@@ -155,8 +155,17 @@ test('two players: a room, two turns replayed alike, then one gives up', async (
         expect(calls.filter((c) => c === 'endTurn').length).toBe(2);
         await shot(bob.page, 'turn3-spectator');
 
+        // Giving up asks first; Escape answers the question and leaves the pause menu where it was.
         await alice.click('#zlPauseBtn');
         await alice.click('#zlQuit');
+        const question = alice.getByRole('alertdialog');
+        await expect(question).toBeVisible();
+        await shot(alice, 'surrender');
+        await alice.keyboard.press('Escape');
+        await expect(question).toBeHidden();
+        await expect(alice.locator('#zlPause')).toBeVisible();
+        await alice.click('#zlQuit');
+        await question.locator('[data-confirm-dialog="confirm"]').click();
         await expect(bob.page.locator('#zlResult')).toBeVisible({ timeout: 60000 });
         await expect(bob.page.locator('#zlResultTitle')).toHaveText(/Victory|Победа/);
         await shot(bob.page, 'result');

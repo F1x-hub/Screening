@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+// The texts come through PlayerLocale, as on the page; it goes to the real global.
+require('../src/shared/services/player/PlayerLocale.js');
 
 let currentUid = 'owner';
 global.window = {
@@ -101,7 +103,7 @@ const flush = async () => {
   assert.equal(stateWrites.at(-1).phase, 'paused', 'the room pauses while a member is loading');
   assert.ok(Math.abs(stateWrites.at(-1).basePositionMs - 600_500) < 250);
   assert.equal(commands.at(-1).action, 'pause', 'the publisher pauses its own player too');
-  assert.equal(hostStatuses.at(-1), 'Ждём, пока загрузится у Фикс');
+  assert.equal(hostStatuses.at(-1), 'Ждём, пока загрузится видео: Фикс');
   host.handleRoomTelemetry({ kind: 'pause', currentTimeMs: 600_500, paused: true });
   await flush();
   assert.equal(stateWrites.length, 1, 'the automatic pause is not republished as a manual one');
@@ -143,7 +145,7 @@ const flush = async () => {
   follower.readinessState = { viewer: { status: 'resolving' } };
   const playing = { revision: 3, phase: 'playing', basePositionMs: 0, effectiveAtMs: Date.now(), updatedBy: 'owner' };
   follower.announceRemoteStateChange(playing, { ...playing, revision: 4, phase: 'paused' });
-  assert.equal(statuses.at(-1), 'Ждём, пока загрузится у вас');
+  assert.equal(statuses.at(-1), 'Ждём, пока видео загрузится у вас');
 
   console.log('watchRoomExtendAndBuffering.test.cjs: rooms can be extended and wait for loading members');
 })().catch((error) => {

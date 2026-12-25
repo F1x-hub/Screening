@@ -2,7 +2,7 @@
  * User ratings and reviews on Movie Details: the live ratings list and its
  * Firestore listener, review cards and the review reader, comment reactions,
  * deleting a rating, and this page's side of the shared rating dialog
- * (src/shared/components/RatingDialog.js): the film, its franchise icons and the write.
+ * (src/shared/components/RatingDialog.js): the film, its franchise icons and «Оценить».
  *
  * Strangler step: methods moved verbatim from movie-details.js and installed onto
  * MovieDetailsManager.prototype by installMovieDetailsUserRatings(); they reach page state and
@@ -15,8 +15,12 @@
 // when a helper runs, as when these methods still lived inside that module.
 let readDeps = () => ({});
 const getRatingIconMarkup = (...args) => readDeps().getRatingIconMarkup(...args);
-const createAppError = (...args) => readDeps().createAppError(...args);
 const getRatingTheme = (...args) => readDeps().getRatingTheme(...args);
+
+const REVIEWS_LIMIT = 50;
+
+// Card of a rating → what it was drawn from.
+const drawnFrom = new WeakMap();
 
 class MovieDetailsUserRatingsMethods {
     async loadAndDisplayUserRatings(movieId) {
@@ -27,9 +31,66 @@ class MovieDetailsUserRatingsMethods {
         return `<div class="empty-state empty-state--sm user-ratings-empty"><span class="empty-state-icon">${globalThis.Icons?.STAR || ''}</span><h3 class="empty-state-title">${i18n.get(`movie_details.${key}`)}</h3></div>`;
     }
 
-    /** The letter that stands for a user without a photo. */
-    getAvatarLetter(name) {
-        return [...String(name || '').trim()][0]?.toLocaleUpperCase() || '?';
+    /**
+     * What viewers of «Сеанс» gave the film: from the reviews the page listens to, and once there are
+     * more of them than it reads, from the film's shared totals. Null until the reviews have answered.
+     */
+    getViewersSummary(movieId = this.selectedMovie?.kinopoiskId) {
+        const totals = this.viewersTotals?.movieId === String(movieId) ? this.viewersTotals : null;
+        if (String(this.latestRatingsSnapshotMovieId || '') !== String(movieId)) return totals;
+        const scores = this.latestRatingsSnapshot.map(({ rating }) => Number(rating)).filter(score => score >= 1 && score <= 10);
+        if (totals?.count > scores.length) return totals;
+        return { count: scores.length, average: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : 0 };
+    }
+
+    /** Asked for once per film, and only when the list is full: it is then a part of the reviews. */
+    async loadViewersTotals(movieId) {
+        if (this.latestRatingsSnapshot.length < REVIEWS_LIMIT || this.viewersTotals?.movieId === String(movieId)) return;
+        this.viewersTotals = { movieId: String(movieId), count: 0, average: 0 };
+        try {
+            const film = (await firebaseManager.getMovieCacheService().getFilmCards([movieId], ['avgRating', 'ratingsCount']))[movieId];
+            if (this.viewersTotals.movieId !== String(movieId)) return;
+            Object.assign(this.viewersTotals, { count: Number(film?.ratingsCount) || 0, average: Number(film?.avgRating) || 0 });
+            this.patchViewersScore();
+        } catch (error) {
+            console.warn('[MovieDetails] The film totals did not load:', error);
+        }
+    }
+
+    /** The third of the ratings plate with the viewers' average; a press opens their reviews. */
+    renderViewersTile(movie) {
+        const summary = this.getViewersSummary(movie?.kinopoiskId);
+        const name = this.escapeHtml(i18n.get('app.name'));
+        const open = this.escapeHtml(i18n.get('movie_details.open_viewers'));
+        const score = summary?.count ? Utils.formatDecimal(summary.average) : '';
+        const votes = summary?.count ? i18n.plural('movie_card.votes', summary.count, true) : '';
+        const body = summary
+            ? `<span class="rating-value${score ? '' : ' rating-value--unavailable'}">${score || '—'}</span>
+                <span class="rating-votes${votes ? '' : ' rating-votes--placeholder" aria-hidden="true'}">${votes ? this.shortVotes(summary.count) : '&nbsp;'}</span>`
+            : `<span class="rating-value rating-value--skeleton" aria-hidden="true"></span>
+                <span class="rating-votes rating-votes--skeleton" aria-hidden="true"></span>`;
+        return `<button type="button" class="rating-item-large viewers rating-item-large--link" data-action="show-viewers-ratings" title="${open}" aria-label="${name}${score ? `: ${score}, ${votes}` : ''}. ${open}"><span class="rating-label">${name}</span>
+                ${body}</button>`;
+    }
+
+    patchViewersScore() {
+        this.patchRatingsSummary();
+        const tile = this.elements?.movieDetailsContainer?.querySelector?.('.rating-item-large.viewers');
+        if (!tile) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = this.renderViewersTile(this.selectedMovie);
+        const next = holder.firstElementChild;
+        if (tile.innerHTML === next.innerHTML) return;
+        tile.innerHTML = next.innerHTML;
+        tile.setAttribute('aria-label', next.getAttribute('aria-label'));
+    }
+
+    /** From the plate to the reviews: the place is held while the rows above them load. */
+    showViewersRatings() {
+        const title = document.getElementById('userRatingsTitle');
+        if (!title) return;
+        Utils.holdPlace(() => window.scrollY + title.getBoundingClientRect().top - parseFloat(getComputedStyle(title).scrollMarginTop || 0));
+        title.focus({ preventScroll: true });
     }
 
     getRatingsRenderElements(movieId) {
@@ -50,26 +111,23 @@ class MovieDetailsUserRatingsMethods {
         const { contentEl, loadingEl } = renderElements;
         if (!contentEl) return false;
 
-        if (ratings.length === 0) {
-            contentEl.innerHTML = this.renderRatingsEmpty('be_first');
-            this._ratingsListEl = null;
-        } else {
-            contentEl.innerHTML = this.createUserRatingsSection(
-                ratings,
-                this._userProfileCache || new Map(),
-                currentUser?.uid,
-                this.commentReactionSummaries,
-                this.commentUserReactions
-            );
-            this._ratingsListEl = contentEl.querySelector('.user-ratings-list');
-            this.setupUsernameClickListeners();
-        }
-
+        this.drawRatings(contentEl, ratings, currentUser?.uid);
+        this.patchRatingsSummary();
         if (loadingEl) loadingEl.style.display = 'none';
         if (this.pendingReviewRatingId && ratings.some(rating => String(rating.id) === String(this.pendingReviewRatingId))) {
             const ratingId = this.pendingReviewRatingId;
             this.pendingReviewRatingId = null;
             setTimeout(() => this.openReviewReaderByRatingId(ratingId), 0);
+        }
+        // Opened from «Новые реакции»: the rating that got one comes into view and stays there while the page fills.
+        const card = this.askedRatingId && `.user-rating-card[data-rating-id="${CSS.escape(this.askedRatingId)}"]`;
+        if (card && contentEl.querySelector(card)) {
+            this.askedRatingId = null;
+            Utils.holdPlace(() => {
+                const box = document.querySelector(card)?.getBoundingClientRect();
+                return box ? window.scrollY + box.top - (window.innerHeight - box.height) / 2 : window.scrollY;
+            });
+            contentEl.querySelector(card).animate([{ background: 'var(--ui-color-surface-muted)' }, {}], { duration: 1600, easing: 'ease-in' });
         }
         return true;
     }
@@ -285,7 +343,7 @@ class MovieDetailsUserRatingsMethods {
                 ? i18n.get('movie_details.max_reactions')
                 : error?.code === 'OWN_COMMENT_REACTION'
                     ? i18n.get('movie_details.own_review_reaction')
-                    : i18n.get('movie_details.error_loading_reviews');
+                    : i18n.get('movie_details.reaction_failed');
             Utils.showToast(message, 'error');
         } finally {
             this.commentReactionPending.delete(ratingId);
@@ -301,20 +359,16 @@ class MovieDetailsUserRatingsMethods {
         // Отписываемся от предыдущего слушателя (смена фильма)
         this.destroyRatingsListener();
 
+        const elements = this.getRatingsRenderElements(movieId);
+        // Back on the tab, the reviews of the same film stay on screen while they are read again.
         if (String(this.latestRatingsSnapshotMovieId || '') !== String(movieId)) {
             this.latestRatingsSnapshot = null;
             this.latestRatingsSnapshotMovieId = null;
             this.latestRatingsSnapshotUser = null;
+            if (elements?.loadingEl) elements.loadingEl.style.display = 'flex';
+            elements?.contentEl?.replaceChildren();
         }
-
-        const ratingsSection = document.getElementById('userRatingsSection');
-        if (!ratingsSection) return;
-
-        const loadingEl = ratingsSection.querySelector('.user-ratings-loading');
-        const contentEl = ratingsSection.querySelector('.user-ratings-content');
-
-        if (loadingEl) loadingEl.style.display = 'flex';
-        if (contentEl) contentEl.innerHTML = '';
+        if (!elements) return;
 
         // Карта профилей пользователей (кеш на время жизни страницы)
         if (!this._userProfileCache) this._userProfileCache = new Map();
@@ -335,7 +389,6 @@ class MovieDetailsUserRatingsMethods {
             }
 
             if (!user) {
-                console.info('[RatingsListener] No authenticated user, loading public comments');
                 this.currentUser = null;
                 this.currentPersonalRating = null;
                 this.currentSeriesEpisodeRatings = {
@@ -343,24 +396,13 @@ class MovieDetailsUserRatingsMethods {
                 };
                 this.patchPersonalRating(null, this.capturePageContext(this.selectedMovie));
                 this.updateSeriesEpisodeRatingUI();
-                await this._startSnapshot(movieId, null, ratingsSection, loadingEl, contentEl);
-                return;
             }
 
-            console.log('[RatingsListener] Auth ready, starting snapshot for movieId:', movieId);
-            await this._startSnapshot(movieId, user, ratingsSection, loadingEl, contentEl);
+            await this._startSnapshot(movieId, user);
         });
     }
 
-    async _startSnapshot(movieId, currentUser, ratingsSection, loadingEl, contentEl) {
-        const db = firebaseManager.db;
-        if (!db) {
-            console.error('[RatingsListener] Firestore not initialized');
-            if (contentEl) contentEl.innerHTML = `<div class="user-ratings-error"><p>${i18n.get('movie_details.error_loading_reviews')}</p></div>`;
-            if (loadingEl) loadingEl.style.display = 'none';
-            return;
-        }
-
+    async _startSnapshot(movieId, currentUser) {
         this._currentMovieId = movieId;
         const previousUid = this.currentUser?.uid || null;
         this.currentUser = currentUser;
@@ -379,52 +421,58 @@ class MovieDetailsUserRatingsMethods {
         }
         const userService = firebaseManager.getUserService();
 
-        // Флаг первого снимка — нужен, чтобы отобразить спиннер только однажды
-        let isFirstSnapshot = true;
-
-        // Инициализируем контейнер списка
-        this._ratingsListEl = null;
-
         // Приводим ID фильма к правильному типу данных для точного сопоставления
         const targetMovieId = typeof movieId === 'number' ? movieId : (Number(movieId) || movieId);
 
         // Top-level коллекция с фильтром по movieId
-        const collectionRef = db
+        const query = firebaseManager.db
             .collection('ratings')
             .where('movieId', '==', targetMovieId)
             .orderBy('createdAt', 'desc')
-            .limit(50);
+            .limit(REVIEWS_LIMIT);
 
-        this._ratingsUnsubscribe = collectionRef.onSnapshot(
+        // Before the server answers, a snapshot holds only what this tab happens to know:
+        // an empty one does not say that nobody rated the film.
+        let answered = false;
+        let asked = false;
+        const isShown = () => String(this.latestRatingsSnapshotMovieId || '') === String(movieId);
+        const fail = (error) => {
+            console.error('[RatingsListener] Reviews did not load:', error);
+            if (this._ratingsUnsubscribe !== unsubscribe || isShown()) return;
+            const { loadingEl, contentEl } = this.getRatingsRenderElements(movieId) || {};
+            this.viewersTotals = { movieId: String(movieId), count: 0, average: 0 };
+            this.patchViewersScore();
+            if (loadingEl) loadingEl.style.display = 'none';
+            contentEl?.replaceChildren(Utils.retryBanner('movie_details.error_loading_reviews', () => this.setupRatingsListener(movieId)));
+        };
+
+        const unsubscribe = query.onSnapshot(
             { includeMetadataChanges: true },
             async (snapshot) => {
-                // Оффлайн-уведомление
-                const liveRatingsSection = this.getRatingsRenderElements(movieId)?.ratingsSection || ratingsSection;
-                if (snapshot.metadata.fromCache && !navigator.onLine) {
-                    this._showOfflineBanner(liveRatingsSection);
-                } else {
-                    this._hideOfflineBanner(liveRatingsSection);
+                if (!answered && snapshot.empty && snapshot.metadata.fromCache) {
+                    if (asked) return;
+                    asked = true;
+                    // A read opens the connection anew, and this listener goes on over it.
+                    query.limit(1).get().catch(fail);
+                    return;
                 }
 
-                const isInitialSnapshot = isFirstSnapshot;
-                const allRatings = isInitialSnapshot
-                    ? snapshot.docs.map(d => ({ id: d.id, ...d.data() }))
-                    : null;
+                const isInitialSnapshot = !answered;
+                answered ||= !snapshot.metadata.fromCache;
 
-                // Comments are useful before profile lookups settle. Keep this
-                // snapshot as the render source so a same-movie DOM replacement
+                // Keep the snapshot as the render source so a same-movie DOM replacement
                 // can rehydrate immediately instead of waiting for Firestore.
+                const ratings = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                this.latestRatingsSnapshot = ratings;
+                this.latestRatingsSnapshotMovieId = String(movieId);
+                this.latestRatingsSnapshotUser = currentUser || null;
+                this.patchViewersScore();
+                void this.loadViewersTotals(movieId);
+
+                // Reviews are useful before the profile lookups settle.
                 if (isInitialSnapshot) {
-                    isFirstSnapshot = false;
-                    this.latestRatingsSnapshot = allRatings;
-                    this.latestRatingsSnapshotMovieId = String(movieId);
-                    this.latestRatingsSnapshotUser = currentUser || null;
-                    this.renderRatingsSnapshot(movieId, allRatings, currentUser);
-                    if (!snapshot.empty) this.hydrateCommentReactions(allRatings, currentUser);
-                } else {
-                    this.latestRatingsSnapshot = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-                    this.latestRatingsSnapshotMovieId = String(movieId);
-                    this.latestRatingsSnapshotUser = currentUser || null;
+                    this.renderRatingsSnapshot(movieId, ratings, currentUser);
+                    this.hydrateCommentReactions(ratings, currentUser);
                 }
 
                 // Ждём профили новых пользователей (только для добавленных)
@@ -453,41 +501,20 @@ class MovieDetailsUserRatingsMethods {
                     } catch { /* ignore */ }
                 }
 
-                if (isInitialSnapshot) {
-                    // Refresh names and avatars after profile data arrives. The
-                    // renderer resolves the live section rather than the old
-                    // closure, so a same-movie rerender remains safe. A newer snapshot may
-                    // have arrived during the lookups: paint the newest list, not this one.
-                    if (this.latestRatingsSnapshotMovieId !== String(movieId)) return;
-                    this.renderRatingsSnapshot(movieId, this.latestRatingsSnapshot || allRatings, currentUser);
-                    return;
+                // Out of a full list a review also leaves when a newer one pushes it out.
+                const isWhole = ratings.length < REVIEWS_LIMIT;
+                const changes = isInitialSnapshot ? [] : snapshot.docChanges();
+                for (const { type, doc } of changes) {
+                    if (type !== 'removed' || isWhole) this.followOwnRating({ id: doc.id, ...doc.data() }, type === 'removed');
                 }
-
-                // Инкрементальные обновления
-                const liveContentEl = this.getRatingsRenderElements(movieId)?.contentEl || contentEl;
-                for (const change of snapshot.docChanges()) {
-                    const rating = { id: change.doc.id, ...change.doc.data() };
-                    switch (change.type) {
-                        case 'added':    await this._onRatingAdded(rating, currentUser?.uid, liveContentEl); break;
-                        case 'modified': this._onRatingModified(rating, currentUser?.uid); break;
-                        case 'removed':  this._onRatingRemoved(rating.id); break;
-                    }
-                }
+                // A newer snapshot may have arrived during the lookups: the page shows the newest list, not this one.
+                if (!isShown()) return;
+                this.renderRatingsSnapshot(movieId, this.latestRatingsSnapshot, currentUser);
+                this.hydrateCommentReactions(changes.filter(({ type }) => type !== 'removed').map(({ doc }) => ({ id: doc.id })), currentUser);
             },
-            (error) => {
-                console.error('[RatingsListener] Snapshot error:', error);
-                if (typeof Utils !== 'undefined') {
-                    Utils.showToast(i18n.get('movie_details.error_loading_reviews') || 'Ошибка загрузки отзывов', 'error');
-                }
-                const liveRenderElements = this.getRatingsRenderElements(movieId);
-                const liveContentEl = liveRenderElements?.contentEl || contentEl;
-                if (liveContentEl && !liveContentEl.querySelector('.user-ratings-list')) {
-                    liveContentEl.innerHTML = `<div class="user-ratings-error"><p>${i18n.get('movie_details.error_loading_reviews')}</p></div>`;
-                }
-                const liveLoadingEl = liveRenderElements?.loadingEl || loadingEl;
-                if (liveLoadingEl) liveLoadingEl.style.display = 'none';
-            }
+            fail
         );
+        this._ratingsUnsubscribe = unsubscribe;
 
         // Регистрируем обработчики отписки (идемпотентны)
         if (!this._ratingsListenerPageBound) {
@@ -517,30 +544,16 @@ class MovieDetailsUserRatingsMethods {
         }
     }
 
-    /** Показывает баннер «нет соединения» внутри секции рейтингов */
-    _showOfflineBanner(ratingsSection) {
-        if (ratingsSection.querySelector('.ratings-offline-banner')) return;
-        const banner = document.createElement('div');
-        banner.className = 'ratings-offline-banner';
-        banner.innerHTML = '<span style="display:inline-flex;align-items:center;margin-right:6px;"><svg data-icon="BOLT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 2.6L4.4 11H9.4L8.6 17.4L15.6 8.6H10.2Z"/></svg></span> Нет соединения — данные могут быть устаревшими';
-        ratingsSection.prepend(banner);
-    }
-
-    /** Удаляет баннер «нет соединения» */
-    _hideOfflineBanner(ratingsSection) {
-        ratingsSection.querySelector('.ratings-offline-banner')?.remove();
-    }
-
     /**
      * Рендерит выпадающее меню действий карточки оценки в системном стиле .mc-menu-*
      */
     _renderRatingMenu(ratingId) {
         return `
             <div class="mc-menu-container user-rating-menu-container">
-                <button type="button" class="mc-menu-btn" data-rating-id="${this.escapeHtml(ratingId)}" aria-haspopup="true" aria-expanded="false" aria-label="${i18n.get('movie_details.user_ratings_title')}" title="${i18n.get('movie_details.user_ratings_title')}">
+                <button type="button" class="mc-menu-btn" data-rating-id="${this.escapeHtml(ratingId)}" aria-haspopup="menu" aria-expanded="false" aria-label="${i18n.get('movie_card.options')}" title="${i18n.get('movie_card.options')}">
                     <span class="mc-menu-icon"><svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg></span>
                 </button>
-                <div class="mc-menu-dropdown">
+                <div class="mc-menu-dropdown" popover="auto"><div focusgroup="menu nomemory">
                     <button class="mc-menu-item" data-rating-id="${this.escapeHtml(ratingId)}" data-action="edit-user-rating">
                         <span class="mc-menu-item-icon"><svg data-icon="EDIT" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16L4.8 12.2L12.6 4.4A1.7 1.7 0 0 1 15 4.4L15.6 5A1.7 1.7 0 0 1 15.6 7.4L7.8 15.2Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10.4 6.6L12.6 4.4A1.7 1.7 0 0 1 15 4.4L15.6 5A1.7 1.7 0 0 1 15.6 7.4L13.4 9.6Z"/></svg></span>
                         <span class="mc-menu-item-text">${i18n.get('movie_details.edit')}</span>
@@ -549,243 +562,147 @@ class MovieDetailsUserRatingsMethods {
                         <span class="mc-menu-item-icon"><svg data-icon="TRASH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg></span>
                         <span class="mc-menu-item-text">${i18n.get('movie_details.delete')}</span>
                     </button>
-                </div>
+                </div></div>
             </div>
         `;
     }
 
-    renderRatingScore(rating) {
-        return `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>${this.escapeHtml(rating.rating)}/10`;
+    /** The text of a rating: a comment, a longer review or both. */
+    hasText(rating) {
+        return Boolean(Utils.normalizeRatingComment(rating.comment) || this.normalizeReviewForDisplay(rating.review));
     }
 
     /**
-     * Единая разметка содержимого карточки рейтинга для первичного и инкрементального рендера.
-     */
-    renderRatingCardInnerHtml(rating, {
-        userProfile = this._userProfileCache?.get(rating.userId),
-        currentUserId = null,
-        reactionSummary = this.commentReactionSummaries?.get(rating.id),
-        userReaction = this.commentUserReactions?.get(rating.id) || null
-    } = {}) {
-        const userName = userProfile?.displayName || rating.userName || 'Пользователь';
-        const userPhoto = userProfile?.photoURL;
-        const isCurrentUser = Boolean(currentUserId && rating.userId === currentUserId);
-
-        let dateStr = '';
-        if (rating.createdAt) {
-            const dateObj = rating.createdAt.toDate ? rating.createdAt.toDate() : new Date(rating.createdAt);
-            if (!isNaN(dateObj.getTime())) {
-                const d = dateObj.getDate().toString().padStart(2, '0');
-                const m = (dateObj.getMonth() + 1).toString().padStart(2, '0');
-                const y = dateObj.getFullYear();
-                dateStr = `<span class="user-rating-date">${d}.${m}.${y}</span>`;
-            }
-        }
-
-        const normalizedComment = Utils.normalizeRatingComment(rating.comment);
-        const commentHtml = normalizedComment
-            ? `<div class="user-rating-comment">${Utils.parseSpoilers(Utils.linkify(this.escapeHtml(normalizedComment)))}</div>`
-            : '';
-        const reactionHtml = typeof CommentReactionBar !== 'undefined'
-            ? CommentReactionBar.render({
-                ratingId: rating.id,
-                movieId: rating.movieId || rating.kinopoiskId || this.selectedMovie?.kinopoiskId || this._currentMovieId,
-                summary: reactionSummary,
-                userReaction,
-                // Nobody reacts to their own review: its bar shows the counts only.
-                readOnly: isCurrentUser
-            })
-            : '';
-
-        return `
-            <div class="user-rating-header">
-                ${userPhoto
-                    ? `<img src="${this.escapeHtml(userPhoto)}" alt="${this.escapeHtml(userName)}" class="user-rating-avatar" data-fallback="avatar" loading="lazy" decoding="async">`
-                    : `<span class="user-rating-avatar" aria-hidden="true">${this.escapeHtml(this.getAvatarLetter(userName))}</span>`}
-                <div class="user-rating-info">
-                    <div class="user-rating-name-row">
-                        <span class="user-rating-name clickable-username" role="link" tabindex="0" data-user-id="${this.escapeHtml(rating.userId)}">${this.escapeHtml(userName)}</span>
-                        ${dateStr}
-                    </div>
-                </div>
-                <div class="user-rating-score">${this.renderRatingScore(rating)}</div>
-                ${isCurrentUser ? this._renderRatingMenu(rating.id) : ''}
-            </div>
-            ${commentHtml}
-            ${this.renderRatingReview(rating)}
-            ${reactionHtml}
-        `;
-    }
-
-    /**
-     * Строит DOM-элемент карточки рейтинга.
-     * Используется как для первичного рендера, так и для инкрементального.
+     * One rating: a card when it says something, a short row when it is only a score. The class of a card and
+     * its rating id are the same for both.
      */
     _buildRatingCard(rating, currentUserId) {
-        const isCurrentUser = Boolean(currentUserId && rating.userId === currentUserId);
-        const card = document.createElement('div');
-        card.className = `user-rating-card${isCurrentUser ? ' current-user' : ''}`;
+        const profile = this._userProfileCache?.get(rating.userId);
+        const isOwn = Boolean(currentUserId && rating.userId === currentUserId);
+        const userName = profile?.displayName || rating.userName || i18n.get('movie_card.user_fallback');
+        const when = i18n.formatRelativeTime(rating.createdAt);
+        const comment = Utils.normalizeRatingComment(rating.comment);
+        const hasText = this.hasText(rating);
+        const reactions = typeof CommentReactionBar === 'undefined' ? '' : CommentReactionBar.render({
+            ratingId: rating.id,
+            movieId: rating.movieId || rating.kinopoiskId || this.selectedMovie?.kinopoiskId || this._currentMovieId,
+            summary: this.commentReactionSummaries?.get(rating.id),
+            userReaction: this.commentUserReactions?.get(rating.id) || null,
+            // Nobody reacts to their own review or to a bare score: the bar shows the counts there are.
+            readOnly: isOwn || !hasText
+        });
+        const score = this.escapeHtml(rating.rating);
+
+        const card = document.createElement('li');
+        card.className = `user-rating-card${hasText ? '' : ' user-rating-card--silent'}${isOwn ? ' current-user' : ''}`;
         card.dataset.ratingId = rating.id;
-        card.innerHTML = this.renderRatingCardInnerHtml(rating, { currentUserId });
+        card.innerHTML = `
+            <div class="user-rating-header">
+                ${Utils.avatarHtml(userName, profile?.photoURL, 'user-rating-avatar', ' loading="lazy"')}
+                <div class="user-rating-info">
+                    <a class="user-rating-name"${rating.userId ? ` href="${this.escapeHtml(Utils.profileUrl(rating.userId))}"` : ''}>${isOwn ? i18n.get('movie_details.you') : this.escapeHtml(userName)}</a>
+                    ${when && `<span class="user-rating-date" title="${i18n.formatDate(rating.createdAt)}">${when}</span>`}
+                </div>
+                ${hasText ? '' : reactions}
+                <div class="user-rating-score" role="img" aria-label="${score}/10"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>${score}</div>
+                ${isOwn ? this._renderRatingMenu(rating.id) : ''}
+            </div>
+            ${comment ? `<div class="user-rating-comment">${Utils.parseSpoilers(Utils.linkify(this.escapeHtml(comment)))}</div>` : ''}
+            ${this.renderRatingReview(rating)}
+            ${hasText ? reactions : ''}
+        `;
         return card;
     }
 
     /**
-     * Обрабатывает событие «added» от onSnapshot.
-     * Не дублирует карточку текущего пользователя, если она уже есть (оптимистичный UI).
+     * Draws the ratings over what the page shows: those that say something as cards, the newest first, then the
+     * bare scores with the viewer's own one ahead. One that did not change stays the element it was, with its open menu.
      */
-    async _onRatingAdded(rating, currentUserId, contentEl) {
-        // Если секция пустая (empty-state), очищаем её и создаём список
-        if (contentEl) {
-            const emptyEl = contentEl.querySelector('.user-ratings-empty');
-            if (emptyEl) {
-                const container = document.createElement('div');
-                container.className = 'user-ratings-container';
-                const list = document.createElement('div');
-                list.className = 'user-ratings-list';
-                container.appendChild(list);
-                contentEl.innerHTML = '';
-                contentEl.appendChild(container);
-                this._ratingsListEl = list;
-            }
+    drawRatings(contentEl, ratings, currentUserId) {
+        if (!ratings.length) {
+            contentEl.innerHTML = this.renderRatingsEmpty('be_first');
+            return;
+        }
+        let container = contentEl.querySelector('.user-ratings-container');
+        const isFirst = !container;
+        if (isFirst) {
+            contentEl.innerHTML = this.renderRatingsFrame();
+            container = contentEl.firstElementChild;
         }
 
-        if (!this._ratingsListEl) {
-            this._ratingsListEl = contentEl?.querySelector('.user-ratings-list');
-        }
-        if (!this._ratingsListEl) return;
-
-        // Не дублируем, если карточка уже есть (оптимистичное добавление при сабмите)
-        if (this._ratingsListEl.querySelector(`[data-rating-id="${rating.id}"]`)) return;
-
-        const card = this._buildRatingCard(rating, currentUserId);
-        card.classList.add('rating-card-visible');
-        if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-            card.classList.add('rating-card-entering');
-            card.addEventListener('animationend', () => card.classList.remove('rating-card-entering'), { once: true });
-        }
-        // Новые оценки — в начало списка
-        this._ratingsListEl.prepend(card);
-        this.hydrateCommentReactions([rating], this.currentUser);
-
-        card.querySelectorAll('.clickable-username').forEach(el => {
-            el.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') el.click();
-            });
-            el.addEventListener('click', (e) => {
-                if (e.button !== 0) return;
-                e.stopPropagation();
-                const userId = el.getAttribute('data-user-id');
-                if (userId) {
-                    e.preventDefault();
-                    window.location.href = chrome.runtime.getURL(`src/pages/profile/profile.html?userId=${userId}`);
+        const shown = new Map([...container.querySelectorAll('.user-rating-card')].map(card => [card.dataset.ratingId, card]));
+        const held = document.activeElement?.closest?.('.user-rating-card');
+        const place = (list, wanted) => {
+            const cards = wanted.map(rating => {
+                const { displayName, photoURL } = this._userProfileCache?.get(rating.userId) || {};
+                const source = JSON.stringify([rating, displayName, photoURL, currentUserId === rating.userId]);
+                const before = shown.get(String(rating.id));
+                if (before && drawnFrom.get(before) === source) return before;
+                const card = this._buildRatingCard(rating, currentUserId);
+                drawnFrom.set(card, source);
+                if (!before && !isFirst) {
+                    card.classList.add('rating-card-entering');
+                    card.addEventListener('animationend', () => card.classList.remove('rating-card-entering'), { once: true });
                 }
+                return card;
             });
+            [...list.children].filter(card => !cards.includes(card)).forEach(card => card.remove());
+            cards.forEach((card, index) => {
+                if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
+            });
+        };
+        const isOwn = rating => Boolean(currentUserId) && rating.userId === currentUserId;
+        const silent = ratings.filter(rating => !this.hasText(rating));
+        const [written, scores] = container.querySelectorAll('.user-ratings-list');
+        place(written, ratings.filter(rating => this.hasText(rating)));
+        place(scores, [...silent.filter(isOwn), ...silent.filter(rating => !isOwn(rating))]);
+
+        if (held && !held.isConnected) {
+            container.querySelector(`.user-rating-card[data-rating-id="${CSS.escape(held.dataset.ratingId)}"] .mc-menu-btn`)?.focus({ preventScroll: true });
+        }
+    }
+
+    renderRatingsFrame() {
+        const bars = Array.from({ length: 10 }, (_, index) => `<li><i></i><span aria-hidden="true">${index + 1}</span></li>`).join('');
+        return `<div class="user-ratings-container">
+                <div class="user-ratings-summary">
+                    <div class="user-ratings-average"><b></b><span></span></div>
+                    <ul class="user-ratings-spread" aria-label="${i18n.get('movie_details.scores_spread')}">${bars}</ul>
+                    <p class="user-ratings-part" hidden>${i18n.get('movie_details.last_scores', { count: REVIEWS_LIMIT })}</p>
+                </div>
+                <div class="user-ratings-lists">
+                    <ul class="user-ratings-list"></ul>
+                    <section class="user-ratings-silent"><h3>${i18n.get('movie_details.without_text')}</h3><ul class="user-ratings-list"></ul></section>
+                </div>
+            </div>`;
+    }
+
+    /** The average, the number of ratings and a bar for every score; the viewer's own score stands out. */
+    patchRatingsSummary() {
+        const summary = document.querySelector?.('#userRatingsSection .user-ratings-summary');
+        const totals = this.getViewersSummary();
+        if (!summary || !totals || !this.latestRatingsSnapshot) return;
+        const ratings = this.latestRatingsSnapshot;
+        const uid = this.latestRatingsSnapshotUser?.uid;
+        const isPart = totals.count > ratings.length;
+        const written = isPart ? 0 : ratings.filter(rating => this.hasText(rating)).length;
+        const votes = i18n.plural('movie_card.votes', totals.count);
+
+        const [average, words] = summary.querySelector('.user-ratings-average').children;
+        average.textContent = Utils.formatDecimal(totals.average);
+        words.textContent = written ? `${votes},\n${i18n.get('movie_details.with_text', { count: written })}` : votes;
+        summary.querySelector('.user-ratings-part').hidden = !isPart;
+
+        const counts = Array.from({ length: 10 }, (_, index) => ratings.filter(({ rating }) => Math.round(rating) === index + 1).length);
+        const own = Math.round(ratings.find(({ userId }) => uid && userId === uid)?.rating);
+        [...summary.querySelector('.user-ratings-spread').children].forEach((bar, index) => {
+            const label = i18n.plural('movie_card.votes', counts[index]);
+            bar.style.setProperty('--share', `${Math.round(counts[index] / Math.max(...counts) * 100)}%`);
+            bar.classList.toggle('is-empty', !counts[index]);
+            bar.classList.toggle('is-own', index + 1 === own);
+            bar.title = label;
+            bar.setAttribute('aria-label', `${index + 1}: ${label}`);
         });
-    }
-
-    /**
-     * Обрабатывает событие «modified» от onSnapshot.
-     * Обновляет существующую карточку на лету без перерендера всего списка.
-     */
-    async _onRatingModified(rating, currentUserId) {
-        const existingCard = this._ratingsListEl?.querySelector(`[data-rating-id="${rating.id}"]`);
-        if (!existingCard) return;
-
-        // Обновляем оценку
-        const scoreEl = existingCard.querySelector('.user-rating-score');
-        if (scoreEl) scoreEl.innerHTML = this.renderRatingScore(rating);
-
-        // Обновляем комментарий
-        let commentEl = existingCard.querySelector('.user-rating-comment');
-        let reactionBarEl = existingCard.querySelector('.comment-reaction-bar');
-        const normalizedComment = Utils.normalizeRatingComment(rating.comment);
-        if (normalizedComment) {
-            const newHtml = Utils.parseSpoilers(Utils.linkify(this.escapeHtml(normalizedComment)));
-            if (commentEl) {
-                commentEl.innerHTML = newHtml;
-            } else {
-                commentEl = document.createElement('div');
-                commentEl.className = 'user-rating-comment';
-                commentEl.innerHTML = newHtml;
-                if (reactionBarEl) {
-                    existingCard.insertBefore(commentEl, reactionBarEl);
-                } else {
-                    existingCard.appendChild(commentEl);
-                }
-            }
-        } else if (commentEl) {
-            commentEl.remove();
-        }
-
-        const reviewEl = existingCard.querySelector('.user-rating-review');
-        const reviewHtml = this.renderRatingReview(rating);
-        if (reviewHtml) {
-            const wrapper = document.createElement('div');
-            wrapper.innerHTML = reviewHtml;
-            const nextReviewEl = wrapper.firstElementChild;
-            if (reviewEl) {
-                reviewEl.replaceWith(nextReviewEl);
-            } else if (reactionBarEl) {
-                existingCard.insertBefore(nextReviewEl, reactionBarEl);
-            } else {
-                existingCard.appendChild(nextReviewEl);
-            }
-        } else if (reviewEl) {
-            reviewEl.remove();
-        }
-
-        if (!reactionBarEl && typeof CommentReactionBar !== 'undefined') {
-            existingCard.insertAdjacentHTML('beforeend', CommentReactionBar.render({
-                ratingId: rating.id,
-                movieId: rating.movieId || rating.kinopoiskId || this.selectedMovie?.kinopoiskId || this._currentMovieId,
-                summary: this.commentReactionSummaries.get(rating.id),
-                userReaction: this.commentUserReactions.get(rating.id) || null,
-                readOnly: Boolean(currentUserId && rating.userId === currentUserId)
-            }));
-        }
-
-        this.hydrateCommentReactions([rating], this.currentUser);
-
-        // Пульс-анимация при изменении
-        existingCard.classList.add('rating-card-updated');
-        setTimeout(() => existingCard.classList.remove('rating-card-updated'), 600);
-    }
-
-    /** Обрабатывает событие «removed» — убирает карточку с анимацией */
-    _onRatingRemoved(ratingId) {
-        const existingCard = document.querySelector(`[data-rating-id="${CSS.escape(String(ratingId))}"]`);
-        if (!existingCard) return;
-
-        existingCard.classList.add('rating-card-leaving');
-        setTimeout(() => {
-            existingCard.remove();
-            // Если карточек не осталось — показываем empty state
-            const list = this._ratingsListEl || document.querySelector('.user-ratings-list');
-            if (list && list.children.length === 0) {
-                const container = list.closest('.user-ratings-container') || list.parentElement;
-                if (container) {
-                    container.innerHTML = this.renderRatingsEmpty('be_first');
-                }
-            }
-        }, 300);
-    }
-
-    createUserRatingsSection(ratings, userProfileMap, currentUserId, reactionSummaries = this.commentReactionSummaries, userReactions = this.commentUserReactions) {
-        if (ratings.length === 0) return this.renderRatingsEmpty('be_first');
-
-        const ratingsHTML = ratings.map(rating => {
-            const isCurrentUser = Boolean(currentUserId && rating.userId === currentUserId);
-            const innerHtml = this.renderRatingCardInnerHtml(rating, {
-                userProfile: userProfileMap?.get(rating.userId),
-                currentUserId,
-                reactionSummary: reactionSummaries?.get(rating.id),
-                userReaction: userReactions?.get(rating.id) || null
-            });
-            return `<div class="user-rating-card ${isCurrentUser ? 'current-user' : ''}" data-rating-id="${this.escapeHtml(rating.id)}">${innerHtml}</div>`;
-        }).join('');
-
-        return `<div class="user-ratings-container"><div class="user-ratings-list">${ratingsHTML}</div></div>`;
     }
 
     renderRatingReview(rating) {
@@ -797,10 +714,9 @@ class MovieDetailsUserRatingsMethods {
         const preview = reviewChars.slice(0, previewLimit).join('');
         const suffix = reviewChars.length > previewLimit ? '…' : '';
         return `
-            <section class="user-rating-review" aria-label="Подробная рецензия">
-                <div class="user-rating-review__label">Рецензия</div>
+            <section class="user-rating-review" aria-label="${i18n.get('movie_details.review')}">
                 <div class="user-rating-review__preview">${Utils.parseSpoilers(Utils.linkify(this.escapeHtml(preview + suffix)))}</div>
-                <button class="user-rating-review__read btn btn-sm" type="button" data-action="read-rating-review" data-rating-id="${this.escapeHtml(rating.id)}">Читать рецензию</button>
+                <button class="user-rating-review__read btn btn-sm" type="button" data-action="read-rating-review" data-rating-id="${this.escapeHtml(rating.id)}">${i18n.get('movie_card.read_review')}</button>
             </section>
         `;
     }
@@ -811,7 +727,7 @@ class MovieDetailsUserRatingsMethods {
             this.openReviewReader(rating);
             return;
         }
-        if (typeof Utils !== 'undefined') Utils.showToast('Рецензия ещё загружается', 'warning');
+        Utils.showToast(i18n.get('movie_details.review_loading'), 'warning');
     }
 
     openReviewReader(rating) {
@@ -819,9 +735,8 @@ class MovieDetailsUserRatingsMethods {
         if (!review || !this.elements.reviewReaderModal || !this.elements.reviewReaderBody) return;
 
         const profile = this._userProfileCache?.get(rating.userId);
-        const userName = profile?.displayName || rating.userName || 'Пользователь';
         this.activeReviewReaderRating = rating;
-        this.elements.reviewReaderTitle.textContent = `Рецензия — ${userName}`;
+        this.elements.reviewReaderTitle.textContent = profile?.displayName || rating.userName || i18n.get('movie_card.user_fallback');
         this.elements.reviewReaderMeta.textContent = this.selectedMovie?.name || '';
         this.elements.reviewReaderBody.innerHTML = Utils.parseSpoilers(Utils.linkify(this.escapeHtml(review)));
         Utils.bindSpoilerReveal(this.elements.reviewReaderBody);
@@ -839,59 +754,43 @@ class MovieDetailsUserRatingsMethods {
 
     reportActiveReview() {
         const rating = this.activeReviewReaderRating;
-        if (!rating || !window.reportWidget?.openForContext) return;
-        const context = {
+        if (!rating) return;
+        const review = {
             targetType: 'rating-review',
             targetRatingId: rating.id,
             targetMovieId: Number(rating.movieId || this.selectedMovie?.kinopoiskId),
             targetAuthorId: rating.userId
         };
         this.closeReviewReader();
-        window.reportWidget.openForContext(context);
+        window.navigation?.openReport(review);
     }
 
-    setupUsernameClickListeners() {
-        document.querySelectorAll('.clickable-username').forEach(el => {
-            el.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') el.click();
-            });
-            el.addEventListener('click', (e) => {
-                if (e.button !== 0) return;
-                e.stopPropagation();
-                const userId = el.getAttribute('data-user-id');
-                if (userId) {
-                    e.preventDefault();
-                    window.location.href = chrome.runtime.getURL(`src/pages/profile/profile.html?userId=${userId}`);
-                }
-            });
+    /** Deletes the viewer's own rating: it leaves the page at once and comes back if the server refuses. */
+    deleteUserRating(ratingId) {
+        const movieId = this.selectedMovie.kinopoiskId;
+        return this.getRatingDialog().remove({
+            user: this.currentUser, service: firebaseManager.getRatingService(), movieId, ratingId,
+            hide: () => {
+                const before = this.personalStateSnapshot?.rating;
+                const ratings = this.latestRatingsSnapshot || [];
+                const index = ratings.findIndex(({ id }) => id === ratingId);
+                const removed = index < 0 ? [] : ratings.splice(index, 1);
+                const show = rating => {
+                    this.setPersonalRating(movieId, rating);
+                    this.patchViewersScore();
+                    this.rehydrateRatingsForCurrentRender(movieId);
+                };
+                show(null);
+                return () => {
+                    if (!this.latestRatingsSnapshot?.some(({ id }) => id === ratingId)) this.latestRatingsSnapshot?.splice(index, 0, ...removed);
+                    show(before);
+                };
+            }
         });
-    }
-
-    async deleteUserRating(ratingId) {
-        const confirmed = await window.ConfirmDialog.confirm({
-            title: 'Удалить отзыв?',
-            message: 'Оценка, комментарий и рецензия к этому фильму будут удалены без возможности восстановления.',
-            confirmLabel: 'Удалить',
-            danger: true
-        });
-        if (!confirmed) return;
-        try {
-            const ratingService = firebaseManager.getRatingService();
-            await ratingService.deleteRating(this.currentUser.uid, ratingId);
-            // The dialog must not offer it again while the refresh below is on its way.
-            this.currentPersonalRating = null;
-            document.querySelector(`[data-rating-id="${CSS.escape(String(ratingId))}"]`)?.remove();
-            if (typeof Utils !== 'undefined') Utils.showToast('Отзыв удален', 'success');
-            // The ratings listener owns the review list; only user-scoped controls need a refresh.
-            await this.loadPersonalState(this.selectedMovie.kinopoiskId);
-        } catch (error) {
-            console.error('Error deleting rating:', error);
-            if (typeof Utils !== 'undefined') Utils.showToast('Не удалось удалить отзыв', 'error');
-        }
     }
 
     // Rating dialog: the shared RatingDialog (src/shared/components/RatingDialog.js).
-    // This page gives it the film, the franchise icons, the fresh read and the write.
+    // This page gives it the film, the franchise icons and the place that shows the rating.
     getRatingDialog() {
         return global.RatingDialog.shared();
     }
@@ -900,66 +799,67 @@ class MovieDetailsUserRatingsMethods {
         return Boolean(global.RatingDialog?.instance?.isOpen());
     }
 
-    async showRatingModal(movie) {
-        const dialog = this.getRatingDialog();
-        if (dialog.isSaving()) return;
-        this.selectedMovie = movie;
-        const currentUser = firebaseManager.getCurrentUser();
-        if (!currentUser) {
-            this.page.showError(createAppError('AUTH_REQUIRED', {
-                category: 'auth',
-                retryable: false,
-                context: { operation: 'rating-modal' }
-            }));
+    showRatingModal(movie) {
+        if (!this.getViewer()) {
+            window.navigation?.showAuthModal?.('login');
             return;
         }
-        this.currentUser = currentUser;
-
-        const ratingTheme = getRatingTheme(movie);
-        dialog.open({
-            movie,
-            theme: ratingTheme,
-            iconMarkup: getRatingIconMarkup(ratingTheme),
-            known: this.currentPersonalRating,
-            load: () => firebaseManager.getRatingService().getRating(currentUser.uid, movie.kinopoiskId),
-            onLoaded: rating => { this.currentPersonalRating = rating || null; },
-            save: request => this.saveRating(movie, request),
-            onSaved: () => this.refreshAfterRatingSave(movie)
-        });
+        const theme = getRatingTheme(movie);
+        this.getRatingDialog().open({ ...this.getRatingOptions(movie), theme, iconMarkup: getRatingIconMarkup(theme) });
     }
 
     closeRatingModal() {
         return global.RatingDialog?.instance?.close() || false;
     }
 
-    async saveRating(movie, request) {
-        const currentUser = firebaseManager.getCurrentUser();
-        if (!currentUser) {
-            this.page.showError(createAppError('AUTH_REQUIRED', {
-                category: 'auth',
-                retryable: false,
-                context: { operation: 'rating-save' }
-            }));
-            throw new Error('Signed out before the rating was saved');
-        }
-        const userProfile = await firebaseManager.getUserService().getUserProfile(currentUser.uid);
-        await global.RatingDialog.write(firebaseManager.getRatingService(), {
-            uid: currentUser.uid,
-            displayName: userProfile?.displayName || currentUser.displayName || currentUser.email,
-            photoURL: userProfile?.photoURL || '',
-            movie
-        }, request);
+    /** Stores a rating given outside the dialog: on the player's card at the end of the film. */
+    saveRating(movie, request) {
+        return this.getRatingDialog().store(this.getRatingOptions(movie), request);
     }
 
-    async refreshAfterRatingSave(movie) {
-        if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('rating_dialog.saved'), 'success');
-        try {
-            // The ratings listener patches the review list live; a full page reload
-            // would reset scroll and drop render-bound enrichments.
-            await this.loadPersonalState(movie.kinopoiskId);
-        } catch (error) {
-            console.error('Error refreshing personal state after saving a rating:', error);
-        }
+    getRatingOptions(movie) {
+        const movieId = movie.kinopoiskId;
+        const rating = this.personalStateSnapshot?.rating;
+        return {
+            movie,
+            user: this.getViewer(),
+            service: firebaseManager.getRatingService(),
+            // Undefined until the page has read it, null when there is none.
+            known: rating && { comment: '', review: '', ...rating },
+            onLoaded: stored => { if (stored) this.setPersonalRating(movieId, stored); },
+            show: request => this.showPersonalRating(movieId, request),
+            onSaved: saved => this.setPersonalRating(movieId, { ...saved, ...this.currentPersonalRating, id: saved.id })
+        };
+    }
+
+    /** Puts a rating on the page before it is stored; returns the way back. */
+    showPersonalRating(movieId, request) {
+        const before = this.personalStateSnapshot?.rating;
+        const rating = { ...before, rating: request.rating };
+        if (request.commentChanged) rating.comment = request.comment;
+        if (request.reviewChanged) rating.review = request.review;
+        this.setPersonalRating(movieId, rating);
+        return () => this.setPersonalRating(movieId, before);
+    }
+
+    /** Shows the viewer's own rating of the page's film and keeps it for a repeated render. */
+    setPersonalRating(movieId, rating) {
+        if (!this.getViewer() || !this.isPageFilm(movieId)) return;
+        this.ratingChanges += 1;
+        if (this.personalStateSnapshot) this.personalStateSnapshot.rating = rating;
+        this.patchPersonalRating(rating, this.capturePageContext(this.selectedMovie));
+    }
+
+    /** The viewer's rating was changed or deleted in another tab, or by a save that a closed page left behind. */
+    followOwnRating(rating, isDeleted) {
+        if (!this.currentUser || rating.userId !== this.currentUser.uid) return;
+        if (!this.isSavingRating(rating.movieId)) this.setPersonalRating(rating.movieId, isDeleted ? null : rating);
+    }
+
+    /** A save or a deletion of this page shows its result itself; what the server sends meanwhile may be older. */
+    isSavingRating(movieId) {
+        const dialog = global.RatingDialog?.instance;
+        return Boolean(dialog?.isWriting(firebaseManager.getRatingService().draftKey(this.currentUser.uid, movieId)));
     }
 
     normalizeReviewForDisplay(value) {

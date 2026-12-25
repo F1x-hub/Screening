@@ -17,6 +17,13 @@ let readDeps = () => ({});
 const createAppError = (...args) => readDeps().createAppError(...args);
 let MEDIA_PLAYER_TORRENT_SOURCE = null; // a value, copied from the getter by the installer
 
+// «Смотреть» after a finished episode waits this long for a film that is still loading.
+const WHOLE_FILM_WAIT_MS = 2500;
+
+/** A text of the player's group in the page's language. */
+const say = (key, fallback, params = {}) =>
+    (typeof window !== 'undefined' && window.PlayerLocale?.t?.(key, params, fallback)) || fallback;
+
 class MovieDetailsWatchActionsMethods {
     updateSourceGuidance(providerId = this.playbackController?.getActiveProvider()) {
         const guidanceEl = (typeof document !== 'undefined' && typeof document.getElementById === 'function')
@@ -70,11 +77,10 @@ class MovieDetailsWatchActionsMethods {
                 : typeof activeAdapter?.supportsEpisodePicker === 'function' && activeAdapter.supportsEpisodePicker();
             const season = selection.seasonNumber;
             const episode = selection.episodeNumber;
-            const titleOnly = `${activeAdapter?.label || 'Источник'} ищет видео по названию и не выбирает серию: это может быть не S${season}E${episode}.`;
             textEl.textContent = hasOwnEpisodeList
-                ? `Выберите S${season}E${episode} в плеере источника`
-                : ((typeof window !== 'undefined' && window.PlayerLocale?.t?.('title_only_episode',
-                    { source: activeAdapter?.label || 'Источник', season, episode }, titleOnly)) || titleOnly);
+                ? say('choose_episode_in_source', 'Выберите {episode} в плеере источника', { episode: `S${season}E${episode}` })
+                : say('title_only_episode', '{source} ищет видео по названию и не выбирает серию: это может быть не S{season}E{episode}.',
+                    { source: activeAdapter?.label || say('source', 'Источник'), season, episode });
             guidanceEl.style.display = 'flex';
         } else {
             guidanceEl.style.display = 'none';
@@ -134,21 +140,78 @@ class MovieDetailsWatchActionsMethods {
         return { seasonNumber, episodeNumber };
     }
 
+    /**
+     * A film is on the page and its viewer is known: the sources are looked for at once, so that
+     * «Смотреть» finds them ready. The first film shown may be a copy or Kinopoisk's part alone; the
+     * whole record (`isWhole`) asks the sources again only when it is looked for by other data.
+     */
+    filmShown(isWhole = false) {
+        const movie = this.selectedMovie;
+        const movieId = movie?.kinopoiskId;
+        if (!movieId || !this.authVerified) return;
+        this.initPlayerRegistry();
+        if (isWhole) {
+            this.preloadAllPlayers(movieId);
+        } else {
+            void this.preloadSources(movie);
+            void this.progressService?.getProgress(movieId).catch(() => {});
+        }
+        void this.probeSourceAvailability(movieId);
+        this.startAutoplay(isWhole);
+    }
+
+    /** `autoplay=true` plays once, on the first film shown that is enough for it. */
+    startAutoplay(isWhole) {
+        const params = this.autoplayRoute;
+        if (!params) return;
+        // `&season=S&episode=E` opens that episode; without them (or with a wrong one) «Смотреть» resumes.
+        const episode = this.episodeRouteFrom(params, this.selectedMovie);
+        // An episode that is not in the copy may be newer than the copy.
+        const isInCatalogue = Boolean(episode && (this.selectedMovie.seasons?.length || this.selectedMovie.seasonsInfo?.length));
+        if (!isWhole && params.has('episode') && !isInCatalogue) return;
+        this.autoplayRoute = null;
+        void (episode ? this.playEpisodeRoute(episode) : this.handleWatchClick());
+    }
+
+    /** Answers the press at once: the position and the sources are read behind the open window. */
+    openPlayerWindow(movie) {
+        this.showVideoModal(movie);
+        this.videoModalMovie = movie;
+        this.setPlayerSourceState('loading', { message: say('watch_searching', 'Поиск источников…') });
+    }
+
     /** Plays a linked episode: from the saved position when it is that episode, unfinished; else from 0. */
     async playEpisodeRoute(route) {
-        if (!this.selectedMovie || !route) return;
-        let timestamp = 0;
-        try {
-            const progress = this.progressService ? await this.progressService.getProgress(this.selectedMovie.kinopoiskId) : null;
-            const number = value => Number(String(value ?? '').match(/\d+/)?.[0]);
-            if (progress && !progress.completed
-                && number(progress.season) === route.seasonNumber && number(progress.episode) === route.episodeNumber) {
-                timestamp = Math.max(0, Number(progress.timestamp) || 0);
-            }
-        } catch (error) {
-            console.warn('[MovieDetails] Progress for the linked episode not read; it starts from the beginning', error);
-        }
+        const movie = this.selectedMovie;
+        if (!movie || !route) return;
+        this.openPlayerWindow(movie);
+        const timestamp = await this.savedPlace(movie, route.seasonNumber, route.episodeNumber);
+        // The player was closed, or the page moved to another film, while the position was read.
+        const modal = this.getPlayerModal();
+        if (this.selectedMovie?.kinopoiskId !== movie.kinopoiskId || !(modal.isShown() || modal.isMinimized())) return;
         this.handleEpisodePlay(route.seasonNumber, route.episodeNumber, null, timestamp);
+    }
+
+    /**
+     * Where the viewer left the film, or this episode, in seconds: 0 when it is finished, when
+     * another episode is the stored one, and when the place cannot be read.
+     */
+    async savedPlace(movie, seasonNumber = null, episodeNumber = null) {
+        try {
+            const progress = await this.progressService?.getProgress(movie.kinopoiskId);
+            if (!progress) return 0;
+            if (episodeNumber == null) {
+                const state = this.getHeroWatchState(movie, progress);
+                return state.kind === 'resume-film' ? state.timestamp : 0;
+            }
+            const number = value => Number(String(value ?? '').match(/\d+/)?.[0]);
+            if (number(progress.season) !== seasonNumber || number(progress.episode) !== episodeNumber
+                || ProgressService.isWatchedThrough(progress, this.getEpisodeRuntimeSeconds(movie, seasonNumber, episodeNumber))) return 0;
+            return Math.max(0, Number(progress.timestamp) || 0);
+        } catch (error) {
+            console.warn('[MovieDetails] The saved place was not read; playback starts from the beginning', error);
+            return 0;
+        }
     }
 
     handleNextEpisodePlay(seasonNumber, episodeNumber, episodeTitle = null) {
@@ -199,10 +262,10 @@ class MovieDetailsWatchActionsMethods {
         this.updatePlayerHeaderTitle();
         this.updatePlayerNavigationControls();
 
-        // 3. Open or restore modal
-        const isMinimized = this.getPlayerModal().isMinimized();
-        if (isMinimized) {
-            this.restorePlayer();
+        // 3. Open or restore modal. An episode that starts by itself stays in the small window.
+        const modal = this.getPlayerModal();
+        if (modal.isMinimized()) {
+            if (!(selectionPayload.source === 'AUTO_NEXT' && modal.isMini?.())) this.restorePlayer();
         } else if (this.elements.videoPlayerModal.style.display === 'none' || !this.elements.videoPlayerModal.style.display) {
             this.showVideoModal(this.selectedMovie);
         }
@@ -214,102 +277,61 @@ class MovieDetailsWatchActionsMethods {
 
         // 5. If player has active source / provider, reload direct provider or preserve title-only
         if (this.activeSourceValue === MEDIA_PLAYER_TORRENT_SOURCE || this.torrentPlaybackSession) {
-            // Episode intent stays canonical: opening another episode must never
-            // keep the previous episode's torrent silently playing.
-            await this.revokeTorrentPlaybackSession();
-            await this.openTorrentPicker();
+            // The former episode stops at once and its release goes on to this one. Not waited for:
+            // the arrows stay free while the release is looked for.
+            void this.openTorrentEpisode().catch(error => console.warn('[MovieDetails] The torrent did not go on:', error));
             return;
         }
-        const activeProvider = this.playbackController?.getActiveProvider() || this.activeSource?.parserId || null;
-
-        if (activeProvider) {
-            const adapter = this.playbackController?.getAdapter(activeProvider);
-            const manuallyMountedParser = Boolean(
-                this.activePlayerId === activeProvider
-                && this.playerRegistry?.[activeProvider]?.initialized
-                && !this.playbackController?.activeMount
-            );
-            console.info('[ExFsBridgeTrace] playSelection provider boundary', {
-                provider: activeProvider,
-                adapterId: adapter?.id || null,
-                selection: selectionPayload,
-                selectionMode: typeof adapter?.getSelectionMode === 'function'
-                    ? adapter.getSelectionMode()
-                    : null,
-                manuallyMountedParser,
-                hasActiveMount: Boolean(this.playbackController?.activeMount),
-                activeContainerMatches: Boolean(adapter?.activeContainer === this.elements.videoContainer),
-                iframes: Array.from(this.elements.videoContainer?.querySelectorAll?.('iframe') || [])
-                    .map(iframe => iframe.src || iframe.getAttribute?.('src') || null)
-            });
-
-            if (manuallyMountedParser) {
-                const selectionMode = typeof adapter?.getSelectionMode === 'function'
-                    ? adapter.getSelectionMode()
-                    : 'OPAQUE';
-                let nativeSelectionApplied = false;
-                if (selectionMode === 'NATIVE_BRIDGE' && adapter) {
-                    // Legacy parser mounts do not populate adapter.activeContainer;
-                    // point the bridge at the already-mounted provider iframe.
-                    adapter.activeContainer = this.elements.videoContainer;
-                    const applyResult = typeof this.playbackController.applySelection === 'function'
-                        ? await this.playbackController.applySelection(selectionPayload)
-                        : { status: 'UNAVAILABLE' };
-                    nativeSelectionApplied = applyResult.status === 'PENDING_NATIVE_UI';
-                    if (nativeSelectionApplied) this.startPlayerFrame?.();
-                    console.log('[SeasonPickerTrace] native bridge apply result', {
-                        provider: activeProvider,
-                        requestedSeason: selectionPayload.seasonNumber,
-                        requestedEpisode: selectionPayload.episodeNumber,
-                        result: applyResult
-                    });
-                } else if (adapter?.supportsInPlaceSelection?.() === true
-                    && typeof this.playbackController?.applySelection === 'function') {
-                    // Opt-in DIRECT adapters (AnimeGo) swap the episode into the
-                    // mounted player; a declined apply falls back to a remount.
-                    adapter.activeContainer = this.elements.videoContainer;
-                    const applyResult = await this.playbackController.applySelection(selectionPayload);
-                    nativeSelectionApplied = applyResult.status === 'APPLIED';
-                    // Progress and auto-next must report the new episode.
-                    if (nativeSelectionApplied) this.bindProviderVideoTracking?.(activeProvider);
-                    console.log('[SeasonPickerTrace] in-place apply result', {
-                        provider: activeProvider,
-                        requestedSeason: selectionPayload.seasonNumber,
-                        requestedEpisode: selectionPayload.episodeNumber,
-                        result: applyResult
-                    });
-                }
-                if (!nativeSelectionApplied) {
-                    // Parser players mounted by the legacy source lifecycle already own
-                    // their discovered sources. Re-enter that lifecycle instead of
-                    // asking an adapter to mount without its parser source context.
-                    await this.changeVideoSource(`parser:${activeProvider}`);
-                }
-            } else if (adapter) {
-                const applyResult = typeof this.playbackController.applySelection === 'function'
-                    ? await this.playbackController.applySelection(selectionPayload)
-                    : { status: 'UNAVAILABLE' };
-                console.log('[SeasonPickerTrace] canonical selection apply result', {
-                    provider: activeProvider,
-                    requestedSeason: selectionPayload.seasonNumber,
-                    requestedEpisode: selectionPayload.episodeNumber,
-                    result: applyResult
-                });
-                if (!['APPLIED', 'PENDING_NATIVE_UI'].includes(applyResult.status)
-                    && adapter.supportsDirectSeasonEpisode()) {
-                    await this.playbackController.switchProvider(activeProvider, { isSwitch: true });
-                } else if (applyResult.status === 'UNAVAILABLE' && adapter.getSelectionMode?.() === 'NATIVE_BRIDGE') {
-                    // The frame declined in place (it was opened on another episode by its
-                    // address, or a failed episode left no frame): open the source again on
-                    // this one instead of leaving the last notice over a choice that did nothing.
-                    await this.changeVideoSource(`parser:${activeProvider}`);
-                }
-            }
-            this.updateSourceGuidance(activeProvider);
-        } else {
+        if (this.refuseSpecialOnline()) return;
+        const activeProvider = this.playbackController?.getActiveProvider();
+        if (!activeProvider) {
             // Player not yet mounted: trigger full initialization
-            await this.handleWatchClick();
+            await this.handleWatchClick({ keepSelection: true });
+            return;
         }
+
+        // A mounted player that can be moved to the episode stays. Any other source is opened anew
+        // on it by the page's own lifecycle, never by the adapter's mount: that one knows no
+        // retry, no other source and no metrics, so a dead video ended there.
+        const adapter = this.playbackController.getAdapter(activeProvider);
+        const isNative = adapter?.getSelectionMode?.() === 'NATIVE_BRIDGE';
+        const isMounted = this.activePlayerId === activeProvider && this.playerRegistry?.[activeProvider]?.initialized;
+        let isMoved = false;
+        if (isMounted && (isNative || adapter?.supportsInPlaceSelection?.() === true)) {
+            adapter.activeContainer = this.elements.videoContainer;
+            const version = () => this.playbackController.getSelectionContext?.().selectionVersion;
+            const applying = this.playbackController.applySelection(selectionPayload);
+            const versionAtStart = version();
+            const { status } = await applying;
+            // Another episode, another source or a closed window meanwhile: this choice is over.
+            if (version() !== versionAtStart || this.playbackController.getActiveProvider() !== activeProvider) return;
+            isMoved = status === (isNative ? 'PENDING_NATIVE_UI' : 'APPLIED');
+            if (isMoved && isNative) this.startPlayerFrame?.();
+            // Progress and auto-next must report the new episode.
+            else if (isMoved) this.bindProviderVideoTracking?.(activeProvider);
+        }
+        if (!isMoved) await this.changeVideoSource(`parser:${activeProvider}`);
+        this.updateSourceGuidance(activeProvider);
+    }
+
+    /**
+     * No online source has specials: those that take any season number play a regular episode
+     * under the special's name. The player says so instead and offers the torrents where they work.
+     */
+    refuseSpecialOnline() {
+        if (this.broadcastLock || this.playbackController?.getSelection?.()?.seasonNumber !== 0) return false;
+        if (this.torrentPlaybackSession) { // It plays the special and goes on: only the choice is refused.
+            Utils.showToast(window.PlayerLocale.t('no_special_source', {}, 'Спецвыпусков в онлайн-источниках нет.'), 'info');
+            return true;
+        }
+        this.beginSourceSwitchRequest();
+        this.unmountActivePlayer();
+        this.playbackController.close();
+        this.getPlayerSurface().clear();
+        this.watchSearching = false;
+        this.syncWatchEntry?.();
+        this.showNoWatchSource?.();
+        return true;
     }
 
     resolveWatchTarget(movie, progress = null, options = {}) {
@@ -352,7 +374,13 @@ class MovieDetailsWatchActionsMethods {
         return runtime > 0 ? Math.round(runtime * 60) : null;
     }
 
-    async handleWatchClick() {
+    /**
+     * «Смотреть» / «Продолжить»: plays what the button names, from the place it names. A choice
+     * made before the player was closed does not count any more. `keepSelection` goes on with the
+     * current one (an episode picked on the page, a new search for sources); `fromStart` is a
+     * film's «С начала».
+     */
+    async handleWatchClick({ keepSelection = false, fromStart = false } = {}) {
         if (!this.selectedMovie) return;
         if (this.proPlayerEnabled) {
             this.watchSourceRun = window.WatchSourcePolicy.createRun(this.selectedMovie.kinopoiskId);
@@ -366,12 +394,11 @@ class MovieDetailsWatchActionsMethods {
             ? isSeriesMedia(movie)
             : Boolean(movie.isSeries || (movie.type && ['tv-series', 'mini-series', 'animated-series', 'tv', 'series', 'tv_series', 'tv-show'].includes(String(movie.type).toLowerCase().replace(/_/g, '-'))) || (Array.isArray(movie.seasons) && movie.seasons.length > 0) || (Array.isArray(movie.seasonsInfo) && movie.seasonsInfo.length > 0)));
         
-        const existingSelection = this.playbackController?.getSelection();
-        const hasExplicitSelection = Boolean(existingSelection && (
-            existingSelection.seasonNumber != null ||
-            existingSelection.episodeNumber != null ||
-            (existingSelection.source && existingSelection.source !== 'HERO_WATCH')
-        ));
+        // The programme of «Эфир» and a watch room set the place themselves.
+        const isBroadcast = Boolean(this.broadcastLock || this.broadcastEpisode);
+        const isRoomGuest = Boolean(this.watchRoomController?.room
+            && !['owner', 'controller'].includes(this.watchRoomController.role));
+        let kept = keepSelection || isBroadcast ? this.playbackController?.getSelection() : null;
 
         // Check if player is already active for this movie (minimized) before any async lookup
         if (this.videoModalMovie && this.videoModalMovie.kinopoiskId === movie.kinopoiskId) {
@@ -383,14 +410,16 @@ class MovieDetailsWatchActionsMethods {
             }
         }
 
-        // Open the modal immediately so clicking «Смотреть» never feels frozen
-        // while cloud progress lookup (up to 2.5s) or source discovery runs.
-        this.showVideoModal(movie);
-        this.videoModalMovie = movie;
-        this.setPlayerSourceState('loading', { message: 'Поиск источников…' });
+        this.openPlayerWindow(movie);
+        // Closing the window ends this press: «Смотреть» may have been pressed again since.
+        const press = this.watchActivationPending;
+        const isOver = () => this.watchActivationPending !== press || this.selectedMovie?.kinopoiskId !== movie.kinopoiskId;
+        const selectionVersion = () => this.playbackController?.getSelectionContext?.().selectionVersion;
+        const versionAtPress = selectionVersion();
+        if (!keepSelection && !fromStart) this.pendingPlaybackRestart = null;
 
         let target = null;
-        if (!hasExplicitSelection && isSeries) {
+        if (!kept && !isBroadcast) {
             let progress = null;
             if (this.progressService) {
                 try {
@@ -399,11 +428,28 @@ class MovieDetailsWatchActionsMethods {
                     console.warn('[MovieDetails] Failed to load progress for watch target:', e);
                 }
             }
-            if (this.selectedMovie?.kinopoiskId !== movie.kinopoiskId) return;
-            target = this.resolveWatchTarget(movie, progress);
+            if (isOver()) return;
+            let startsOver;
+            if (isSeries) {
+                target = this.resolveWatchTarget(movie, progress);
+                // What follows a finished episode is decided by the whole record: a copy may be older than the next one.
+                if (target && !['NEW_SERIES', 'RESUME_IN_PROGRESS'].includes(target.reason)) {
+                    await Promise.race([this.wholeFilm, new Promise(resolve => setTimeout(resolve, WHOLE_FILM_WAIT_MS))]);
+                    if (isOver()) return;
+                    target = this.resolveWatchTarget(this.selectedMovie, progress);
+                }
+                startsOver = ['NEXT_NOT_RELEASED', 'FINAL_EPISODE_COMPLETED'].includes(target?.reason);
+            } else {
+                target = { initialTimestamp: fromStart || isRoomGuest ? 0 : this.getHeroWatchState(movie, progress).timestamp };
+                startsOver = !target.initialTimestamp && !isRoomGuest && progress?.timestamp >= MovieDetailsManager.HERO_RESUME_MIN_S;
+            }
+            // An episode picked in the open window while the place was read.
+            if (selectionVersion() !== versionAtPress) kept = this.playbackController.getSelection();
+            // Watched to the end: the source must not go back to the place it remembers itself.
+            else if (startsOver) this.requestPlaybackRestart(movie, target);
         }
 
-        const selectionPayload = hasExplicitSelection ? existingSelection : {
+        const selectionPayload = kept || {
             kinopoiskId: movie.kinopoiskId,
             tmdbId: movie.tmdbId || null,
             imdbId: movie.externalId?.imdb || movie.imdbId || null,
@@ -422,6 +468,7 @@ class MovieDetailsWatchActionsMethods {
         }
 
         this.updatePlayerHeaderTitle();
+        if (this.refuseSpecialOnline()) return;
 
         // Prefer custom (native video) players for preload mount; skip iframe-only parsers
         const initializedCustomParser = Object.keys(this.playerRegistry).find(parserId => {
@@ -739,11 +786,11 @@ class MovieDetailsWatchActionsMethods {
                     ? Math.min(1, action.timestamp / Number(progress.duration)) : 0
             };
         }
-        if (progress.completed || progress.season != null || progress.episode != null) return watch;
+        if (progress.season != null || progress.episode != null) return watch;
         const timestamp = Math.floor(Number(progress.timestamp) || 0);
-        const duration = Number(progress.duration) || 0;
-        // Near the end is finished: the next «Смотреть» starts over.
-        if (timestamp < minimum || (duration > 0 && timestamp >= duration - minimum)) return watch;
+        const duration = Number(progress.duration) || (Number(movie.movieLength || movie.duration) || 0) * 60;
+        // In the credits it is finished: the next «Смотреть» starts over.
+        if (timestamp < minimum || ProgressService.isFilmOver(progress, duration)) return watch;
         return {
             kind: 'resume-film',
             label: i18n.get('movie_details.continue_action'),
@@ -777,7 +824,7 @@ class MovieDetailsWatchActionsMethods {
                                 <span class="watch-movie-label">${this.escapeHtml(state.label)}</span>
                                 <span class="watch-movie-progress" style="--watch-progress: ${percent}%" aria-hidden="true"${percent > 0 ? '' : ' hidden'}></span>
                             </button>
-                            <button type="button" class="btn btn-primary hero-download-btn" data-action="hero-torrent" aria-label="Скачать: выбрать торрент-раздачу" title="Скачать" hidden>
+                            <button type="button" class="btn btn-primary hero-download-btn" data-action="hero-torrent" hidden>
                                 <span class="btn-icon"><svg data-icon="DOWNLOADS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 13V15A2 2 0 0 0 5 17H15A2 2 0 0 0 17 15V13"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 2H11V7H13.6C14.4 7 14.8 7.9 14.2 8.5L10.7 12.2C10.3 12.6 9.7 12.6 9.3 12.2L5.8 8.5C5.2 7.9 5.6 7 6.4 7H9Z"/></svg></span>
                                 <span class="hero-download-label"></span>
                             </button>
@@ -846,20 +893,25 @@ class MovieDetailsWatchActionsMethods {
         const movie = this.selectedMovie;
         if (!movie) return;
         const state = this.getHeroWatchState(movie);
-        this.pendingPlaybackRestart = {
-            kinopoiskId: String(movie.kinopoiskId),
-            seasonNumber: state.seasonNumber ?? null,
-            episodeNumber: state.episodeNumber ?? null,
-            expiresAt: Date.now() + 60000
-        };
+        this.requestPlaybackRestart(movie, state);
         if (state.kind === 'resume-episode') {
             this.handleEpisodePlay(state.seasonNumber, state.episodeNumber, state.episodeTitle, 0);
             if (this.hasMountedPlayerFor(movie)) this.restartPlaybackFromBeginning();
             return;
         }
         const wasMounted = this.hasMountedPlayerFor(movie);
-        void this.handleWatchClick();
+        void this.handleWatchClick({ fromStart: true });
         if (wasMounted) this.restartPlaybackFromBeginning();
+    }
+
+    /** The next player of this title starts at 0 and drops its own saved place (takePendingPlaybackRestart). */
+    requestPlaybackRestart(movie, episode = null) {
+        this.pendingPlaybackRestart = {
+            kinopoiskId: String(movie.kinopoiskId),
+            seasonNumber: episode?.seasonNumber ?? null,
+            episodeNumber: episode?.episodeNumber ?? null,
+            expiresAt: Date.now() + 60000
+        };
     }
 
     hasMountedPlayerFor(movie) {
@@ -910,10 +962,7 @@ class MovieDetailsWatchActionsMethods {
         }
         // The position the frame reports next is the new one; until then nothing
         // carries the old start into a provider switch.
-        if (this.playbackController?.currentSelection) {
-            this.playbackController.currentSelection.initialTimestamp = 0;
-            this.playbackController.currentTimestamp = 0;
-        }
+        this.playbackController?.forgetPosition?.();
     }
 
     /**
@@ -972,7 +1021,9 @@ class MovieDetailsWatchActionsMethods {
         if (seasonNum == null || episodeNum == null) return '';
 
         const airDateStr = movie.nextEpisode.airDate ? this.formatEpisodeDate(movie.nextEpisode.airDate) : '';
-        const title = movie.nextEpisode.name ? String(movie.nextEpisode.name).trim() : '';
+        // «Эпизод 7» says no more than the code beside it.
+        const name = String(movie.nextEpisode.name || '').trim();
+        const title = this.isBareEpisodeName(name) ? '' : name;
         const runtime = movie.nextEpisode.runtime ? i18n.get('movie_details.episode_runtime').replace('{minutes}', movie.nextEpisode.runtime) : '';
         const isPlayable = this.isEpisodePlayableByDate(movie.nextEpisode);
         const code = this.getEpisodeCode(seasonNum, episodeNum);
@@ -1036,15 +1087,15 @@ class MovieDetailsWatchActionsMethods {
     patchDynamicSeriesUI(freshMovie) {
         if (!freshMovie) return;
 
+        this.settleEpisodeDates?.(freshMovie);
         this.patchHeroEpisodeCard(freshMovie);
 
         // Patch metadata independently of the progress-owned hero card.
-        if (freshMovie.status) {
-            const statusValEl = document.querySelector('.meta-item-status .meta-value');
-            if (statusValEl) {
-                statusValEl.textContent = this.translateStatus(freshMovie.status);
-                statusValEl.className = `meta-value status-badge status-badge--${this.getStatusBadgeClass(freshMovie.status)}`;
-            }
+        const status = this.translateStatus(freshMovie.status);
+        const statusValEl = document.querySelector('.meta-item-status .meta-value');
+        if (status && statusValEl) {
+            statusValEl.textContent = status;
+            statusValEl.className = `meta-value status-badge status-badge--${this.getStatusBadgeClass(freshMovie.status)}`;
         }
         const isSeries = this.isSeriesMovie(freshMovie);
         if (isSeries) {
@@ -1057,26 +1108,18 @@ class MovieDetailsWatchActionsMethods {
     patchSeriesFacts(movie) {
         const root = this.elements?.movieDetailsContainer;
         if (!root?.querySelector) return;
-        const set = (selector, value) => {
-            const node = root.querySelector(selector);
-            if (node && value) node.textContent = value;
-        };
-        set('.hero-media-type-badge', this.getSeriesTypeLabel(movie, this.getMediaTypeBadge(movie).label));
-        set('.meta-item--seasons .meta-value', this.getSeriesCountLabel(movie));
-        const release = root.querySelector('[data-meta-group="release"]');
-        if (!release) return;
-        for (const [kind, key, episode] of [['last-episode', 'last_episode', movie.lastEpisode], ['next-episode', 'next_episode', movie.nextEpisode]]) {
-            const value = this.renderEpisodeDateValue(episode, movie);
-            const row = release.querySelector(`.meta-item--${kind}`);
-            if (!value) row?.remove();
-            else if (row) row.querySelector('.meta-value').innerHTML = value;
-            else {
-                const html = `<div class="meta-item meta-item--${kind}"><span class="meta-label">${this.metaLabel(`movie_details.meta.${key}`)}</span><span class="meta-value">${value}</span></div>`;
-                const finance = release.querySelector('.meta-item--finance');
-                if (finance) finance.insertAdjacentHTML('beforebegin', html);
-                else release.insertAdjacentHTML('beforeend', html);
-                release.hidden = false;
-            }
+        const badge = root.querySelector('.hero-media-type-badge');
+        if (badge) badge.textContent = this.getSeriesTypeLabel(movie, this.getMediaTypeBadge(movie).label);
+        const counts = this.escapeHtml(this.getSeriesCountLabel(movie));
+        for (const [kind, value] of [
+            ...(counts ? [['seasons', counts]] : []),
+            ['last-episode', this.renderEpisodeDateValue(movie.lastEpisode, movie)],
+            ['next-episode', this.renderEpisodeDateValue(movie.nextEpisode, movie)]
+        ]) {
+            const row = root.querySelector(`.meta-item--${kind}`);
+            if (!row) continue;
+            row.lastElementChild.innerHTML = value;
+            row.hidden = !value;
         }
     }
 

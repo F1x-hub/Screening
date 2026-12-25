@@ -4,6 +4,7 @@ import { getRatingIconMarkup } from '../../shared/components/RatingIcons.js';
 import { CustomDatePicker, CustomTimePicker } from '../../shared/components/CustomDateTimePicker.js';
 import { playAnnounceStamp, blobToStampImage, announceStampLayer } from './announce-stamp/AnnounceStampScene.js';
 import { runAnnounce } from './announce-stamp/announceFlow.js';
+import { repaintRows } from '../../shared/utils/repaint.js';
 
 function createAppError(code, options = {}) {
     const ErrorCtor = globalThis.AppError;
@@ -36,11 +37,12 @@ const MEDIA_PLAYER_TORRENT_SOURCE = 'mediaplayer:torrent';
 class MovieDetailsManager {
     // Mirrors the shortcuts content-scripts/player-cleaner.js handles in the frame.
     static PLAYER_SHORTCUT_KEYS = new Set([' ', 'k', 'j', 'l', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'f', 'm', 'c', 'n', 's', 'e', '<', '>', '?']);
-    /** A letter shortcut by its key on the keyboard, so it works in the Russian layout too. */
+    /** By the key's place on the keyboard, so it works in the Russian layout too, which has no < and > at all. */
     static playerShortcutKey(event) {
-        const letter = /^Key([A-Z])$/.exec(String(event?.code || ''))?.[1]?.toLowerCase();
+        const code = String(event?.code || '');
+        const letter = /^Key([A-Z])$/.exec(code)?.[1]?.toLowerCase();
         if (letter && MovieDetailsManager.PLAYER_SHORTCUT_KEYS.has(letter) && !event.shiftKey) return letter;
-        return String(event?.key || '').toLowerCase();
+        return (event?.shiftKey && { Comma: '<', Period: '>', Slash: '?' }[code]) || String(event?.key || '').toLowerCase();
     }
 
     constructor() {
@@ -53,6 +55,10 @@ class MovieDetailsManager {
         this.pageGeneration = 0;
         this.activePageContext = null;
         this.currentUser = null;
+        // The account whose sign-in this browser keeps, and what it keeps of the film for that account.
+        this.savedUid = null;
+        this.keptState = null;
+        this.keptPlace = null;
         this.commentReactionSummaries = new Map();
         this.commentUserReactions = new Map();
         this.commentReactionPending = new Set();
@@ -80,7 +86,8 @@ class MovieDetailsManager {
         this.progressService = new ProgressService();
         this.episodeHistoryService = typeof EpisodeHistoryService !== 'undefined' ? new EpisodeHistoryService() : null;
         this.currentEpisodeHistory = {};
-        this.availableCollections = [];
+        this.bookmarkChanges = 0; // counts the viewer's own changes of the bookmark
+        this.ratingChanges = 0; // and of the rating
 
         // Admin status — default false; will be overridden by cached value immediately
         // and then confirmed (and re-cached) once Firebase auth resolves.
@@ -89,11 +96,8 @@ class MovieDetailsManager {
         // UI State Manager
         this.page = Utils.createPageStateManager({
             loader: document.getElementById('loadingState'),
-            errorScreen: document.getElementById('errorState'),
-            errorMessage: document.getElementById('errorMessage'),
             contentContainer: document.getElementById('movieDetailsContainer'),
-            onRetry: () => this.handleLoadRetry(),
-            onBack: () => this.goBackToSearch()
+            onRetry: () => this.handleLoadRetry()
         });
         
         // Video player state
@@ -101,7 +105,6 @@ class MovieDetailsManager {
         this.currentVideoUrl = '';
         this.currentSources = [];
         this.currentHls = null;
-        this.hlsPlaybackState = '';
         this.mediaPlayerService = typeof MediaPlayerService !== 'undefined' ? new MediaPlayerService() : null;
         this.mediaPlayerReady = false;
         this.mediaPlayerSetupState = { enabled: false, status: 'disabled', installPath: '' };
@@ -114,11 +117,11 @@ class MovieDetailsManager {
         this.latestTorrentPlaybackProgress = { state: 'starting' };
         this.torrentProgressTimer = null;
         this.torrentPlaybackVideo = null;
-        this.torrentPlaybackVideoCleanup = null;
         this.torrentPlaybackStartTimer = null;
-        this.torrentPlaybackAvailableDurationSeconds = null;
-        this.torrentHasPlaybackSnapshot = false;
-        this.torrentActiveContext = null;
+        this.torrentActiveContext = null; // the release being played or started, and its episode
+        this.torrentFollowed = null; // the release of the former episode while it is looked for in the list
+        this.torrentPanelKey = null; // the film or episode the panel was opened for
+        this.torrentNextList = null; // releases found quietly near the end of an episode
         this.torrentPanelTab = 'sources';
         this.torrentDownloads = [];
         this.torrentDownloadTimer = null;
@@ -151,6 +154,8 @@ class MovieDetailsManager {
         // or foreign iframe.
         this.unavailableProviderIds = new Set();
         this.preloadTimeout = null;
+        this.autoplayRoute = null; // the address of `autoplay=true` until the player has been started
+        this.wholeFilm = null; // settles when the current load of the film has ended
         this.sourceSwitchRequestId = 0;
         this.sourceLifecycleWatcher = null;
         this.watchRoomStatusTimer = null;
@@ -226,6 +231,7 @@ class MovieDetailsManager {
                     this.playSelection(targetSelection);
                 },
                 resolveNextEpisode: (m, s, d, o) => this.resolveAdjacentEpisode(m, s, d, o),
+                onChange: () => this.syncCinemaMiniBar(),
                 elements: {
                     promptEl: this.elements.playerAutoNextPrompt,
                     countdownTextEl: this.elements.playerAutoNextCountdown,
@@ -237,7 +243,14 @@ class MovieDetailsManager {
             : null;
 
         if (this.playbackController && this.autoNextCoordinator) {
-            this.playbackController.subscribeEnded((event) => {
+            this.playbackController.subscribeEnded(async (event) => {
+                // «Титры» of the player's settings, «Следующая серия сама» under the episodes.
+                const skip = window.PlayerSkipControls;
+                const prefs = await skip?.readPrefs?.().catch(() => skip.DEFAULT_PREFS);
+                if (prefs?.credits === 'off') return;
+                // Closed, or something else was started while the setting was read.
+                if (event.token !== this.playbackController.mountRequestId
+                    || !this.playbackController.getRuntimeState().isEnded) return;
                 if (this.autoNextCoordinator && this.selectedMovie) {
                     const loadedEpisodes = this.currentEpisodes || null;
                     const loadedSeasonNumber = this.selectedSeasonNumber || null;
@@ -247,6 +260,7 @@ class MovieDetailsManager {
                         runtime: event.runtime,
                         adapter: this.playbackController.getAdapter(event.selection?.providerId),
                         mountToken: event.token,
+                        countdown: prefs?.credits !== 'button',
                         options: {
                             loadedEpisodes,
                             loadedSeasonNumber,
@@ -280,8 +294,9 @@ class MovieDetailsManager {
         this.franchiseLoadedForMovieId = null;
         this.franchiseState = { movieId: null, status: 'idle', data: null };
         this.franchiseObserver = null;
-        // The viewer's marks for the history cards, read once per title.
+        // The viewer's marks for the cards of «вся история», read once per title, and of «Похожие».
         this.historyMarks = null;
+        this.similarMarks = null;
         this.trailerService = new TrailerParsingService();
         this.seasonsService = new SeasonsParsingService();
         this.skipSegmentsService = null; // Lazy-loaded on the player's first request
@@ -299,7 +314,12 @@ class MovieDetailsManager {
         // Embedded mode: when loaded inside a site's page via iframe
         const urlParams = new URLSearchParams(window.location.search);
         this.isEmbedded = urlParams.get('embedded') === 'true';
-        this.pendingReviewRatingId = urlParams.get('reviewId');
+        // What «Back» returns to: the open tab at the same place. The first render takes it.
+        const left = this.isEmbedded ? {} : Utils.keepPlace(() => ({ tab: this.captureRenderedView()?.tab }));
+        this.leftView = 'y' in left ? left : null;
+        // The review to open or the rating to show, on the first visit only: «Back» has a place of its own.
+        this.pendingReviewRatingId = this.leftView ? null : urlParams.get('reviewId');
+        this.askedRatingId = this.leftView ? null : urlParams.get('ratingId');
         this.perf = window.MovieDetailsPerf || null;
         this.perf?.start({ movieId: urlParams.get('movieId') });
 
@@ -357,11 +377,7 @@ class MovieDetailsManager {
             // Page containers
             movieDetailsContainer: document.getElementById('movieDetailsContainer'),
             loadingState: document.getElementById('loadingState'),
-            errorState: document.getElementById('errorState'),
             movieAtmosphere: document.getElementById('movieAtmosphere'),
-            errorMessage: document.getElementById('errorMessage'),
-            retryLoadBtn: document.getElementById('retryLoadBtn'),
-            backToSearchBtn: document.getElementById('backToSearchBtn'),
             
             // Review reader (the rating dialog is the shared RatingDialog)
             reviewReaderModal: document.getElementById('reviewReaderModal'),
@@ -406,7 +422,6 @@ class MovieDetailsManager {
             torrentDownloadLibrary: document.getElementById('torrentDownloadLibrary'),
             torrentDownloadList: document.getElementById('torrentDownloadList'),
             torrentSourceCloseBtn: document.getElementById('torrentSourceCloseBtn'),
-            torrentPlaybackStatus: document.getElementById('torrentPlaybackStatus'),
             createWatchRoomBtn: document.getElementById('createWatchRoomBtn'),
             joinWatchRoomBtn: document.getElementById('joinWatchRoomBtn'),
             copyWatchRoomCodeBtn: document.getElementById('copyWatchRoomCodeBtn'),
@@ -444,6 +459,7 @@ class MovieDetailsManager {
             watchRoomPanelHint: document.getElementById('watchRoomPanelHint'),
             watchRoomPanelTitle: document.getElementById('watchRoomPanelTitle'),
             playerStage: document.getElementById('playerStage'),
+            playerTopBar: document.getElementById('playerTopBar'),
             watchRoomStatus: document.getElementById('watchRoomStatus'),
 
             // Auto-Next Prompt Overlay (Phase 3G)
@@ -473,16 +489,6 @@ class MovieDetailsManager {
     setupEventListeners() {
         this.bindPlayerShortcutForwarding();
 
-        // Retry button
-        if (this.elements.retryLoadBtn) {
-            this.elements.retryLoadBtn.addEventListener('click', () => this.handleLoadRetry());
-        }
-
-        // Back button
-        if (this.elements.backToSearchBtn) {
-            this.elements.backToSearchBtn.addEventListener('click', () => this.goBackToSearch());
-        }
-        
         if (this.elements.reviewReaderClose) {
             this.elements.reviewReaderClose.addEventListener('click', () => this.closeReviewReader());
         }
@@ -524,6 +530,14 @@ class MovieDetailsManager {
         if (this.elements.minimizeVideoBtn) {
             this.elements.minimizeVideoBtn.addEventListener('click', () => this.toggleMiniPlayer());
         }
+        if (this.elements.playerTopBar) {
+            // A press on the title bar takes the place of the settings open inside the player.
+            this.elements.playerTopBar.addEventListener('click', () => this.closePlayerMenu(), true);
+            // Which button Tab has reached: only that one gets the focus back after Esc (leavePlayerList).
+            this.elements.playerTopBar.addEventListener('focusin', ({ target }) => {
+                if (!this.getOpenPlayerList()) this.tabbedListButton = target.matches(':focus-visible') ? target : null;
+            });
+        }
         if (this.elements.watchRoomControls) {
             // Capture the action before a stale page-level listener can handle
             // the same click as a different room action after an extension reload.
@@ -538,16 +552,6 @@ class MovieDetailsManager {
                 const panel = this.elements.watchRoomControls;
                 if (!panel || panel.hidden || panel.contains(event.target) || this.elements.watchRoomTogetherBtn.contains(event.target)) return;
                 this.toggleWatchRoomPanel(false);
-            });
-            this.elements.watchRoomControls?.addEventListener('keydown', (event) => {
-                if (event.key !== 'Escape') return;
-                // The page's dialog stack listens further up and would close the player too.
-                event.preventDefault();
-                event.stopPropagation();
-                if (!this.closeWatchRoomInvite({ restoreFocus: true })) {
-                    this.toggleWatchRoomPanel(false);
-                    this.elements.watchRoomTogetherBtn.focus();
-                }
             });
         }
         if (this.elements.watchRoomInvitePopover) {
@@ -564,7 +568,7 @@ class MovieDetailsManager {
                 // A new source starts with the title bar shown; its player hides it again
                 // (PLAYER_CONTROLS_VISIBILITY), a frame without our controls never does.
                 if (this.elements.videoContainer.getAttribute('data-source-state') !== 'ready') {
-                    this.elements.playerStage?.classList.remove('is-quiet');
+                    this.elements.playerStage?.classList.remove('is-quiet', 'has-player-menu');
                 }
                 // A ready player is the earliest moment a saved watch room
                 // can be rejoined after a reload or an invite hand-off.
@@ -630,13 +634,11 @@ class MovieDetailsManager {
             });
         }
         if (this.elements.torrentSourceCloseBtn) {
-            this.elements.torrentSourceCloseBtn.addEventListener('click', () => this.closeTorrentPicker());
+            this.elements.torrentSourceCloseBtn.addEventListener('click', () => this.leaveTorrentPanel());
         }
         if (this.elements.torrentSourceControls) {
             const qualityChoices = this.elements.torrentSourceControls.querySelector('.torrent-source-controls__filters');
-            window.FilterChoice?.enhanceSingleGroup(qualityChoices, {
-                selector: '[data-quality-filter]', label: 'Фильтр качества'
-            });
+            window.FilterChoice?.enhanceSingleGroup(qualityChoices, { selector: '[data-quality-filter]' });
             this.elements.torrentSourceControls.addEventListener('click', (event) => {
                 const chip = event.target.closest('[data-quality-filter]');
                 if (!chip) return;
@@ -697,6 +699,10 @@ class MovieDetailsManager {
                     void this.searchTorrentSources();
                     return;
                 }
+                if (event.target.closest('[data-torrent-others]')) {
+                    this.toggleOtherTorrents();
+                    return;
+                }
                 if (event.target.closest('[data-torrent-reset-filters]')) {
                     this.resetTorrentFilters();
                     return;
@@ -705,6 +711,10 @@ class MovieDetailsManager {
                 const view = event.target.closest('[data-torrent-view]');
                 if (view) {
                     this.setTorrentPanelView(view.getAttribute('data-torrent-view'), { tab: view.getAttribute('data-torrent-view-tab') });
+                    return;
+                }
+                if (event.target.closest('[data-torrent-prep-start]')) {
+                    this.startTorrentFromBeginning();
                     return;
                 }
                 if (event.target.closest('[data-torrent-prep-other]')) {
@@ -748,7 +758,7 @@ class MovieDetailsManager {
         // A saved rating can move the film to «Просмотрено» (RatingService.applyBookmarkRule).
         window.addEventListener('bookmarks:changed', event => {
             const id = Number(event.detail?.movieId);
-            if (id && id === Number(this.selectedMovie?.kinopoiskId)) void this.updateButtonStates();
+            if (this.isPageFilm(id)) void this.refreshBookmark();
         });
         this.registerModalLayers();
 
@@ -779,8 +789,7 @@ class MovieDetailsManager {
             }
         }
 
-        // Tab navigation & Menu delegation
-        Utils.bindTabsAndMenus(document);
+        Utils.bindTabs(document);
 
         // WAI-ARIA tabs: arrows/Home/End move between visible, enabled tabs.
         // Scoped to the content container; document-level keys belong to ModalStack.
@@ -799,6 +808,9 @@ class MovieDetailsManager {
             tabs[nextIndex].click();
         });
 
+        // Statuses, the heart and collections: the film's own ⋮ menu and the card menus of «Похожие».
+        this.cardActions = this.createCardActions().bind(this.elements.movieDetailsContainer);
+
         // Action buttons delegation (click keeps Enter/Space activation working)
         document.addEventListener('click', (e) => {
             // If it's not a left click, let the browser handle it (e.g. middle click for new tab)
@@ -810,32 +822,25 @@ class MovieDetailsManager {
             const action = actionBtn.getAttribute('data-action');
             const movieId = actionBtn.getAttribute('data-movie-id');
             const ratingId = actionBtn.getAttribute('data-rating-id');
-            const currentStatus = actionBtn.getAttribute('data-is-favorite') === 'true';
-            
-            if (action === 'toggle-favorite' && movieId) {
-                this.toggleFavorite(ratingId, currentStatus, actionBtn, movieId);
-            } else if (action === 'toggle-watching' && movieId) {
-                this.handleWatchingToggle(movieId, actionBtn);
-            } else if (action === 'toggle-watched' && movieId) {
-                this.handleWatchedToggle(movieId, actionBtn);
-            } else if (action === 'toggle-watchlist' && movieId) {
-                this.handleWatchlistToggle(movieId, actionBtn);
-            } else if (action === 'add-to-random-pool' && movieId) {
+
+            if (action === 'add-to-random-pool' && movieId) {
                 this.handleAddToRandomPool(movieId, actionBtn);
             } else if (action === 'force-refresh-movie' && movieId) {
-                this.closeOpenMenus();
                 this.handleForceRefreshMovie(movieId);
-            } else if (action === 'toggle-collection' && movieId) {
-                const collectionId = actionBtn.getAttribute('data-collection-id');
-                if (collectionId) this.handleToggleCollection(movieId, collectionId, actionBtn);
             } else if (action === 'edit-user-rating' || (action === 'edit' && ratingId)) {
-                this.closeOpenMenus();
                 this.showRatingModal(this.selectedMovie);
             } else if (action === 'delete-user-rating' || (action === 'delete' && ratingId)) {
-                this.closeOpenMenus();
                 this.deleteUserRating(ratingId);
+            } else if (action === 'show-viewers-ratings') {
+                this.showViewersRatings();
             } else if (action === 'read-rating-review' && ratingId) {
                 this.openReviewReaderByRatingId(ratingId);
+            } else if (action === 'open-cast') {
+                const tab = document.getElementById('tab-btn-actors');
+                tab.click();
+                tab.focus();
+            } else if (action === 'toggle-finance') {
+                this.toggleRegion(actionBtn);
             } else if (action === 'toggle-production-companies') {
                 this.toggleProductionCompanies(actionBtn);
             } else if (action === 'episode-rating-choice') {
@@ -912,23 +917,11 @@ class MovieDetailsManager {
         document.addEventListener('click', (e) => {
             const crewBtn = e.target.closest('[data-action="toggle-crew"]');
             if (crewBtn) {
-                e.preventDefault();
-                const isExpanded = crewBtn.getAttribute('aria-expanded') === 'true';
-                const targetId = crewBtn.getAttribute('aria-controls');
-                const targetEl = targetId ? document.getElementById(targetId) : null;
-                if (targetEl) {
-                    const nextExpanded = !isExpanded;
-                    crewBtn.setAttribute('aria-expanded', String(nextExpanded));
-                    if (nextExpanded) {
-                        targetEl.removeAttribute('hidden');
-                    } else {
-                        targetEl.setAttribute('hidden', '');
-                    }
-                    try {
-                        localStorage.setItem('movie_details_crew_expanded', String(nextExpanded));
-                    } catch (err) {
-                        console.warn('[MovieDetails] Failed to save crew expanded state:', err);
-                    }
+                const isOpen = this.toggleRegion(crewBtn);
+                try {
+                    localStorage.setItem('movie_details_crew_expanded', String(isOpen));
+                } catch (err) {
+                    console.warn('[MovieDetails] Failed to save crew expanded state:', err);
                 }
             }
 
@@ -1002,6 +995,8 @@ class MovieDetailsManager {
             if (!e.target || typeof e.target.closest !== 'function') return;
             const watchBtn = e.target.closest('.watch-movie-btn');
             if (watchBtn && this.selectedMovie) {
+                // The press then finds the place to continue from already read.
+                void this.progressService.getProgress(this.selectedMovie.kinopoiskId).catch(() => {});
                 if (this.preloadTimeout) {
                     clearTimeout(this.preloadTimeout);
                 }
@@ -1077,7 +1072,9 @@ class MovieDetailsManager {
         // Firestore writes per viewer), and don't let Esc close the only thing on screen.
         if (this.progressService) this.progressService.saveProgress = async () => {};
         window.addEventListener('keydown', event => {
-            if (event.key === 'Escape') { event.stopImmediatePropagation(); event.preventDefault(); }
+            if (event.key !== 'Escape') return;
+            event.stopImmediatePropagation(); event.preventDefault();
+            this.closeTopLayer();
         }, true);
 
         let lastState = null;
@@ -1177,7 +1174,9 @@ class MovieDetailsManager {
         const adapter = this.playbackController?.getAdapter(providerId);
         const available = this.playbackController?.canPlayBroadcastProvider(adapter) === true;
         if (!available && report) this.setPlayerSourceState('unavailable', {
-            message: `Источник не может подтвердить серию S${this.broadcastEpisode.seasonNumber}E${this.broadcastEpisode.episodeNumber} из программы эфира.`
+            message: window.PlayerLocale.t('broadcast_episode_unavailable',
+                { episode: `S${this.broadcastEpisode.seasonNumber}E${this.broadcastEpisode.episodeNumber}` },
+                'Источник не может подтвердить серию {episode} из программы эфира.')
         });
         return available;
     }
@@ -1228,7 +1227,8 @@ class MovieDetailsManager {
             if (applied === true) this.broadcastConfirmedSelection = { iframe, requestId, providerId, identity, loadGeneration };
             if (applied !== true) {
                 this.unmountActivePlayer();
-                this.setPlayerSourceState('unavailable', { message: 'Источник не подтвердил серию из программы эфира.' });
+                this.setPlayerSourceState('unavailable', { message: window.PlayerLocale.t('broadcast_episode_unconfirmed', {},
+                    'Источник не подтвердил серию из программы эфира.') });
             }
             this.broadcastLock?.forward();
             return applied === true;
@@ -1249,12 +1249,13 @@ class MovieDetailsManager {
         const autoplay = urlParams.get('autoplay') === 'true';
         // The Downloads page opens one saved torrent copy here.
         this.pendingTorrentDownloadRoute = this.takeTorrentDownloadRoute?.(urlParams) ?? null;
+        this.autoplayRoute = autoplay && !this.pendingTorrentDownloadRoute ? urlParams : null;
         // «Эфир» embeds this page as a locked, player-only broadcast tied to the channel clock.
         const broadcastStart = Number.parseInt(urlParams.get('broadcastStart') || '', 10);
         if (this.isEmbedded && Number.isSafeInteger(broadcastStart) && broadcastStart > 0) {
             this.startBroadcastLock();
             if (!this.configureBroadcastEpisode(urlParams, movieId)) {
-                this.renderPlayerPlaceholder('В программе эфира указана некорректная серия.');
+                this.renderPlayerPlaceholder(i18n.get('movie_details.broadcast_episode_error'));
                 return;
             }
         }
@@ -1272,33 +1273,17 @@ class MovieDetailsManager {
             }
         }
 
-        // Embedded mode adjustments
-        if (this.isEmbedded) {
-            // Hide back button in embedded mode
-            if (this.elements.backToSearchBtn) {
-                this.elements.backToSearchBtn.style.display = 'none';
-            }
-        }
-
-        // 1. Read cached admin status BEFORE first paint so the announce button
-        //    appears immediately without a second re-render.
-        try {
-            const stored = await chrome.storage.local.get('cached_is_admin');
-            if (stored.cached_is_admin === true) {
-                this.isAdmin = true;
-                console.log('[admin] Loaded isAdmin=true from storage cache');
-            }
-        } catch (e) {
-            console.warn('[admin] Could not read cached isAdmin:', e);
-        }
-
-        this.perf?.mark('md:admin-cache-ready');
-
-        // Auth and browser-local cache lookup start together after the
-        // FirebaseManager exists. The cache path never invokes provider APIs.
         if (!window.firebaseManager) {
             await this.waitForFirebaseManager();
         }
+
+        // Whose page this is goes into the first frame, the admin's announce button included: Firebase
+        // confirms a saved sign-in over the network, and nothing of the page changes when it does.
+        [this.savedUid, this.isAdmin] = await Promise.all([
+            firebaseManager.savedUserId(),
+            chrome.storage.local.get('cached_is_admin').then(stored => stored.cached_is_admin === true, () => false)
+        ]);
+        this.perf?.mark('md:admin-cache-ready');
 
         // Clear all scoped movie caches only after FirebaseManager is ready.
         // This keeps the instant snapshot, local movie cache, and reverse
@@ -1307,43 +1292,32 @@ class MovieDetailsManager {
             await this.clearMovieCacheForMovie(movieId);
             const cleanUrl = new URL(window.location.href);
             cleanUrl.searchParams.delete('clearMovieCache');
-            window.history.replaceState({}, document.title, cleanUrl.toString());
+            window.history.replaceState(window.history.state, document.title, cleanUrl.toString());
         }
 
         if (!this.broadcastLock) this.loadCardRatingsSnapshot();
-        const authPromise = firebaseManager.waitForAuthReady(15000);
-        const canSpeculate = !firebaseManager.isAuthReady || firebaseManager.isAuthenticated();
-        const cachePromise = movieId && canSpeculate
+        // The film's own copy and the sign-in are read together; the copy never asks a provider.
+        const visitor = firebaseManager.getVisitor();
+        const cachePromise = movieId && this.savedUid
             ? this.loadSpeculativeCachedMovie(movieId)
             : Promise.resolve(null);
-        await authPromise;
+        // The shared copy of a film this browser does not keep is asked for while Firebase still confirms the
+        // saved sign-in. Nothing of it is drawn before that, and a guest asks for nothing.
+        const copyRead = movieId && !clearMovieCache && this.savedUid
+            ? cachePromise.then(kept => kept || firebaseManager.getMovieCacheService().getCachedMovie(movieId))
+            : null;
+        this.currentUser = await visitor;
         this.perf?.mark('md:auth-ready');
-        if (!firebaseManager.isAuthReady && !firebaseManager.isAuthenticated()) {
-            this.authDecision = 'unresolved';
-            throw createAppError('GENERIC_LOAD_ERROR', {
-                retryable: true,
-                userMessage: 'Не удалось восстановить вход. Проверьте соединение и повторите загрузку.',
-                context: { operation: 'movie-details-auth-timeout' }
-            });
-        }
-        
-        const isAuth = firebaseManager.isAuthenticated();
-        if (!isAuth) {
+        if (!this.currentUser) {
             this.authDecision = 'guest';
             this.perf?.setScenarioHint('guest');
-            this.page.showError(createAppError('AUTH_REQUIRED', {
-                category: 'auth',
-                retryable: false,
-                context: { operation: 'movie-details-auth-gate' }
-            }));
+            this.page.showSignIn('movie_details.guest', () => this.handleLoadRetry(), 'film');
             this.perf?.complete();
             return;
         }
-        
+
         this.authDecision = 'authenticated';
         this.authVerified = true;
-        this.currentUser = firebaseManager.getCurrentUser();
-        this.setProtectedControlsEnabled(true);
 
         if (resolveTmdbId) {
             await this.resolveHomeMovieRoute(urlParams);
@@ -1368,32 +1342,21 @@ class MovieDetailsManager {
                     prefetchedCacheResolved: true,
                     forceRefresh: clearMovieCache
                 }).catch(() => {});
-                if (autoplay) void this.handleWatchClick();
+                this.startAutoplay(true);
                 this.perf?.complete();
                 return;
             }
-            await this.loadMovieById(movieId, !cachedLoaded, cachedLoaded, {
+            const loading = this.loadMovieById(movieId, !cachedLoaded, cachedLoaded, {
                 prefetchedCachedMovie: speculativeMovie,
                 prefetchedCacheResolved: this.speculativeCacheResolved && Boolean(speculativeMovie),
+                copyRead,
                 forceRefresh: clearMovieCache
             });
-            this.initPlayerRegistry();
-            if (this.selectedMovie) {
-                this.preloadAllPlayers(movieId);
-                void this.probeSourceAvailability(movieId);
-                this.perf?.complete();
-            }
-            if (this.pendingTorrentDownloadRoute) {
-                this.startPendingTorrentDownloadRoute();
-            } else if (autoplay && this.selectedMovie) {
-                // `&season=S&episode=E` opens that episode; without them (or with a wrong one) «Смотреть» resumes.
-                const episodeRoute = this.episodeRouteFrom(urlParams, this.selectedMovie);
-                if (this.broadcastLock) {
-                    void (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick());
-                } else {
-                    setTimeout(() => (episodeRoute ? this.playEpisodeRoute(episodeRoute) : this.handleWatchClick()), 500);
-                }
-            }
+            if (cachedLoaded) this.filmShown();
+            await loading;
+            this.filmShown(true);
+            if (this.selectedMovie) this.perf?.complete();
+            if (this.pendingTorrentDownloadRoute) this.startPendingTorrentDownloadRoute();
         } else {
             this.page.showError(createAppError('MOVIE_NOT_FOUND', {
                 category: 'not-found',
@@ -1458,8 +1421,8 @@ class MovieDetailsManager {
     showHomeResolutionState(title) {
         const titleElement = this.elements.loadingState?.querySelector('.loading-title');
         const textElement = this.elements.loadingState?.querySelector('.loading-text');
-        if (titleElement) titleElement.textContent = `Ищем «${title}» в Kinopoisk`;
-        if (textElement) textElement.textContent = 'Подбираем карточку фильма…';
+        if (titleElement) titleElement.textContent = i18n.get('movie_details.finding_title').replace('{title}', () => title);
+        if (textElement) textElement.textContent = i18n.get('movie_details.finding_text');
         this.page.showLoader();
     }
 
@@ -1484,7 +1447,7 @@ class MovieDetailsManager {
             year: year ? String(year) : '',
             mediaType
         });
-        window.history.replaceState({}, '', chrome.runtime.getURL(
+        window.history.replaceState(window.history.state, '', chrome.runtime.getURL(
             `src/pages/movie-details/movie-details.html?${nextParams.toString()}`
         ));
     }
@@ -1521,16 +1484,23 @@ class MovieDetailsManager {
         });
         const kinopoiskId = choice ? await navigation.rememberChoice(item, choice) : null;
         if (!kinopoiskId) return false;
-        this.replaceWithCanonicalHomeRoute(item, kinopoiskId);
         this.showHomeResolutionState(choice.title || item.name);
-        await this.loadMovieById(kinopoiskId, false, false);
-        this.initPlayerRegistry();
-        if (this.selectedMovie) {
-            this.preloadAllPlayers(kinopoiskId);
-            this.perf?.complete();
-            this.startPendingTorrentDownloadRoute?.();
-        }
+        await this.openResolvedFilm(item, kinopoiskId);
         return true;
+    }
+
+    /**
+     * A film known only from TMDB is found on Kinopoisk: it opens in this page (loading the page
+     * again would show a second loader), and plays when «Смотреть» led here.
+     */
+    async openResolvedFilm(item, kinopoiskId) {
+        this.replaceWithCanonicalHomeRoute(item, kinopoiskId);
+        void this.readKeptState(kinopoiskId);
+        await this.loadMovieById(kinopoiskId, false, false);
+        if (!this.selectedMovie) return;
+        this.filmShown(true);
+        this.perf?.complete();
+        if (this.pendingTorrentDownloadRoute) this.startPendingTorrentDownloadRoute();
     }
 
     async resolveHomeMovieRoute(urlParams) {
@@ -1586,17 +1556,7 @@ class MovieDetailsManager {
             });
             // A card that showed «КП —» before the title was found asks again next time.
             void resolver.forgetCardRatings?.(item);
-            // Keep the existing details controller and loader alive. A full
-            // location.replace() would initialize MovieDetails a second time
-            // and show a second generic loading screen.
-            this.replaceWithCanonicalHomeRoute(item, kinopoiskId);
-            await this.loadMovieById(kinopoiskId, false, false);
-            this.initPlayerRegistry();
-            if (this.selectedMovie) {
-                this.preloadAllPlayers(kinopoiskId);
-                this.perf?.complete();
-                this.startPendingTorrentDownloadRoute?.();
-            }
+            await this.openResolvedFilm(item, kinopoiskId);
         } catch (error) {
             console.warn('[MovieDetails] Home TMDB-only route failed:', error);
             if (error?.code === 'KINOPOISK_NOT_FOUND' && await this.resolveHomeRouteByChoice(item)) return;
@@ -1612,6 +1572,7 @@ class MovieDetailsManager {
 
     async loadSpeculativeCachedMovie(movieId) {
         this.perf?.mark('md:speculative-cache-start');
+        const keptState = this.readKeptState(movieId);
         try {
             const currentUrlMovieId = new URLSearchParams(window.location.search).get('movieId');
             if (String(currentUrlMovieId) !== String(movieId)) return null;
@@ -1630,6 +1591,7 @@ class MovieDetailsManager {
             if (localMovie) {
                 // Paint immediately, then check browser-local metadata for a richer DTO.
                 this.speculativeMovie = localMovie;
+                await keptState;
                 await this.displayMovieDetails(localMovie);
             }
 
@@ -1658,7 +1620,10 @@ class MovieDetailsManager {
             if (movieCacheService?.isMetadataCacheValid && !movieCacheService.isMetadataCacheValid(movie)) {
                 movie = { ...movie, _cacheExpired: true };
             }
-            if (!localMovie) await this.displayMovieDetails(movie);
+            if (!localMovie) {
+                await keptState;
+                await this.displayMovieDetails(movie);
+            }
             this.perf?.mark('md:speculative-cache-ready');
             this.perf?.mark('md:speculative-rendered');
             return movie;
@@ -1677,7 +1642,6 @@ class MovieDetailsManager {
         const cachedTime = new Date(cachedMovie?.lastUpdated || 0).getTime();
         if (cachedTime > localTime) return true;
         const score = (movie) => Number(Boolean(movie?.tmdbId || movie?.identity?.tmdbId || movie?.externalId?.tmdb))
-            + Number(Boolean(movie?.logoUrl))
             + Number(Boolean(movie?._meta));
         return score(cachedMovie) > score(localMovie);
     }
@@ -1716,18 +1680,10 @@ class MovieDetailsManager {
         }
     }
 
-    goBackToSearch() {
-        if (this.isEmbedded && window.parent !== window) return;
-        // Try to go back in history, otherwise go to search page
-        if (window.history.length > 1) {
-            window.history.back();
-        } else {
-            window.location.href = chrome.runtime.getURL('src/pages/search/search.html');
-        }
-    }
-
     async loadMovieById(movieId, shouldShowLoading = true, skipRender = false, options = {}) {
         const pageContext = this.beginPageGeneration(movieId);
+        const whole = Promise.withResolvers();
+        this.wholeFilm = whole.promise;
         let loadActive = true;
         let personalStateStarted = false;
         const startPersonalState = () => {
@@ -1771,11 +1727,16 @@ class MovieDetailsManager {
                         skipKinopoiskApi: params.get('source') === 'home-tmdb-only',
                         prefetchedCachedMovie: options.prefetchedCachedMovie || null,
                         prefetchedCacheResolved: options.prefetchedCacheResolved === true,
+                        copyRead: options.copyRead || null,
                         forceRefresh: options.forceRefresh === true,
+                        mustRefresh: options.mustRefresh === true,
                         onBaseMovie: baseMovie => {
                             if (!loadActive || !this.isPageContextCurrent(pageContext) || this.selectedMovie) return;
                             skipRender = true;
-                            void this.displayMovieDetails(baseMovie).then(startPersonalState).catch(error => {
+                            void this.displayMovieDetails(baseMovie).then(() => {
+                                startPersonalState();
+                                this.filmShown();
+                            }).catch(error => {
                                 console.warn('[MovieDetails] Base metadata render failed:', error);
                             });
                         }
@@ -1803,13 +1764,10 @@ class MovieDetailsManager {
                         movie?.identity?.tmdbId ||
                         movie?.externalId?.tmdb
                     ) || null;
-                    const renderedLogoUrl = this.selectedMovie?.logoUrl || null;
-                    const resolvedLogoUrl = movie?.logoUrl || null;
                     if (
                         skipRender &&
                         (
                             (resolvedTmdbId && renderedTmdbId !== resolvedTmdbId) ||
-                            (resolvedLogoUrl && renderedLogoUrl !== resolvedLogoUrl) ||
                             MovieDetailsManager.fillsRenderGaps(this.selectedMovie, movie)
                         )
                     ) {
@@ -1817,6 +1775,7 @@ class MovieDetailsManager {
                     }
                 } catch (aggErr) {
                     if (!this.isPageContextCurrent(pageContext)) return;
+                    if (options.mustRefresh) throw aggErr;
                     console.warn('[MovieDetails] MediaAggregator failed, retaining cached metadata:', aggErr);
                     movie ||= options.prefetchedCachedMovie;
                     if (!movie && String(this.selectedMovie?.kinopoiskId) === String(movieId)) {
@@ -1901,8 +1860,11 @@ class MovieDetailsManager {
             // Personal state is intentionally post-render. Keeping this at the end of
             // every movie load also covers explicit refreshes after rating/bookmark actions.
             if (!personalStateStarted && this.authVerified && this.currentUser && this.selectedMovie) this.loadPersonalState(movieId);
+            return movie;
         } catch (error) {
             if (!this.isPageContextCurrent(pageContext)) return;
+            // The film on the page stays; the caller says that it was not refreshed.
+            if (options.mustRefresh) throw error;
             console.error('Error loading movie:', error);
             this.page.showError(error, {
                 context: {
@@ -1913,6 +1875,7 @@ class MovieDetailsManager {
             });
         } finally {
             loadActive = false;
+            whole.resolve();
             if (this.isPageContextCurrent(pageContext)) {
                 this.page.hideLoader();
             }
@@ -1922,9 +1885,9 @@ class MovieDetailsManager {
 
     /**
      * True when the complete movie has visible data the rendered (base or cached)
-     * movie lacked: backdrop, series type/seasons or provider ratings. The first
-     * paint after a cold start often comes from such a partial DTO, and without a
-     * rerender those parts stayed empty until the page was reloaded.
+     * movie lacked: backdrop, series type, provider ratings, a season or a status that
+     * is newer than the copy. The first paint often comes from such a movie, and
+     * without a rerender those parts stayed old until the page was reloaded.
      */
     static fillsRenderGaps(rendered, complete) {
         if (!rendered || !complete) return false;
@@ -1934,7 +1897,8 @@ class MovieDetailsManager {
         const rating = (movie, key) => Number(movie?.rating?.[key] || movie?.[`${key}Rating`] || 0);
         return (hasBackdrop(complete) && !hasBackdrop(rendered))
             || (isSeries(complete) && !isSeries(rendered))
-            || (seasonCount(complete) > 0 && seasonCount(rendered) === 0)
+            || (seasonCount(complete) > seasonCount(rendered))
+            || Boolean(complete.status && complete.status !== rendered.status)
             || (rating(complete, 'kp') > 0 && rating(rendered, 'kp') <= 0)
             || (rating(complete, 'imdb') > 0 && rating(rendered, 'imdb') <= 0);
     }
@@ -1954,9 +1918,8 @@ class MovieDetailsManager {
             return await Promise.race([
                 work,
                 new Promise((resolve, reject) => {
-                    timer = setTimeout(() => reject(createAppError('GENERIC_LOAD_ERROR', {
+                    timer = setTimeout(() => reject(createAppError('SERVER_UNAVAILABLE', {
                         retryable: true,
-                        userMessage: 'Загрузка фильма заняла слишком много времени. Повторите попытку.',
                         context: { operation: 'movie-details-timeout' }
                     })), timeoutMs);
                 })
@@ -2103,7 +2066,7 @@ class MovieDetailsManager {
         if (yearEl) yearEl.textContent = movie.year ? `${movie.year} г.` : '';
 
         const rawDesc = movie.description || '';
-        const shortDesc = rawDesc.length > 200 ? rawDesc.slice(0, 200) + '...' : rawDesc;
+        const shortDesc = rawDesc.length > 200 ? rawDesc.slice(0, 200) + '…' : rawDesc;
         const descEl = document.getElementById('announcePreviewDesc');
         if (descEl) descEl.textContent = shortDesc;
 
@@ -2171,20 +2134,15 @@ class MovieDetailsManager {
         if (!dot || !text) return;
 
         dot.className = 'announce-bot-status-dot';
-        text.textContent = 'Проверка бота...';
+        text.textContent = 'Проверка бота…';
 
         try {
             const response = await chrome.runtime.sendMessage({ type: 'CHECK_BOT_STATUS' });
-            if (response?.ok) {
-                dot.className = 'announce-bot-status-dot online';
-                text.textContent = 'Бот онлайн';
-            } else {
-                dot.className = 'announce-bot-status-dot offline';
-                text.textContent = 'Бот недоступен. Запустите telegram-bot/index.js';
-            }
+            dot.classList.add(response?.success ? 'online' : 'offline');
+            text.textContent = response?.success ? 'Бот онлайн' : response?.error || 'Бот не отвечает.';
         } catch {
-            dot.className = 'announce-bot-status-dot offline';
-            text.textContent = 'Бот недоступен. Запустите telegram-bot/index.js';
+            dot.classList.add('offline');
+            text.textContent = 'Бот не отвечает.';
         }
     }
 
@@ -2251,6 +2209,71 @@ class MovieDetailsManager {
         this.page.showContent();
     }
 
+    /** The signed-in viewer; until Firebase confirms the saved sign-in, the account this browser keeps. */
+    getViewer() {
+        return firebaseManager.getCurrentUser() || (this.authDecision === 'unresolved' && this.savedUid ? { uid: this.savedUid } : null);
+    }
+
+    /**
+     * What this browser keeps of the viewer's own score and bookmark, for the first frame of the film.
+     * loadPersonalState() confirms it after the sign-in, so what is not kept stays unknown, not «none».
+     */
+    async readKeptState(movieId) {
+        await Promise.all([this.readKeptMarks(movieId), this.readKeptPlace(movieId)]);
+    }
+
+    /** Where the viewer stopped, as this browser has it: a newer place from the cloud corrects it later. */
+    async readKeptPlace(movieId) {
+        try {
+            const [progress, history] = await Promise.all([
+                this.progressService.getProgress(movieId, { localOnly: true }),
+                this.episodeHistoryService?.getHistory(movieId)
+            ]);
+            this.keptPlace = { movieId: String(movieId), progress, history: history || {} };
+        } catch (error) {
+            console.warn('[MovieDetails] The kept place in the film was not read:', error);
+        }
+    }
+
+    applyKeptPlace(movie) {
+        const kept = this.keptPlace;
+        if (!kept || kept.movieId !== String(movie?.kinopoiskId)) return;
+        this.keptPlace = null;
+        this.currentProgressRecord ||= kept.progress;
+        this.currentEpisodeHistory = { ...kept.history, ...this.currentEpisodeHistory };
+        if (this.isSeriesMovie(movie)) this.currentWatchTarget = this.resolveWatchTarget(movie, this.currentProgressRecord);
+    }
+
+    async readKeptMarks(movieId) {
+        const uid = this.savedUid;
+        if (!uid) return;
+        try {
+            const [rating, bookmarks] = await Promise.all([
+                firebaseManager.getRatingService().readKeptRating(uid, movieId),
+                FavoriteService.readCopy('bookmarks', uid)
+            ]);
+            const bookmark = bookmarks?.items.find(item => Number(item.movieId) === Number(movieId));
+            this.keptState = { uid, movieId: String(movieId), ...(rating && { rating }), ...(bookmark && { bookmark }) };
+        } catch (error) {
+            console.warn('[MovieDetails] What this browser keeps of the film was not read:', error);
+        }
+    }
+
+    /**
+     * Called when a read starts: tells later whether its answer is older than what the viewer chose here, by a
+     * change that was still being written then or by one made since.
+     * @returns {{ rating: () => boolean, bookmark: () => boolean }}
+     */
+    followChoices(movieId) {
+        const { ratingChanges, bookmarkChanges } = this;
+        const isRatingOnItsWay = this.isSavingRating(movieId);
+        const isBookmarkOnItsWay = Boolean(this.cardActions?.pending(movieId));
+        return {
+            rating: () => isRatingOnItsWay || this.ratingChanges !== ratingChanges,
+            bookmark: () => isBookmarkOnItsWay || this.bookmarkChanges !== bookmarkChanges
+        };
+    }
+
     /** Load user-scoped state after base MovieDetails content is visible. */
     async loadPersonalState(movieId) {
         if (!this.currentUser || !this.selectedMovie || String(this.selectedMovie.kinopoiskId) !== String(movieId)) return;
@@ -2258,12 +2281,18 @@ class MovieDetailsManager {
         const uid = this.currentUser.uid;
         const hydrationVersion = (this.personalHydrationVersion || 0) + 1;
         this.personalHydrationVersion = hydrationVersion;
+        const isOvertaken = this.followChoices(movieId);
         const isCurrent = () => this.isPageContextCurrent(pageContext)
             && this.currentUser?.uid === uid
             && this.personalHydrationVersion === hydrationVersion;
         const snapshot = this.personalStateSnapshot;
         if (!snapshot || snapshot.uid !== uid || !this.isPageContextCurrent(snapshot.pageContext)) {
             this.personalStateSnapshot = { uid, pageContext };
+            // Drawn from what the browser kept for another account.
+            if (snapshot) {
+                this.patchPersonalRating(null, pageContext);
+                this.patchBookmarkState(null, pageContext);
+            }
         }
         const userService = firebaseManager.getUserService?.();
         const ratingService = firebaseManager.getRatingService?.();
@@ -2280,17 +2309,12 @@ class MovieDetailsManager {
             try { return await loader(); } finally { this.perf?.requestEnd(request); }
         };
         const profilePromise = userService ? read('FIREBASE_PROFILE', 'post-render-profile', () => userService.getUserProfile(uid)) : Promise.resolve(null);
-        const collectionsPromise = typeof CollectionService !== 'undefined'
-            ? read('FIREBASE_COLLECTIONS', 'post-render-collections', async () => {
-                this.collectionService ||= new CollectionService();
-                return this.collectionService.getCollections();
-            }) : Promise.resolve([]);
         const ratingPromise = ratingService ? read('FIREBASE_RATING', 'current-user-rating', () => ratingService.getRating(uid, movieId)) : Promise.resolve(null);
         const episodeRatingPromise = seriesEpisodeRatingService
             ? read('FIREBASE_RATING', 'series-episode-ratings', () => seriesEpisodeRatingService.getEpisodeRatings(uid, movieId))
             : Promise.resolve(null);
         const bookmarkPromise = favoriteService ? read('FIREBASE_BOOKMARK', 'current-user-bookmark', () => favoriteService.getBookmark(uid, movieId)) : Promise.resolve(null);
-        // Each control owns its own completion. A slow collections/episode read
+        // Each control owns its own completion. A slow profile/episode read
         // must not hold already available ratings or bookmarks behind a barrier.
         const apply = (promise, patch) => promise.then(value => {
             if (isCurrent()) patch(value);
@@ -2305,20 +2329,17 @@ class MovieDetailsManager {
                 void Promise.resolve().then(() => chrome.storage.local.set({ cached_is_admin: isAdmin }))
                     .catch(() => { /* non-critical */ });
             }),
-            apply(collectionsPromise, collections => {
-                this.availableCollections = Array.isArray(collections) ? collections : [];
-                this.personalStateSnapshot.collections = this.availableCollections;
-                this.patchCollectionsMenu(this.selectedMovie, pageContext);
-                this.perf?.mark('md:collections-ready');
-            }),
             apply(ratingPromise, rating => {
+                if (isOvertaken.rating()) return;
                 this.personalStateSnapshot.rating = rating;
                 this.patchPersonalRating(rating, pageContext);
                 this.perf?.mark('md:rating-state-ready');
             }),
             apply(bookmarkPromise, bookmark => {
+                if (isOvertaken.bookmark()) return;
                 this.personalStateSnapshot.bookmark = bookmark;
-                this.patchBookmarkState(bookmark, favoriteService, pageContext);
+                this.patchBookmarkState(bookmark, pageContext);
+                this.completeBookmark(bookmark, favoriteService);
                 this.perf?.mark('md:bookmark-state-ready');
             }),
             apply(episodeRatingPromise, episodeRatings => {
@@ -2340,18 +2361,19 @@ class MovieDetailsManager {
     }
 
     rehydratePersonalState(pageContext = this.capturePageContext()) {
+        // The kept state serves the first frame only: after it the page knows more.
+        if (!this.personalStateSnapshot && this.keptState?.movieId === pageContext.kinopoiskId) {
+            this.personalStateSnapshot = { ...this.keptState, pageContext };
+            this.keptState = null;
+        }
         const snapshot = this.personalStateSnapshot;
-        if (!snapshot || snapshot.uid !== this.currentUser?.uid
-            || !this.authVerified || !this.isPageContextCurrent(snapshot.pageContext)
+        if (!snapshot || snapshot.uid !== this.getViewer()?.uid
+            || !this.isPageContextCurrent(snapshot.pageContext)
             || !this.isPageContextCurrent(pageContext)) return;
         if (Object.hasOwn(snapshot, 'isAdmin')) this.patchAdminControl(snapshot.isAdmin, pageContext);
-        if (Object.hasOwn(snapshot, 'collections')) {
-            this.availableCollections = snapshot.collections;
-            this.patchCollectionsMenu(this.selectedMovie, pageContext);
-        }
         if (Object.hasOwn(snapshot, 'rating')) this.patchPersonalRating(snapshot.rating, pageContext);
         if (Object.hasOwn(snapshot, 'bookmark')) {
-            this.patchBookmarkState(snapshot.bookmark, null, pageContext);
+            this.patchBookmarkState(snapshot.bookmark, pageContext);
         }
         if (snapshot.episodeRatings) this.patchSeriesEpisodeRatings(snapshot.episodeRatings, pageContext);
         if (snapshot.episodePermissionDenied) {
@@ -2393,12 +2415,6 @@ class MovieDetailsManager {
         } else if (!isAdmin && existing) existing.remove();
     }
 
-    patchCollectionsMenu(movie, pageContext) {
-        if (!this.isPageContextCurrent(pageContext)) return;
-        const slot = this.elements.movieDetailsContainer?.querySelector('.mc-menu-collections-slot');
-        if (slot) slot.innerHTML = this.renderCollectionsMenu(movie);
-    }
-
     patchPersonalRating(rating, pageContext) {
         if (!this.isPageContextCurrent(pageContext)) return;
         const button = this.elements.movieDetailsContainer?.querySelector('.rate-movie-btn');
@@ -2414,6 +2430,7 @@ class MovieDetailsManager {
                     : i18n.get('movie_details.rate_title');
             }
         }
+        this.changePersonalMark(this.selectedMovie?.kinopoiskId, { rating: rating?.rating });
         this.updateSeriesEpisodeRatingUI();
     }
 
@@ -2429,25 +2446,102 @@ class MovieDetailsManager {
         return Number(rating?.rating) || 0;
     }
 
-    setProtectedControlsEnabled(enabled) {
-        const container = this.elements.movieDetailsContainer;
-        if (!container) return;
-        container.querySelectorAll('.rate-movie-btn, [data-action="toggle-favorite"], [data-action="toggle-watching"], [data-action="toggle-watched"], [data-action="toggle-watchlist"], [data-action="toggle-collection"]').forEach(button => {
-            button.disabled = !enabled;
-            button.setAttribute('aria-disabled', String(!enabled));
-        });
+    /** Shows the bookmark in the film's own buttons; the cards of «Похожие» have theirs. */
+    patchBookmarkState(bookmark, pageContext = this.capturePageContext()) {
+        if (!this.isPageContextCurrent(pageContext)) return;
+        const buttons = this.elements.movieDetailsContainer?.querySelector('.hero-bookmark');
+        MovieCard.setBookmark(buttons, bookmark || {});
+        if (buttons) this.paintBookmarkButtons(buttons, bookmark || {});
+        this.changePersonalMark(this.selectedMovie?.kinopoiskId, { status: bookmark?.status });
     }
 
-    patchBookmarkState(bookmark, favoriteService, pageContext) {
-        if (!this.isPageContextCurrent(pageContext)) return;
-        this.updateButtonStates(bookmark);
-        if (bookmark && favoriteService) {
-            const hasPoster = !!(this.selectedMovie?.posterUrl || this.selectedMovie?.posterPath);
-            if (hasPoster && (!bookmark.posterPath || bookmark.posterPath.trim() === '')) {
-                favoriteService.addToFavorites(this.currentUser.uid, { ...this.selectedMovie, movieId: this.selectedMovie.kinopoiskId }, bookmark.status)
-                    .catch(error => console.warn('[MovieDetails] Silent bookmark metadata enrichment failed:', error));
+    /**
+     * «Буду смотреть» with the other statuses behind its chevron, and the heart. The button shows
+     * the status the film has; a press takes it off, as in the menus of the cards.
+     */
+    renderBookmarkButtons(movie) {
+        return `<div class="hero-bookmark" data-movie-id="${movie.kinopoiskId}">
+                                <div class="hero-status">
+                                    <button type="button" class="btn hero-status-btn" data-action="toggle-watchlist" aria-pressed="false"><span class="btn-icon">${MovieCard.statusIconHtml('plan_to_watch', false)}</span><span class="hero-status-label">${this.escapeHtml(i18n.get('movie_details.statuses.plan_to_watch'))}</span></button>
+                                    <div class="mc-menu-container">
+                                        <button type="button" class="btn mc-menu-btn hero-status-more" title="${this.escapeHtml(i18n.get('movie_details.other_status'))}" aria-label="${this.escapeHtml(i18n.get('movie_details.other_status'))}" aria-haspopup="menu" aria-expanded="false"><svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg></button>
+                                        <div class="mc-menu-dropdown" popover="auto"><div focusgroup="menu nomemory">${
+                                            ['plan_to_watch', 'watching', 'watched'].map(key => MovieCard.statusMenuItemHtml(key, false)).join('')}</div></div>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn hero-favorite-btn" data-action="toggle-favorite" data-press="lively" title="${this.escapeHtml(MovieCard.statusLabel('favorite', false))}" aria-label="${this.escapeHtml(MovieCard.statusLabel('favorite', false))}" aria-pressed="false"><span class="btn-icon">${MovieCard.statusIconHtml('favorite', false)}</span></button>
+                            </div>`;
+    }
+
+    paintBookmarkButtons(root, { status = null, isFavorite = false }) {
+        const shown = status || 'plan_to_watch';
+        const button = root.querySelector('.hero-status-btn');
+        button.dataset.action = MovieCard.menuItem(shown).action;
+        button.setAttribute('aria-pressed', String(Boolean(status)));
+        button.title = status ? MovieCard.statusLabel(status, true) : '';
+        button.querySelector('.btn-icon').innerHTML = MovieCard.statusIconHtml(shown, Boolean(status));
+        button.querySelector('.hero-status-label').textContent = i18n.get(`movie_details.statuses.${shown}`);
+        const heart = root.querySelector('.hero-favorite-btn');
+        const label = MovieCard.statusLabel('favorite', isFavorite === true);
+        heart.setAttribute('aria-pressed', String(isFavorite === true));
+        heart.setAttribute('aria-label', label);
+        heart.title = label;
+        heart.querySelector('.btn-icon').innerHTML = MovieCard.statusIconHtml('favorite', isFavorite === true);
+    }
+
+    /** A bookmark saved without the film's data, such as one made by a rating, gets it here. */
+    completeBookmark(bookmark, favoriteService) {
+        const film = this.selectedMovie;
+        if (!bookmark || !(film?.posterUrl || film?.posterPath) || String(bookmark.posterPath || '').trim()) return;
+        favoriteService.completeBookmark(this.currentUser.uid, bookmark, film)
+            .catch(error => console.warn('[MovieDetails] The bookmark was not completed with the film data:', error));
+    }
+
+    /** Reads the bookmark again after a change made outside the menu, such as a saved rating. */
+    async refreshBookmark() {
+        const uid = this.currentUser?.uid;
+        const pageContext = this.capturePageContext(this.selectedMovie);
+        if (!uid) return;
+        const isOvertaken = this.followChoices(pageContext.kinopoiskId);
+        const bookmark = await firebaseManager.getFavoriteService().getBookmark(uid, Number(pageContext.kinopoiskId));
+        if (this.currentUser?.uid !== uid || !this.isPageContextCurrent(pageContext) || isOvertaken.bookmark()) return;
+        if (this.personalStateSnapshot) this.personalStateSnapshot.bookmark = bookmark;
+        this.patchBookmarkState(bookmark, pageContext);
+    }
+
+    /** For the method groups: classic scripts, which cannot import it. */
+    repaintRows(container, rows) {
+        return repaintRows(container, rows);
+    }
+
+    isPageFilm(movieId) {
+        return Number(movieId) > 0 && Number(movieId) === Number(this.selectedMovie?.kinopoiskId);
+    }
+
+    /** One handler for the film's own ⋮ menu and the card menus of «Похожие». */
+    createCardActions() {
+        return new MovieCardActions({
+            getUser: () => this.currentUser,
+            getMovie: movieId => {
+                if (this.isPageFilm(movieId)) return this.selectedMovie;
+                const film = this.recommendationsState?.data?.find(item => Number(item.kinopoiskId) === Number(movieId));
+                return film ? {
+                    ...film,
+                    genres: film.genres || TMDBService.genreNames(film.genreIds),
+                    type: film.mediaType === 'tv' ? 'tv-series' : 'movie'
+                } : null;
+            },
+            getStatus: movieId => (this.isPageFilm(movieId) ? this.personalStateSnapshot?.bookmark?.status || null : undefined),
+            getFavorite: movieId => (this.isPageFilm(movieId) ? this.personalStateSnapshot?.bookmark?.isFavorite === true : undefined),
+            onChange: (movieId, state) => {
+                if (!this.isPageFilm(movieId)) this.changePersonalMark(movieId, state);
+                else if (this.personalStateSnapshot) {
+                    this.bookmarkChanges += 1;
+                    this.personalStateSnapshot.bookmark = { ...this.personalStateSnapshot.bookmark, ...state };
+                    this.patchBookmarkState(state);
+                }
             }
-        }
+        });
     }
 
     async displayMovieDetails(movie) {
@@ -2470,7 +2564,8 @@ class MovieDetailsManager {
         const focusedControl = previousMovieKey === nextMovieKey
             && this.elements.movieDetailsContainer.contains?.(document.activeElement)
             ? document.activeElement : null;
-        const focusedPrimaryClass = ['watch-movie-btn', 'rate-movie-btn', 'mc-menu-btn']
+        const focusedPrimaryClass = ['watch-movie-btn', 'rate-movie-btn', 'hero-status-btn', 'hero-status-more', 'hero-favorite-btn',
+            'movie-detail-menu-btn', 'movie-detail-poster-open']
             .find(className => focusedControl?.classList?.contains(className));
         if (previousMovieKey && previousMovieKey !== nextMovieKey) {
             this.episodeRatingUiVersion += 1;
@@ -2498,34 +2593,32 @@ class MovieDetailsManager {
         });
         
         
-        // Personal state starts after the base card is mounted. Neutral controls are
-        // deterministic and are patched by loadPersonalState() when reads settle.
-        const movieHTML = this.createDetailedMovieCard(movie, null, null);
+        this.applyKeptPlace(movie);
+        // Of the viewer's own the card has only the place to go on from; rehydratePersonalState() below adds
+        // the marks that are known, and loadPersonalState() what the database answers.
+        const movieHTML = this.createDetailedMovieCard(movie);
         this.disconnectActorsGridObserver();
-        const previousView = previousMovieKey === nextMovieKey ? this.captureRenderedView() : null;
+        const previousView = previousMovieKey === nextMovieKey ? this.captureRenderedView() : this.leftView;
+        this.leftView = null;
         this.elements.movieDetailsContainer.innerHTML = movieHTML;
         this.updateAtmosphere(movie);
         this.bindMovieFrameInteractions();
         this.setupRelatedRails(this.elements.movieDetailsContainer);
         this.setupActorsGridVisibility();
         this.setupCharacterTranslation();
-        this.setProtectedControlsEnabled(this.authVerified);
         void this.syncRandomPoolAction(movie);
         // «Показать остальные» on the Awards tab is handled by AwardsList itself.
         this.observeAwardGroups(movie);
 
-        // Setup poster zoom listener
-        const posterImg = this.elements.movieDetailsContainer.querySelector('.movie-detail-page-poster');
-        if (posterImg && typeof window.ImageLightbox !== 'undefined') {
-            posterImg.addEventListener('click', () => {
-                window.ImageLightbox.show(posterImg.src);
-            });
-        }
+        this.elements.movieDetailsContainer.querySelector('.movie-detail-poster-open')?.addEventListener('click', event => {
+            const poster = event.currentTarget.querySelector('.movie-detail-page-poster');
+            window.ImageLightbox?.show(poster.dataset.full || poster.src);
+        });
 
-        
         // Show content after everything is ready
         this.showContent();
         this.perf?.mark('md:first-content-rendered');
+        Utils.fitFolds?.(this.elements.movieDetailsContainer);
         this.rehydratePersonalState(this.capturePageContext(movie));
         if (focusedPrimaryClass) {
             this.elements.movieDetailsContainer.querySelector(`.${focusedPrimaryClass}`)?.focus({ preventScroll: true });
@@ -2563,13 +2656,16 @@ class MovieDetailsManager {
         return {
             // Null while the page still shows the tab it opened on: the rebuilt page picks its own.
             tab: container.querySelector('.tab-btn.active[data-tab]:not([data-open-tab])')?.dataset?.tab || null,
+            isLeadOpen: Boolean(container.querySelector('.movie-detail-lead .fold.is-open')),
             scrollY: window.scrollY
         };
     }
 
-    /** Puts the open tab and the scroll position back, and skips the entry animations. */
-    restoreRenderedView({ tab, scrollY }) {
+    /** Puts the open tab, the open description and the scroll position back, and skips the entry animations. */
+    restoreRenderedView({ tab, isLeadOpen, scrollY }) {
         const container = this.elements.movieDetailsContainer;
+        const more = isLeadOpen && container.querySelector('.movie-detail-lead .fold__more:not([hidden])');
+        if (more) Utils.toggleFold(more);
         const button = tab
             ? container.querySelector(`.tab-btn[data-tab="${tab}"]:not(.disabled)`) : null;
         const pane = button && container.querySelector(`#tab-${tab}`);
@@ -2592,7 +2688,7 @@ class MovieDetailsManager {
     updateDocumentMetadata(movie) {
         const locale = i18n?.currentLocale || 'ru';
         document.documentElement.lang = locale;
-        const title = (locale === 'en' && movie?.alternativeName) ? movie.alternativeName : (movie?.name || movie?.alternativeName || '');
+        const { title } = Utils.filmTitles(movie);
         if (!title) return;
         const brand = (typeof i18n !== 'undefined' && i18n.get?.('app.name')) || 'Сеанс';
         document.title = movie?.year ? `${title} (${movie.year}) — ${brand}` : `${title} — ${brand}`;
@@ -2724,30 +2820,31 @@ class MovieDetailsManager {
         else if (snapshot.seasonsEmpty) this.setSeasonsTabVisible(false);
     }
 
+    /** Opens or closes the region a button names in aria-controls; returns whether it is open now. */
+    toggleRegion(button) {
+        const isOpen = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(isOpen));
+        document.getElementById(button.getAttribute('aria-controls')).hidden = !isOpen;
+        return isOpen;
+    }
+
     updateFinanceSection(movie, pageContext = this.capturePageContext(movie)) {
         if (!movie || !this.isPageContextCurrent(pageContext)) return;
-        const group = this.elements.movieDetailsContainer?.querySelector('[data-meta-group="release"]');
-        if (!group) return;
+        const grid = this.elements.movieDetailsContainer?.querySelector('.movie-detail-meta-grid');
+        if (!grid) return;
 
-        const current = group.querySelector('.meta-item--finance');
-        const html = this.renderFinanceMetaItem(movie);
-        if (!html) {
-            current?.remove();
-        } else {
-            const temp = document.createElement('div');
-            temp.innerHTML = html.trim();
-            const next = temp.firstElementChild;
-            if (current) {
-                // Richer numbers arrive late: what the viewer opened stays open.
-                next.querySelectorAll('details').forEach((details, index) => {
-                    details.open = Boolean(current.querySelectorAll('details')[index]?.open);
-                });
-                current.replaceWith(next);
-            } else {
-                group.append(next);
-            }
-        }
-        group.hidden = !group.querySelector('.meta-item');
+        // Richer numbers arrive late: what the viewer opened stays open, the focus stays on its button.
+        const current = grid.querySelector('[data-meta-group="finance"]');
+        const more = current?.querySelector('[data-action="toggle-finance"]');
+        const holder = document.createElement('div');
+        holder.innerHTML = this.renderFinanceGroup(movie, { isOpen: more?.getAttribute('aria-expanded') === 'true' });
+        const next = holder.firstElementChild;
+        const chart = next?.querySelector('details');
+        if (chart) chart.open = Boolean(current?.querySelector('details')?.open);
+        const hadFocus = Boolean(more) && document.activeElement === more;
+        current?.remove();
+        if (next) grid.append(next);
+        if (hadFocus) next?.querySelector('[data-action="toggle-finance"]')?.focus({ preventScroll: true });
     }
 
     async loadTheNumbersInBackground(movie, pageContext = this.capturePageContext(movie)) {
@@ -3096,10 +3193,19 @@ class MovieDetailsManager {
         const key = this.providerRatingsRenderKey(movie, known, pending);
         if (container.dataset.renderedRatings === key) return;
         container.dataset.renderedRatings = key;
-        container.innerHTML = [
-            this.renderProviderRatingTile('kp', movie, { rating: known.kp, votes: known.kpVotes, loading: known.kp <= 0 && pending }),
-            this.renderProviderRatingTile('imdb', movie, { rating: known.imdb, votes: known.imdbVotes, loading: known.imdb <= 0 && pending })
-        ].join('');
+        container.innerHTML = this.renderRatingTiles(movie, known, pending);
+    }
+
+    /** Kinopoisk, IMDb and the viewers of «Сеанс»: three thirds of one plate. */
+    renderRatingTiles(movie, known, pending) {
+        return this.renderProviderRatingTile('kp', movie, { rating: known.kp, votes: known.kpVotes, loading: known.kp <= 0 && pending })
+            + this.renderProviderRatingTile('imdb', movie, { rating: known.imdb, votes: known.imdbVotes, loading: known.imdb <= 0 && pending })
+            + this.renderViewersTile(movie);
+    }
+
+    /** «312 оценок», and from a thousand on the number alone: a third of the plate has no room for the word. */
+    shortVotes(votes) {
+        return votes < 1000 ? i18n.plural('movie_card.votes', votes, true) : Utils.formatCompactNumber(votes);
     }
 
     /** Public provider page for a rating tile, or null when the ID is unknown. */
@@ -3123,7 +3229,6 @@ class MovieDetailsManager {
      */
     renderProviderRatingTile(provider, movie, { rating = 0, votes = 0, loading = false } = {}) {
         const label = provider === 'kp' ? i18n.get('movie_card.kinopoisk') : i18n.get('movie_card.imdb');
-        const siteName = provider === 'kp' ? 'Кинопоиске' : 'IMDb';
         const url = this.getProviderRatingUrl(provider, movie);
         const classes = `rating-item-large ${provider}${loading ? ' rating-item-large--loading' : ''}${url ? ' rating-item-large--link' : ''}`;
 
@@ -3133,7 +3238,7 @@ class MovieDetailsManager {
                 <span class="rating-value rating-value--skeleton" aria-hidden="true"></span>
                 <span class="rating-votes rating-votes--skeleton" aria-hidden="true"></span>`;
         } else {
-            const valueText = rating > 0 ? rating.toFixed(1) : '—';
+            const valueText = rating > 0 ? Utils.formatDecimal(rating) : '—';
             // The number rolls up once per title. A later redraw of the same tile shows it as is.
             this.providerTilesCounted ||= new Set();
             const countKey = `${movie?.kinopoiskId}:${provider}`;
@@ -3149,23 +3254,16 @@ class MovieDetailsManager {
                         ? `<span class="rating-value rating-value--forming" title="${this.escapeHtml(i18n.get('movie_details.kp_forming_hint') || 'Недостаточно оценок: Кинопоиск ещё не показывает рейтинг')}">${this.escapeHtml(i18n.get('movie_details.kp_forming') || 'Формируется')}</span>`
                         : '<span class="rating-value rating-value--unavailable">—</span>'}
                 ${votes > 0
-                    ? `<span class="rating-votes">${i18n.get('movie_details.votes_count').replace('{count}', this.formatVotes(votes))}</span>`
+                    ? `<span class="rating-votes">${this.shortVotes(votes)}</span>`
                     : '<span class="rating-votes rating-votes--placeholder" aria-hidden="true">&nbsp;</span>'}`;
         }
 
         if (!url) return `<div class="${classes}">${body}</div>`;
 
-        const valueForLabel = !loading && rating > 0 ? `: ${rating.toFixed(1)}` : '';
-        const ariaLabel = `${label}${valueForLabel}. Открыть на ${siteName} в новой вкладке`;
-        return `<a class="${classes}" href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Открыть на ${siteName}" aria-label="${this.escapeHtml(ariaLabel)}">${body}</a>`;
-    }
-
-    closeOpenMenus() {
-        document.querySelectorAll('.mc-menu-dropdown.active').forEach(menu => {
-            menu.classList.remove('active');
-            const button = menu.previousElementSibling;
-            if (button?.classList.contains('mc-menu-btn')) button.setAttribute('aria-expanded', 'false');
-        });
+        const valueForLabel = !loading && rating > 0 ? `: ${Utils.formatDecimal(rating)}` : '';
+        const votesForLabel = !loading && votes > 0 ? `, ${i18n.plural('movie_card.votes', votes, true)}` : '';
+        const open = this.escapeHtml(i18n.get(`movie_details.open_${provider}`));
+        return `<a class="${classes}" href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${open}" aria-label="${this.escapeHtml(label + valueForLabel + votesForLabel)}. ${open}">${body}</a>`;
     }
 
     /** Runtime label without empty units: "45 мин", "2 ч", "1 ч 35 мин". */
@@ -3175,23 +3273,14 @@ class MovieDetailsManager {
         const hours = Math.floor(minutesTotal / 60);
         const minutes = minutesTotal % 60;
         const parts = [];
-        if (hours > 0) parts.push(`${hours} ${i18n.get('movie_details.meta.hours')}`);
-        if (minutes > 0) parts.push(`${minutes} ${i18n.get('movie_details.meta.minutes')}`);
+        // A number stays on the line of its unit.
+        if (hours > 0) parts.push(`${hours}\u00a0${i18n.get('movie_details.meta.hours')}`);
+        if (minutes > 0) parts.push(`${minutes}\u00a0${i18n.get('movie_details.meta.minutes')}`);
         return parts.join(' ');
     }
 
-    createDetailedMovieCard(movie, userRating = null, bookmarkStatus = null) {
-        const resolveImg = (url, tmdbOriginalSize = null) => {
-            if (typeof url !== 'string' || !url) return '';
-            let out = tmdbOriginalSize && url.includes('image.tmdb.org/t/p/original/')
-                ? url.replace('/t/p/original/', `/t/p/${tmdbOriginalSize}/`)
-                : url;
-            if (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function') {
-                out = Utils.resolveTmdbImageUrl(out);
-            }
-            return out;
-        };
-        const posterUrl = resolveImg(movie.posterUrl, 'w500') || '/src/shared/assets/icons/app/icon48.png';
+    createDetailedMovieCard(movie) {
+        const posterUrl = Utils.pictureAt(movie.posterUrl, 260);
         const posterFallbackUrl = movie.posterFallbackUrl && movie.posterFallbackUrl !== movie.posterUrl
             ? movie.posterFallbackUrl
             : '';
@@ -3203,17 +3292,11 @@ class MovieDetailsManager {
                 : 0;
 
         const duration = movie.duration || movie.movieLength || 0;
-        const description = movie.description || i18n.get('movie_details.no_description') || 'Описание отсутствует';
-        
-        // Both tiles hold their place from the first paint. Each shows its value as soon as
-        // it is known; only a provider still being looked for waits behind a skeleton.
+
+        // The tiles hold their place from the first paint. Each shows its value as soon as
+        // it is known; only a source still being looked for waits behind a skeleton.
         const knownRatings = this.getKnownProviderRatings(movie);
         const ratingsPending = this.isProviderRatingPending(movie);
-        const initialProviderRatingsMarkup = this.renderProviderRatingTile('kp', movie, {
-            rating: knownRatings.kp, votes: knownRatings.kpVotes, loading: knownRatings.kp <= 0 && ratingsPending
-        }) + this.renderProviderRatingTile('imdb', movie, {
-            rating: knownRatings.imdb, votes: knownRatings.imdbVotes, loading: knownRatings.imdb <= 0 && ratingsPending
-        });
 
         const tmdbVotes = (movie.votes?.tmdb !== undefined && movie.votes?.tmdb !== null && !isNaN(Number(movie.votes.tmdb)) && Number(movie.votes.tmdb) > 0)
             ? Number(movie.votes.tmdb)
@@ -3221,19 +3304,9 @@ class MovieDetailsManager {
                 ? Number(movie.voteCount)
                 : 0;
 
-        const isEnglish = i18n.currentLocale === 'en';
-        const movieName = (isEnglish && movie.alternativeName) ? movie.alternativeName : (movie.name || i18n.get('movie_card.unknown_movie'));
-        const movieAltName = (isEnglish && movie.alternativeName) ? movie.name : (movie.alternativeName || '');
-        
-        const isFavorite = userRating?.isFavorite === true;
-        const isWatching = bookmarkStatus === 'watching';
-        const isWatched = bookmarkStatus === 'watched' || bookmarkStatus === 'favorite';
-        const isInWatchlist = bookmarkStatus === 'plan_to_watch';
-        const ratingId = userRating?.id || null;
-        
-        const kinopoiskService = typeof window !== 'undefined' && window.kinopoiskService 
-            ? window.kinopoiskService 
-            : new KinopoiskService();
+        const names = Utils.filmTitles(movie);
+        const movieName = names.title || i18n.get('movie_card.unknown_movie');
+        const movieAltName = names.other;
         
         const allCrew = this.getMovieCrew(movie);
         const cast = this.getMovieCast(movie);
@@ -3246,11 +3319,9 @@ class MovieDetailsManager {
         }
 
         const premiereRussiaStr = movie.premiere?.russia 
-            ? kinopoiskService.formatDate(movie.premiere.russia) + (distributorStr ? `, «${distributorStr}»` : '')
+            ? i18n.formatDate(movie.premiere.russia) + (distributorStr ? `, ${this.quoted(distributorStr)}` : '')
             : '';
-        const premiereWorldStr = movie.premiere?.world 
-            ? kinopoiskService.formatDate(movie.premiere.world) 
-            : '';
+        const premiereWorldStr = i18n.formatDate(movie.premiere?.world);
 
         const parseDateTs = (d) => {
             if (!d) return null;
@@ -3266,48 +3337,18 @@ class MovieDetailsManager {
         let premiereDigitalStr = '';
         if (premiereDigitalRaw && digitalTs !== null) {
             if (digitalTs !== worldTs && digitalTs !== russiaTs) {
-                premiereDigitalStr = kinopoiskService.formatDate(premiereDigitalRaw);
+                premiereDigitalStr = i18n.formatDate(premiereDigitalRaw);
             }
         }
 
-        let ageRatingStr = '';
-        if (movie.ageRating !== undefined && movie.ageRating !== null && movie.ageRating !== '') {
-            const numAge = Number(movie.ageRating);
-            if (!isNaN(numAge) && numAge > 0) {
-                ageRatingStr = `${numAge}+`;
-            } else if (typeof movie.ageRating === 'string') {
-                const trimmed = movie.ageRating.trim();
-                const parsed = parseInt(trimmed, 10);
-                if (!isNaN(parsed) && parsed > 0) {
-                    ageRatingStr = `${parsed}+`;
-                }
-            }
-        }
+        const minimumAge = parseInt(movie.ageRating, 10);
+        const ageRating = minimumAge > 0 ? `${minimumAge}+` : '';
+        // «pg13», «NC17» and «tv-ma» as the Americans write them: PG-13, NC-17, TV-MA.
+        const mpaa = String(movie.ratingMpaa || '').trim().toUpperCase().replace(/^(PG|NC|TV)[\s-]?(?=[^\s-])/, '$1-');
+        const usaRating = /^(NULL|UNDEFINED|NR|NOT RATED|UNRATED|N\/A)?$/.test(mpaa) ? '' : mpaa;
+        const ageDisplayStr = [ageRating, usaRating && i18n.get('movie_details.meta.age_usa').replace('{rating}', usaRating)].filter(Boolean).join(', ');
 
-        let mpaaRatingStr = '';
-        if (movie.ratingMpaa && typeof movie.ratingMpaa === 'string') {
-            const trimmedMpaa = movie.ratingMpaa.trim();
-            if (trimmedMpaa && trimmedMpaa.toLowerCase() !== 'null' && trimmedMpaa.toLowerCase() !== 'undefined') {
-                mpaaRatingStr = trimmedMpaa.toUpperCase();
-            }
-        }
-
-        let ageDisplayStr = '';
-        if (ageRatingStr && mpaaRatingStr) {
-            ageDisplayStr = `${ageRatingStr} • ${mpaaRatingStr}`;
-        } else if (ageRatingStr) {
-            ageDisplayStr = ageRatingStr;
-        } else if (mpaaRatingStr) {
-            ageDisplayStr = mpaaRatingStr;
-        }
-
-        // Localized labels for genres/countries inside card data
-        const localizedGenres = Array.isArray(movie.genres) ? movie.genres.map(genre => {
-            const genreName = typeof genre === 'string' ? genre : (genre?.name || genre?.genre || '');
-            if (!genreName || typeof genreName !== 'string') return '';
-            const entry = Object.entries(i18n.locales.ru.random.genres).find(([k, v]) => v.toLowerCase() === genreName.toLowerCase());
-            return entry ? i18n.get(`random.genres.${entry[0]}`) : genreName;
-        }).filter(Boolean).join(', ') : '';
+        const localizedGenres = Utils.formatGenres(movie.genres);
 
         const localizedCountries = Array.isArray(movie.countries) ? movie.countries.map(country => {
             const countryName = typeof country === 'string' ? country : (country?.name || country?.country || '');
@@ -3316,16 +3357,14 @@ class MovieDetailsManager {
             return entry ? i18n.get(`random.countries.${entry[0]}`) : this.localizeCountryName(countryName);
         }).filter(Boolean).join(', ') : '';
 
-        const logoUrl = resolveImg(movie.logoUrl || '', 'w500');
-        const hasLogo = Boolean(logoUrl && typeof logoUrl === 'string' && logoUrl.startsWith('http'));
-
         const facts = Array.isArray(movie.facts)
             ? movie.facts.filter(f => f && typeof f.value === 'string' && f.value.trim().length > 0)
             : [];
 
         const mediaTypeInfo = this.getMediaTypeBadge(movie);
         const isSeries = this.isSeriesMovie(movie);
-        const heroFactsHtml = isSeries ? this.renderHeroFacts(movie, { localizedCountries, localizedGenres, ageDisplayStr, duration }) : '';
+        const heroFactsHtml = this.renderHeroFacts(movie, { isSeries, localizedCountries, localizedGenres, age: ageRating || usaRating, duration });
+        const openPoster = this.escapeHtml(i18n.get('movie_details.open_poster'));
         // The series page opens on its episodes; a film on «О фильме».
         const openTab = isSeries ? 'seasons' : 'about';
         const tabButton = (id, label, { count = 0, disabled = false, hidden = false } = {}) => {
@@ -3343,24 +3382,28 @@ class MovieDetailsManager {
                 <div class="movie-detail-header">
                     <div class="movie-detail-poster-container">
                         <div class="movie-detail-poster-frame">
-                        ${/^https?:/.test(String(posterUrl)) ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" data-fallback="poster-glow" aria-hidden="true" decoding="async">` : ''}
-                        <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-fallback="detail"${posterFallbackUrl ? ` data-fallback-src="${this.escapeHtml(posterFallbackUrl)}"` : ''} decoding="async" fetchpriority="high">
-                        <div class="movie-poster-placeholder" style="display: none;"><svg data-icon="FILM" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>
+                        ${posterUrl ? `<img src="${this.escapeHtml(posterUrl)}" alt="" class="movie-detail-poster-glow" data-fallback="poster-glow" aria-hidden="true" decoding="async">
+                        <button type="button" class="movie-detail-poster-open" title="${openPoster}" aria-label="${openPoster}">
+                            <img src="${this.escapeHtml(posterUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-page-poster" data-full="${this.escapeHtml(Utils.resolveTmdbImageUrl(movie.posterUrl))}" data-fallback="detail"${posterFallbackUrl ? ` data-fallback-src="${this.escapeHtml(posterFallbackUrl)}"` : ''} decoding="async" fetchpriority="high">
+                            <span class="movie-detail-poster-zoom" aria-hidden="true"><svg data-icon="ZOOM_IN" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 6.8V11.2M6.8 9H11.2"/></svg></span>
+                        </button>` : ''}
+                        <div class="movie-poster-placeholder"${posterUrl ? ' style="display: none;"' : ''}><svg data-icon="FILM" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg></div>
                         </div>
 
                         <div class="movie-detail-ratings-container" data-rendered-ratings="${this.escapeHtml(this.providerRatingsRenderKey(movie, knownRatings, ratingsPending))}">
-                            ${initialProviderRatingsMarkup}
+                            ${this.renderRatingTiles(movie, knownRatings, ratingsPending)}
                         </div>
                         
                         <div class="movie-actions-container">
                             ${this.renderHeroWatchButtons(movie)}
                             ${isSeries ? '<div class="series-progress" id="seriesProgress" hidden><p class="series-progress__text"></p><span class="series-progress__bar" aria-hidden="true"><span></span></span></div>' : ''}
+                            ${this.renderBookmarkButtons(movie)}
                             <div class="hero-secondary-actions">
-                            <button class="btn rate-movie-btn" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
+                            <button class="btn rate-movie-btn" data-press="lively" data-movie-id="${movie.kinopoiskId}"${typeof isSeriesMedia === 'function' && isSeriesMedia(movie) && !(Number(movie.kinopoiskId) > 0) ? ` disabled aria-disabled="true" title="${this.escapeHtml(i18n.get('movie_details.series_rating_disabled_hint'))}"` : ''}>
                                 <span class="btn-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
                                 <span class="rate-movie-label">${i18n.get('movie_details.rate_title')}</span>
                             </button>
-                            ${this.isAdmin && this.authVerified ? this.renderAnnounceButton(movie.kinopoiskId) : ''}
+                            ${this.isAdmin ? this.renderAnnounceButton(movie.kinopoiskId) : ''}
                             </div>
                         </div>
                     </div>
@@ -3368,10 +3411,6 @@ class MovieDetailsManager {
                     <div class="movie-detail-info-container">
                         <header class="page-header movie-detail-title-wrapper">
                             <div class="page-header__body movie-detail-title-body">
-                            ${hasLogo ? `
-                            <div class="movie-detail-logo-container">
-                                <img src="${this.escapeHtml(logoUrl)}" alt="${this.escapeHtml(movieName)}" class="movie-detail-title-logo" data-fallback="title-logo" loading="eager" decoding="async">
-                            </div>` : ''}
                             <span class="tag hero-media-type-badge">${this.escapeHtml(isSeries ? this.getSeriesTypeLabel(movie, mediaTypeInfo.label) : mediaTypeInfo.label)}</span>
                             <h1 class="movie-detail-page-title">${this.escapeHtml(movieName)}</h1>
                             ${movieAltName && movieAltName !== movieName ? `<p class="movie-detail-alt-title">${this.escapeHtml(movieAltName)}</p>` : ''}
@@ -3379,58 +3418,28 @@ class MovieDetailsManager {
                             ${this.renderHeroNextEpisode(movie)}
                             </div>
                             
-                            <div class="page-header__actions mc-menu-container">
-                                <button type="button" class="mc-menu-btn icon-btn icon-btn--outline" title="${this.escapeHtml(i18n.get('movie_details.actions'))}" aria-label="${this.escapeHtml(i18n.get(`movie_details.actions_aria_${isSeries ? 'series' : 'movie'}`))}" aria-haspopup="true" aria-expanded="false"><span class="mc-menu-icon"><svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg></span></button>
-                                <div class="mc-menu-dropdown">
-                                    <button class="mc-menu-item ${isFavorite ? 'active' : ''}" data-action="toggle-favorite" 
-                                            data-rating-id="${ratingId || 'null'}" 
-                                            data-movie-id="${movie.kinopoiskId}"
-                                            data-is-favorite="${isFavorite}">
-                                        <span class="mc-menu-item-icon">${isFavorite ? '<svg data-icon="HEART_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/></svg>' : '<svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg>'}</span>
-                                        <span class="mc-menu-item-text">${isFavorite ? i18n.get('movie_card.remove_favorite') : i18n.get('movie_card.add_favorite')}</span>
-                                    </button>
-                                    
-                                    <button class="mc-menu-item ${isWatching ? 'active' : ''}" data-action="toggle-watching"
-                                            data-movie-id="${movie.kinopoiskId}"
-                                            data-is-watching="${isWatching}">
-                                        <span class="mc-menu-item-icon">${isWatching ? '<svg data-icon="EYE_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10ZM10 7.6A2.4 2.4 0 1 0 10 12.4A2.4 2.4 0 1 0 10 7.6Z"/></svg>' : '<svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg>'}</span>
-                                        <span class="mc-menu-item-text">${isWatching ? i18n.get('movie_card.remove_watching') : i18n.get('movie_card.add_watching')}</span>
-                                    </button>
-
-                                    <button class="mc-menu-item ${isWatched ? 'active' : ''}" data-action="toggle-watched"
-                                            data-movie-id="${movie.kinopoiskId}"
-                                            data-is-watched="${isWatched}">
-                                        <span class="mc-menu-item-icon">${isWatched ? '<svg data-icon="WATCHED_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 2H14A4 4 0 0 1 18 6V14A4 4 0 0 1 14 18H6A4 4 0 0 1 2 14V6A4 4 0 0 1 6 2ZM5.2 10.2L6.6 8.8L9 11.2L12.6 6.9L14.1 8.3L9 14.1Z"/></svg>' : '<svg data-icon="WATCHED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg>'}</span>
-                                        <span class="mc-menu-item-text">${isWatched ? i18n.get('movie_card.remove_watched') : i18n.get('movie_card.add_watched')}</span>
-                                    </button>
-                                    
-                                    <button class="mc-menu-item ${isInWatchlist ? 'active' : ''}" data-action="toggle-watchlist"
-                                            data-movie-id="${movie.kinopoiskId}"
-                                            data-is-in-watchlist="${isInWatchlist}">
-                                        <span class="mc-menu-item-icon">${isInWatchlist ? '<svg data-icon="BOOKMARK_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/></svg>' : '<svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>'}</span>
-                                        <span class="mc-menu-item-text">${isInWatchlist ? i18n.get('movie_card.remove_watchlist') : i18n.get('movie_card.add_watchlist')}</span>
-                                    </button>
-
-                                    <div class="mc-menu-divider"></div>
+                            <div class="page-header__actions mc-menu-container" data-movie-id="${movie.kinopoiskId}">
+                                <button type="button" class="mc-menu-btn movie-detail-menu-btn icon-btn icon-btn--outline" title="${this.escapeHtml(i18n.get('movie_details.actions'))}" aria-label="${this.escapeHtml(i18n.get(`movie_details.actions_aria_${isSeries ? 'series' : 'movie'}`))}" aria-haspopup="menu" aria-expanded="false"><span class="mc-menu-icon"><svg data-icon="MORE_VERTICAL" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 2.4A1.6 1.6 0 1 0 10 5.6A1.6 1.6 0 1 0 10 2.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM10 14.4A1.6 1.6 0 1 0 10 17.6A1.6 1.6 0 1 0 10 14.4Z"/></svg></span></button>
+                                <div class="mc-menu-dropdown" popover="auto"><div focusgroup="menu nomemory">
                                     <button class="mc-menu-item" data-action="add-to-random-pool"
                                             data-movie-id="${movie.kinopoiskId}" aria-pressed="false">
                                         <span class="mc-menu-item-icon"><svg data-icon="DICE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 5.4A1.6 1.6 0 1 0 7 8.6A1.6 1.6 0 1 0 7 5.4ZM10 8.4A1.6 1.6 0 1 0 10 11.6A1.6 1.6 0 1 0 10 8.4ZM13 11.4A1.6 1.6 0 1 0 13 14.6A1.6 1.6 0 1 0 13 11.4Z"/></svg></span>
                                         <span class="mc-menu-item-text">${i18n.get('movie_card.add_random_pool')}</span>
                                     </button>
                                     
-                                    <div class="mc-menu-collections-slot">${this.renderCollectionsMenu(movie)}</div>
+                                    <div class="mc-menu-collections"></div>
 
-                                    <div class="mc-menu-divider"></div>
+                                    <hr class="mc-menu-divider">
                                     <button class="mc-menu-item" data-action="force-refresh-movie"
                                             data-movie-id="${movie.kinopoiskId}"
                                             title="${this.escapeHtml(i18n.get('movie_details.refresh_data') || 'Обновить данные')}">
                                         <span class="mc-menu-item-icon"><svg data-icon="REFRESH" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg></span>
                                         <span class="mc-menu-item-text">${i18n.get('movie_details.refresh_data') || 'Обновить данные'}</span>
                                     </button>
-                                </div>
+                                </div></div>
                             </div>
                         </header>
-                        
+                        ${this.renderLead(movie.description, isSeries)}
                         <div class="movie-tabs tabs-container">
                             <div class="tabs" role="tablist" aria-label="${this.escapeHtml(i18n.get(`movie_details.tabs_aria_${isSeries ? 'series' : 'movie'}`))}">
                                 ${isSeries ? tabButton('seasons', i18n.get('movie_details.tabs.episodes')) : ''}
@@ -3445,8 +3454,8 @@ class MovieDetailsManager {
                             <div class="tab-content">
                                 <div class="tab-pane${isSeries ? '' : ' active'}" id="tab-about" role="tabpanel" aria-labelledby="tab-btn-about" tabindex="0">
                                     ${this.renderAboutTab(movie, {
-                                        isSeries, kinopoiskService, duration, localizedCountries, localizedGenres, ageDisplayStr,
-                                        tmdbRating, tmdbVotes, crew: allCrew, premiereRussiaStr, premiereWorldStr, premiereDigitalStr
+                                        isSeries, ageDisplayStr, tmdbRating, tmdbVotes, cast, crew: allCrew,
+                                        premiereRussiaStr, premiereWorldStr, premiereDigitalStr
                                     })}
                                 </div>
                                 
@@ -3469,7 +3478,7 @@ class MovieDetailsManager {
 
                                 <div class="tab-pane" id="tab-soundtrack" role="tabpanel" aria-labelledby="tab-btn-soundtrack" tabindex="0">
                                     <div id="soundtrackContainer" class="soundtrack-container">
-                                        <div class="soundtrack-placeholder">Поиск саундтрека...</div>
+                                        <div class="soundtrack-placeholder">${i18n.get('movie_details.soundtrack.loading')}</div>
                                     </div>
                                 </div>
                             </div>
@@ -3478,16 +3487,11 @@ class MovieDetailsManager {
                 </div>
                 
                 <div class="movie-detail-description">
-                    <section class="movie-description">
-                        <div class="section-header"><h2>${i18n.get('movie_details.description')}</h2></div>
-                        <p class="movie-description__text">${this.escapeHtml(description)}</p>
-                    </section>
                     ${this.renderMediaSection?.(movie, primaryTrailerKey) ?? ''}
                     ${this.renderHistorySection(movie)}
                     ${this.renderRecommendationsSectionPlaceholder(movie)}
-                    <hr class="md-section-divider" aria-hidden="true">
                     <section id="userRatingsSection" class="user-ratings-section" data-movie-id="${movie.kinopoiskId}" aria-labelledby="userRatingsTitle">
-                        <div class="section-header"><h2 class="user-ratings-title" id="userRatingsTitle">${i18n.get('movie_details.user_ratings_title')}</h2></div>
+                        <div class="section-header"><h2 class="user-ratings-title" id="userRatingsTitle" tabindex="-1">${i18n.get('movie_details.user_ratings_title')}</h2></div>
                         <div class="user-ratings-loading app-loader app-loader--inline app-loader--compact" style="display: none;" role="status" aria-live="polite">
                             <div class="app-loader__indicator" aria-hidden="true"></div>
                             <span class="app-loader__label">${i18n.get('movie_details.loading_reviews')}</span>
@@ -3495,29 +3499,6 @@ class MovieDetailsManager {
                         <div class="user-ratings-content"></div>
                     </section>
                 </div>
-            </div>
-        `;
-    }
-
-    renderCollectionsMenu(movie) {
-        if (!this.availableCollections || this.availableCollections.length === 0) return '';
-        
-        return `
-            <div class="mc-menu-divider"></div>
-            <div class="mc-menu-collections">
-                ${this.availableCollections.map(col => {
-                    const isInCollection = col.movieIds && (col.movieIds.includes(Number(movie.kinopoiskId)) || col.movieIds.includes(String(movie.kinopoiskId)));
-                    const iconHtml = CollectionService.renderIconHtml(col.icon, { size: 16 });
-                    return `
-                        <button class="mc-menu-item" data-action="toggle-collection"
-                                data-movie-id="${movie.kinopoiskId}"
-                                data-collection-id="${this.escapeHtml(col.id)}">
-                            <span class="mc-menu-item-icon">${iconHtml}</span>
-                            <span class="mc-menu-item-text" style="${isInCollection ? 'font-weight: 500;' : ''}">${this.escapeHtml(col.name)}</span>
-                            ${isInCollection ? '<span class="mc-collection-check" style="margin-left: auto; font-weight: bold; color: var(--accent-color, #4CAF50);"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>' : ''}
-                        </button>
-                    `;
-                }).join('')}
             </div>
         `;
     }
@@ -3549,6 +3530,7 @@ class MovieDetailsManager {
         this.personalStateSnapshot = null;
         this.franchiseState = null;
         this.historyMarks = null;
+        this.similarMarks = null;
         if (this.franchiseObserver) {
             try { this.franchiseObserver.disconnect(); } catch { /* ignore */ }
             this.franchiseObserver = null;
@@ -3610,14 +3592,8 @@ class MovieDetailsManager {
             this.playerModal = new MovieDetailsPlayerModal({
                 getModal: () => this.elements?.videoPlayerModal,
                 getRestoreDock: () => document.getElementById('restorePlayerBtn'),
-                getCloseButton: () => this.elements?.closeVideoBtn,
-                getRestoreTitle: () => {
-                    if (!this.selectedMovie) return '';
-                    const isEnglish = i18n.currentLocale === 'en';
-                    return (isEnglish && this.selectedMovie.alternativeName)
-                        ? this.selectedMovie.alternativeName
-                        : (this.selectedMovie.name || 'Movie');
-                },
+                getPicture: () => this.elements?.videoContainer,
+                getRestoreTitle: () => Utils.filmTitles(this.selectedMovie).title,
                 openDialog: (dialog) => this.openAccessibleDialog(dialog),
                 closeDialog: (dialog) => this.closeAccessibleDialog(dialog),
                 pausePlayback: () => this.tryPauseVideo()
@@ -3628,6 +3604,12 @@ class MovieDetailsManager {
 
     isVideoPlayerShown() {
         return this.getPlayerModal().isShown();
+    }
+
+    /** Escape pressed where the page does not hear it: in a source's frame, in a broadcast, whose player stays. */
+    closeTopLayer() {
+        const layer = this.getModalStack().getTopOpenLayer();
+        if (layer && !(layer.id === 'video-player' && this.broadcastLock)) layer.close();
     }
 
     // Escape/Tab precedence, topmost first. Player popovers sit above the
@@ -3665,24 +3647,27 @@ class MovieDetailsManager {
         });
         stack.register('torrent-panel', {
             order: 30,
-            isOpen: () => this.isVideoPlayerShown() && this.elements.torrentSourcePanel?.hidden === false,
+            isOpen: () => this.isVideoPlayerShown() && this.isTorrentPanelShown(),
             close: () => {
                 // The file choice is a step inside the panel, so Esc steps back first.
                 const picker = this.elements.torrentSourcePanel.querySelector('#torrentFilePicker');
                 if (picker && !picker.hidden) this.clearTorrentFileSelection();
-                else this.closeTorrentPicker();
+                else this.leaveTorrentPanel();
             }
         });
-        stack.register('watch-room-invite', {
-            order: 40,
-            isOpen: () => this.isVideoPlayerShown() && this.elements.watchRoomInvitePopover?.hidden === false,
-            close: () => this.closeWatchRoomInvite({ restoreFocus: true })
-        });
-        stack.register('episode-picker', {
-            order: 50,
+        // The title bar's lists: the episodes, the sources, «Вместе», the torrent's download.
+        stack.register('player-list', {
+            order: 45,
             stopPropagation: true,
-            isOpen: () => this.isVideoPlayerShown() && Boolean(this.isEpisodePickerOpen),
-            close: () => this.closeEpisodePicker()
+            isOpen: () => this.isVideoPlayerShown() && Boolean(this.getOpenPlayerList()),
+            close: () => this.leavePlayerList()
+        });
+        // The settings or the list of keys inside a source's frame, which does not hear this page's keys.
+        stack.register('player-menu', {
+            order: 48,
+            stopPropagation: true,
+            isOpen: () => this.isVideoPlayerShown() && Boolean(this.elements.playerStage?.classList.contains('has-player-menu')),
+            close: () => this.closePlayerMenu()
         });
         stack.register('trailer', {
             order: 60,
@@ -3713,7 +3698,8 @@ class MovieDetailsManager {
     openAccessibleDialog(dialog, trigger = document.activeElement) {
         if (!dialog) return;
         this._dialogTriggers ||= new WeakMap();
-        this._dialogTriggers.set(dialog, trigger);
+        // Opened again from inside itself, it still returns the focus to where it was first opened from.
+        if (!dialog.contains?.(trigger)) this._dialogTriggers.set(dialog, trigger);
         dialog.style.display = 'flex';
         // Priority order, not document order: a selector list would pick the first match in the DOM.
         const target = ['[data-dialog-initial-focus]', '[autofocus]', '.modal-close', 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])']
@@ -3764,69 +3750,6 @@ class MovieDetailsManager {
             .join('|');
     }
 
-    // Button State Methods
-    async updateButtonStates(existingBookmark = undefined) {
-        if (!this.currentUser) return;
-        const favoriteService = firebaseManager.getFavoriteService();
-        
-        const buttons = document.querySelectorAll('[data-action="toggle-favorite"], [data-action="toggle-watching"], [data-action="toggle-watched"], [data-action="toggle-watchlist"]');
-        let bookmark = existingBookmark;
-        if (bookmark === undefined) {
-            try {
-                bookmark = await favoriteService.getBookmark(this.currentUser.uid, Number(this.selectedMovie?.kinopoiskId));
-            } catch (error) {
-                console.warn('[MovieDetails] Failed to load bookmark state:', error);
-                return;
-            }
-        }
-        for (const button of buttons) {
-            const movieId = button.getAttribute('data-movie-id');
-            if (!movieId) continue;
-            
-            try {
-                const action = button.getAttribute('data-action');
-                
-                if (action === 'toggle-favorite') {
-                    const isFavorite = bookmark?.isFavorite === true || bookmark?.status === 'favorite';
-                    Utils.toggleActionButton(button, isFavorite, {
-                        active: i18n.get('movie_card.remove_favorite'),
-                        inactive: i18n.get('movie_card.add_favorite')
-                    }, {
-                        active: '<svg data-icon="HEART_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/></svg>',
-                        inactive: '<svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg>'
-                    });
-                } else if (action === 'toggle-watching') {
-                    const isWatching = bookmark?.status === 'watching';
-                    Utils.toggleActionButton(button, isWatching, {
-                        active: i18n.get('movie_card.remove_watching'),
-                        inactive: i18n.get('movie_card.add_watching')
-                    }, {
-                        active: '<svg data-icon="EYE_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10ZM10 7.6A2.4 2.4 0 1 0 10 12.4A2.4 2.4 0 1 0 10 7.6Z"/></svg>',
-                        inactive: '<svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg>'
-                    });
-                } else if (action === 'toggle-watched') {
-                    const isWatched = bookmark?.status === 'watched';
-                    Utils.toggleActionButton(button, isWatched, {
-                        active: i18n.get('movie_card.remove_watched'),
-                        inactive: i18n.get('movie_card.add_watched')
-                    }, {
-                        active: '<svg data-icon="WATCHED_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 2H14A4 4 0 0 1 18 6V14A4 4 0 0 1 14 18H6A4 4 0 0 1 2 14V6A4 4 0 0 1 6 2ZM5.2 10.2L6.6 8.8L9 11.2L12.6 6.9L14.1 8.3L9 14.1Z"/></svg>',
-                        inactive: '<svg data-icon="WATCHED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg>'
-                    });
-                } else if (action === 'toggle-watchlist') {
-                    const isInWatchlist = bookmark?.status === 'plan_to_watch';
-                    Utils.toggleActionButton(button, isInWatchlist, {
-                        active: i18n.get('movie_card.remove_watchlist'),
-                        inactive: i18n.get('movie_card.add_watchlist')
-                    }, {
-                        active: '<svg data-icon="BOOKMARK_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/></svg>',
-                        inactive: '<svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>'
-                    });
-                }
-            } catch (e) { console.error('Error updating button:', e); }
-        }
-    }
-
     updateRandomPoolAction(buttonElement, isInPool) {
         if (!buttonElement) return;
 
@@ -3867,7 +3790,6 @@ class MovieDetailsManager {
         try {
             const result = await RandomPoolService.addMovie(movie);
             this.updateRandomPoolAction(buttonElement, true);
-            this.closeOpenMenus();
             Utils.showToast(
                 i18n.get(result.added ? 'movie_card.add_random_pool' : 'movie_card.random_pool_added'),
                 'success'
@@ -3881,186 +3803,34 @@ class MovieDetailsManager {
         }
     }
 
-    async toggleFavorite(ratingId, currentStatus, buttonElement, movieId) {
-        if (!this.currentUser) { if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('navbar.sign_in'), 'warning'); return; }
-        try {
-            const favoriteService = firebaseManager.getFavoriteService();
-            const movie = this.selectedMovie;
-            if (!movie) return;
-
-            // The heart is a mark on top of the status; a film without a bookmark becomes watched.
-            const bookmark = await favoriteService.setFavorite(this.currentUser.uid, { ...movie, movieId }, !currentStatus);
-            void this.updateButtonStates(bookmark || null);
-
-            const newStatus = !currentStatus;
-            Utils.toggleActionButton(buttonElement, newStatus, {
-                active: i18n.get('movie_card.remove_favorite'),
-                inactive: i18n.get('movie_card.add_favorite')
-            }, {
-                active: '<svg data-icon="HEART_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/></svg>',
-                inactive: '<svg data-icon="HEART" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 16.6L4.2 10.8A3.9 3.9 0 0 1 9.7 5.3L10 5.6L10.3 5.3A3.9 3.9 0 0 1 15.8 10.8Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.6L10 16.6L15.8 10.8C17.13 9.25 17.04 6.94 15.6 5.5C14.16 4.06 11.85 3.97 10.3 5.3L10 5.6Z"/></svg>'
-            });
-            
-            if (typeof Utils !== 'undefined') Utils.showToast(newStatus ? i18n.get('movie_card.add_favorite') : i18n.get('movie_card.remove_favorite'), 'success', 3000, { actionLabel: i18n.get('confirm_dialog.undo'), onAction: () => this.toggleFavorite(ratingId, newStatus, buttonElement, movieId) });
-        } catch (error) { console.error('Error toggling favorite:', error); }
-    }
-
-    captureFavoriteToggleContext(movieId) {
-        const userId = this.currentUser?.uid;
-        const movie = this.selectedMovie;
-        const selectedId = Number(movie?.kinopoiskId || movie?.movieId || movie?.id);
-        const requestedId = Number(movieId);
-        if (!userId || !Number.isSafeInteger(selectedId) || selectedId <= 0
-            || selectedId !== requestedId) return null;
-        return { userId, movieId: selectedId, movie };
-    }
-
-    isFavoriteToggleContextCurrent(context) {
-        if (!context || this.currentUser?.uid !== context.userId) return false;
-        const selectedId = Number(this.selectedMovie?.kinopoiskId
-            || this.selectedMovie?.movieId || this.selectedMovie?.id);
-        return selectedId === context.movieId;
-    }
-
-    async handleWatchingToggle(movieId, buttonElement) {
-        const context = this.captureFavoriteToggleContext(movieId);
-        if (!context) return;
-        try {
-            const favoriteService = firebaseManager.getFavoriteService();
-            const bookmark = await favoriteService.getBookmark(context.userId, context.movieId);
-            if (!this.isFavoriteToggleContextCurrent(context)) return;
-            const isWatching = bookmark?.status === 'watching';
-            
-            if (isWatching) {
-                await favoriteService.removeFromFavorites(context.userId, context.movieId);
-            } else {
-                await favoriteService.addToFavorites(context.userId, { ...context.movie, movieId: context.movieId }, 'watching');
-            }
-            
-            const newState = !isWatching;
-            Utils.toggleActionButton(buttonElement, newState, {
-                active: i18n.get('movie_card.remove_watching'),
-                inactive: i18n.get('movie_card.add_watching')
-            }, {
-                active: '<svg data-icon="EYE_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10ZM10 7.6A2.4 2.4 0 1 0 10 12.4A2.4 2.4 0 1 0 10 7.6Z"/></svg>',
-                inactive: '<svg data-icon="EYE" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 10C3.8 6.6 6.6 5 10 5C13.4 5 16.2 6.6 18 10C16.2 13.4 13.4 15 10 15C6.6 15 3.8 13.4 2 10Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 7.5A2.5 2.5 0 1 0 10 12.5A2.5 2.5 0 1 0 10 7.5Z"/></svg>'
-            });
-            if (typeof Utils !== 'undefined') Utils.showToast(newState ? i18n.get('movie_card.add_watching') : i18n.get('movie_card.remove_watching'), 'success');
-        } catch (error) { console.error('Error toggling watching:', error); }
-    }
-
-    async handleWatchedToggle(movieId, buttonElement) {
-        const context = this.captureFavoriteToggleContext(movieId);
-        if (!context) return;
-        try {
-            const favoriteService = firebaseManager.getFavoriteService();
-            const bookmark = await favoriteService.getBookmark(context.userId, context.movieId);
-            if (!this.isFavoriteToggleContextCurrent(context)) return;
-            const isWatched = bookmark?.status === 'watched';
-            
-            if (isWatched) {
-                await favoriteService.removeFromFavorites(context.userId, context.movieId);
-            } else {
-                await favoriteService.addToFavorites(context.userId, { ...context.movie, movieId: context.movieId }, 'watched');
-            }
-            
-            const newState = !isWatched;
-            Utils.toggleActionButton(buttonElement, newState, {
-                active: i18n.get('movie_card.remove_watched'),
-                inactive: i18n.get('movie_card.add_watched')
-            }, {
-                active: '<svg data-icon="WATCHED_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6 2H14A4 4 0 0 1 18 6V14A4 4 0 0 1 14 18H6A4 4 0 0 1 2 14V6A4 4 0 0 1 6 2ZM5.2 10.2L6.6 8.8L9 11.2L12.6 6.9L14.1 8.3L9 14.1Z"/></svg>',
-                inactive: '<svg data-icon="WATCHED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6.6 10.2L9 12.6L13.4 7.6"/></svg>'
-            });
-            if (typeof Utils !== 'undefined') Utils.showToast(newState ? i18n.get('movie_card.add_watched') : i18n.get('movie_card.remove_watched'), 'success');
-        } catch (error) { console.error('Error toggling watched:', error); }
-    }
-
-    async handleWatchlistToggle(movieId, buttonElement) {
-        const context = this.captureFavoriteToggleContext(movieId);
-        if (!context) return;
-        try {
-            const favoriteService = firebaseManager.getFavoriteService();
-            const bookmark = await favoriteService.getBookmark(context.userId, context.movieId);
-            if (!this.isFavoriteToggleContextCurrent(context)) return;
-            const isInWatchlist = bookmark?.status === 'plan_to_watch';
-            
-            if (isInWatchlist) {
-                await favoriteService.removeFromFavorites(context.userId, context.movieId);
-            } else {
-                await favoriteService.addToFavorites(context.userId, { ...context.movie, movieId: context.movieId }, 'plan_to_watch');
-            }
-            
-            const newState = !isInWatchlist;
-            Utils.toggleActionButton(buttonElement, newState, {
-                active: i18n.get('movie_card.remove_watchlist'),
-                inactive: i18n.get('movie_card.add_watchlist')
-            }, {
-                active: '<svg data-icon="BOOKMARK_FILLED" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/></svg>',
-                inactive: '<svg data-icon="BOOKMARK" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5A2 2 0 0 1 7 3H13A2 2 0 0 1 15 5V17L10 13.6L5 17Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3L10 13.6L15 17L15 5C15 3.9 14.1 3 13 3L10 3Z"/></svg>'
-            });
-            if (typeof Utils !== 'undefined') Utils.showToast(newState ? i18n.get('movie_card.add_watchlist') : i18n.get('movie_card.remove_watchlist'), 'success');
-        } catch (error) { console.error('Error toggling watchlist:', error); }
-    }
-
-    async handleToggleCollection(movieId, collectionId, buttonElement) {
-        if (!this.collectionService) return;
-        try {
-            await this.collectionService.toggleMovieInCollection(collectionId, parseInt(movieId));
-            
-            const col = this.availableCollections.find(c => c.id === collectionId);
-            if (col) {
-                const idx = col.movieIds.indexOf(parseInt(movieId));
-                if (idx > -1) col.movieIds.splice(idx, 1);
-                else col.movieIds.push(parseInt(movieId));
-            }
-            
-            let checkSpan = Array.from(buttonElement.children).find(c => c.classList?.contains('mc-collection-check') || c.textContent.includes('✓') || c.querySelector('svg'));
-            if (checkSpan) checkSpan.remove();
-            else {
-                const newCheck = document.createElement('span');
-                newCheck.className = 'mc-collection-check';
-                newCheck.innerHTML = '<svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg>';
-                newCheck.style.cssText = 'margin-left: auto; font-weight: bold; color: var(--accent-color, #4CAF50);';
-                buttonElement.appendChild(newCheck);
-            }
-            
-            if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('settings.saved'), 'success');
-        } catch (error) { console.error('Error toggling collection:', error); }
-    }
-
+    /**
+     * «Обновить данные»: the film stays on the page and in the cache while its sources are
+     * asked again, and only their answer replaces it.
+     */
     async handleForceRefreshMovie(movieId) {
         const numId = Number(movieId);
-        if (!numId || isNaN(numId)) return;
+        if (!(numId > 0) || this.isRefreshingMovie) return;
+        this.isRefreshingMovie = true;
+        const progress = Utils.showToast(i18n.get('movie_details.data_refreshing'), 'info', 30000);
         try {
-            this.page?.showLoader?.();
-            await this.clearMovieCacheForMovie(numId);
-
-            // Also clear collection cache if collection exists
+            // Answers kept apart from the film: which TMDB title it is, and its collection.
+            await firebaseManager.getIdMappingService?.()?.clearMappingForKinopoiskId?.(numId);
             const collectionId = this.selectedMovie?.collection?.tmdbId;
-            if (collectionId && typeof chrome !== 'undefined' && chrome.storage?.local) {
-                try {
-                    await new Promise(resolve => chrome.storage.local.remove([`tmdb_collection_cache_v2_${collectionId}`], resolve));
-                } catch (e) {
-                    console.debug('[MovieDetails] Could not remove collection cache:', e);
-                }
-            }
+            if (collectionId) await chrome.storage.local.remove(`tmdb_collection_cache_v2_${collectionId}`);
 
-            await this.loadMovieById(numId, true, false, { forceRefresh: true });
-            if (typeof Utils !== 'undefined' && Utils.showToast) {
-                Utils.showToast(i18n.get('movie_details.data_refreshed') || 'Данные фильма обновлены', 'success');
-            }
+            const fresh = await this.loadMovieById(numId, false, false, { forceRefresh: true, mustRefresh: true });
+            if (fresh) Utils.showToast(i18n.get('movie_details.data_refreshed'), 'success');
+            else progress?.dismiss();
         } catch (error) {
-            console.error('[MovieDetails] Failed to force refresh movie:', error);
-            if (typeof Utils !== 'undefined' && Utils.showToast) {
-                Utils.showToast(i18n.get('movie_details.error_loading_movie') || 'Ошибка обновления данных', 'error');
-            }
+            console.warn('[MovieDetails] The film was not refreshed:', error);
+            Utils.showToast(i18n.get('movie_details.data_refresh_failed'), 'error', 6000, {
+                actionLabel: i18n.get('errors.actions.retry'),
+                onAction: () => this.handleForceRefreshMovie(numId)
+            });
         } finally {
-            this.page?.hideLoader?.();
+            this.isRefreshingMovie = false;
         }
     }
-
-    // updateButtonState removed in favor of Utils.toggleActionButton
 
     escapeHtml(text) {
         if (text === null || text === undefined || text === false || text === '') return '';
@@ -4123,7 +3893,8 @@ class MovieDetailsManager {
 
                     const nextUrl = this.getDetailPosterFallbacks(this.selectedMovie, failedUrl)
                         .find(url => !tried.has(url));
-                    const glow = img.parentElement?.querySelector?.('.movie-detail-poster-glow') || null;
+                    const frame = img.closest('.movie-detail-poster-frame');
+                    const glow = frame?.querySelector('.movie-detail-poster-glow') || null;
 
                     if (nextUrl) {
                         tried.add(nextUrl);
@@ -4139,23 +3910,16 @@ class MovieDetailsManager {
 
                     img.style.display = 'none';
                     if (glow) glow.style.display = 'none';
-                    const placeholder = img.nextElementSibling;
-                    if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
+                    const button = img.closest('.movie-detail-poster-open');
+                    if (button) button.hidden = true;
+                    const placeholder = frame?.querySelector('.movie-poster-placeholder');
+                    if (placeholder) placeholder.style.display = 'flex';
                 } else if (type === 'poster-glow') {
                     img.style.display = 'none';
                 } else if (type === 'poster') {
                     img.style.display = 'none';
                     const placeholder = img.nextElementSibling;
                     if (placeholder?.classList.contains('movie-poster-placeholder')) placeholder.style.display = 'flex';
-                } else if (type === 'company-logo') {
-                    img.style.display = 'none';
-                } else if (type === 'title-logo') {
-                    const logoContainer = img.closest('.movie-detail-logo-container');
-                    if (logoContainer) {
-                        logoContainer.remove();
-                    } else {
-                        img.style.display = 'none';
-                    }
                 } else if (type === 'youtube-thumb') {
                     const key = img.getAttribute('data-key');
                     if (key && !this.failedYoutubeThumbs.has(key)) {
@@ -4163,14 +3927,8 @@ class MovieDetailsManager {
                         img.src = `https://i.ytimg.com/vi/${key}/mqdefault.jpg`;
                         return; // Allow new URL to attempt loading before removing attribute
                     } else {
-                        img.src = this.selectedMovie?.backdropUrl || this.selectedMovie?.posterUrl || '/src/shared/assets/icons/app/icon48.png';
+                        img.src = this.selectedMovie?.backdropUrl || this.selectedMovie?.posterUrl || Utils.NO_POSTER;
                     }
-                } else if (type === 'avatar') {
-                    const letter = document.createElement('span');
-                    letter.className = img.className;
-                    letter.setAttribute('aria-hidden', 'true');
-                    letter.textContent = this.getAvatarLetter(img.alt);
-                    img.replaceWith(letter);
                 } else if (type === 'frame') {
                     img.closest('.movie-frame')?.style && (img.closest('.movie-frame').style.display = 'none');
                 }
@@ -4196,7 +3954,7 @@ class MovieDetailsManager {
                         provider: 'YouTube',
                         key,
                         start,
-                        name: 'Загрузка названия…'
+                        name: i18n.get('movie_details.media.loading_title')
                     }, youtubeCommentLink);
                     this.loadYouTubeCommentTitle(youtubeCommentLink.getAttribute('href') || '', key);
                 }
@@ -4283,17 +4041,6 @@ class MovieDetailsManager {
         return refreshPromise;
     }
 
-    formatDate(dateStr) {
-        if (!dateStr) return '';
-        try {
-            const d = new Date(dateStr);
-            if (isNaN(d.getTime())) return String(dateStr);
-            return `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}.${d.getFullYear()}`;
-        } catch {
-            return String(dateStr);
-        }
-    }
-
 }
 
 // A position under a minute is a start, not a place to come back to: the hero keeps
@@ -4361,7 +4108,7 @@ if (typeof installMovieDetailsMetaRenderer === 'function') {
     console.error('[MovieDetails] MetaRenderer.js is not loaded; movie metadata cannot render');
 }
 if (typeof installMovieDetailsUserRatings === 'function') {
-    installMovieDetailsUserRatings(MovieDetailsManager, () => ({ getRatingIconMarkup, createAppError, getRatingTheme }));
+    installMovieDetailsUserRatings(MovieDetailsManager, () => ({ getRatingIconMarkup, getRatingTheme }));
 } else if (typeof window !== 'undefined' && window.document) {
     console.error('[MovieDetails] UserRatingsPanel.js is not loaded; user ratings and reviews are unavailable');
 }

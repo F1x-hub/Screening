@@ -1,4 +1,5 @@
 import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
 
 console.log('🧪 Running FullPageAuth (Phase 1) Isolated Unit & Contract Tests...');
 
@@ -65,6 +66,16 @@ class MockElement {
         this.attributes[name] = val;
     }
 
+    // What the window over a page takes of a native <dialog>
+    showModal() { this.open = true; }
+    close() {
+        if (!this.open) return;
+        this.open = false;
+        this.dispatchEvent({ type: 'close' });
+    }
+    remove() { this.parentNode?.removeChild(this); }
+    focus() {}
+
     getAttribute(name) {
         return this.attributes[name] || null;
     }
@@ -79,6 +90,11 @@ class MockElement {
         child.parentNode = this;
         this.children.push(child);
         return child;
+    }
+
+    replaceChildren(...children) {
+        this.children = [];
+        children.forEach(child => this.appendChild(child));
     }
 
     removeChild(child) {
@@ -196,6 +212,20 @@ global.chrome = {
 // Import component under test
 import FullPageAuth from '../src/shared/components/FullPageAuth.js';
 
+/** The real Utils.js, which leaves itself on `window`. */
+async function loadUtils() {
+    const source = readFileSync(new URL('../src/shared/utils/Utils.js', import.meta.url), 'utf8');
+    const scope = { window: { addEventListener() {} }, document: undefined, location: { protocol: 'chrome-extension:' }, navigator: {} };
+    return new Function(...Object.keys(scope), `${source}\nreturn Utils;`)(...Object.values(scope));
+}
+
+/** From here on a text is shown by its key. */
+function flowKeysOnly() {
+    FullPageAuth.prototype.t = key => key;
+}
+
+global.Utils = { removeAfterExit: node => node.parentNode.removeChild(node) };
+
 async function runTests() {
     console.log('\n--- 1. Testing Instantiation & DOM Mount/Unmount ---');
     const container = new MockElement('div');
@@ -233,13 +263,22 @@ async function runTests() {
     });
 
     const modalWrapper = modalContainer.children[0];
-    assert.ok(modalWrapper.classList.contains('full-page-auth--modal'), 'Modal class applied');
+    assert.ok(modalWrapper.open && modalWrapper.classList.contains('modal'), 'the window looks and moves like the others');
+    modalAuth.switchView('register');
+    assert.strictEqual(modalContainer.children[0], modalWrapper, 'another view does not bring the window up again');
+    modalAuth.switchView('login');
     const closeBtn = modalWrapper.querySelector('.full-page-auth-close-btn');
     assert.ok(closeBtn, 'Modal close button rendered');
 
     closeBtn.dispatchEvent({ type: 'click' });
     assert.strictEqual(cancelCalled, true, 'onCancel callback invoked on close button click');
     assert.strictEqual(modalContainer.children.length, 0, 'Modal unmounted on close');
+
+    let cancels = 0;
+    new FullPageAuth({ container: modalContainer, mode: 'modal', onCancel: () => { cancels++; } });
+    modalContainer.children[0].close();
+    assert.strictEqual(cancels, 1, 'Esc and a press outside, which the browser answers, cancel once');
+    assert.strictEqual(modalContainer.children.length, 0);
     console.log('  ✅ Modal mode and close callback passed');
 
     console.log('\n--- 3. Testing View Switching (Login <-> Register <-> Approval) ---');
@@ -269,6 +308,8 @@ async function runTests() {
     assert.ok(approvalTitle.textContent.includes('Аккаунт ожидает подтверждения') || approvalTitle.textContent.includes('Account Awaiting Approval') || approvalTitle.textContent.length > 0);
 
     // Switch to Approval (pending registered)
+    assert.strictEqual(switchContainer.querySelector('.full-page-auth-subtitle'), null, 'the waiting view has a heading of its own');
+
     switchAuth.switchView('approval', { status: 'pending', isNewRegistration: true });
     assert.ok(approvalTitle.textContent.includes('Заявка на рассмотрении') || approvalTitle.textContent.includes('Application Under Review') || approvalTitle.textContent.length > 0);
 
@@ -325,6 +366,16 @@ async function runTests() {
 
     console.log('\n--- 5. Testing Mocked Authentication & Approval Gate Integration ---');
     
+    // The words come from the shared table of sign-in errors (Utils.signInErrorKey).
+    const utils = await loadUtils();
+    global.Utils = utils;
+    assert.strictEqual(utils.signInErrorKey(new Error('x', { cause: { code: 'auth/invalid-credential' } })), 'popup.auth.invalid_credentials');
+    assert.strictEqual(utils.signInErrorKey({ code: 'auth/email-already-in-use' }, 'popup.auth.registration_error'), 'popup.auth.email_in_use');
+    assert.strictEqual(utils.signInErrorKey({ code: 'auth/popup-closed-by-user' }), null);
+    assert.strictEqual(utils.signInErrorKey(new Error('odd'), 'popup.auth.registration_error'), 'popup.auth.registration_error');
+    assert.strictEqual(utils.signInErrorKey(new Error('odd')), 'popup.auth.login_error');
+    flowKeysOnly();
+
     // Mock FirebaseManager & UserService
     const mockProfiles = {
         'user-approved': { approvalStatus: 'approved', displayName: 'Approved User' },
@@ -334,6 +385,8 @@ async function runTests() {
 
     let signedOutCalled = false;
     let authDataCleared = false;
+    let profileReadFails = false;
+    let signInWithGoogle = async () => ({ uid: 'user-approved', email: 'approved@example.com' });
 
     global.AuthManager = {
         clearAuthData: async () => { authDataCleared = true; }
@@ -350,6 +403,11 @@ async function runTests() {
                 async createOrUpdateUserProfile(uid, data) {
                     mockProfiles[uid] = { ...data, approvalStatus: 'pending' };
                     return mockProfiles[uid];
+                },
+                async ensureUserProfile(user) {
+                    if (profileReadFails) throw Object.assign(new Error('offline'), { code: 'unavailable' });
+                    if (mockProfiles[user.uid]) return { profile: mockProfiles[user.uid], created: false };
+                    return { profile: await this.createOrUpdateUserProfile(user.uid, { displayName: user.displayName }), created: true };
                 }
             };
         },
@@ -370,7 +428,7 @@ async function runTests() {
             return this.currentUser;
         },
         async signInWithGoogle() {
-            this.currentUser = { uid: 'user-approved', email: 'approved@example.com' };
+            this.currentUser = await signInWithGoogle();
             return this.currentUser;
         },
         async signOut() {
@@ -465,6 +523,51 @@ async function runTests() {
     assert.strictEqual(mockProfiles['user-new'].approvalStatus, 'pending');
     assert.strictEqual(mockProfiles['user-new'].displayName, 'Алексей Смирнов');
     console.log('  ✅ New user registration profile creation & approval gate passed');
+
+    // Test 5.5: a newcomer who comes through Google gets a profile and a request, like after a registration
+    authSuccessUser = null;
+    signedOutCalled = false;
+    flowAuth.switchView('login');
+    signInWithGoogle = async () => ({ uid: 'google-newcomer', email: 'newcomer@example.com', displayName: 'Новый Зритель' });
+    await flowAuth.handleGoogleLogin(null);
+    assert.strictEqual(mockProfiles['google-newcomer'].displayName, 'Новый Зритель');
+    assert.strictEqual(flowAuth.currentView, 'approval');
+    assert.deepStrictEqual(flowAuth.approvalState, { status: 'pending', isNewRegistration: true });
+    assert.strictEqual(authSuccessUser, null, 'a newcomer is not let in before the approval');
+    assert.strictEqual(signedOutCalled, true);
+
+    // Test 5.6: a profile that could not be read lets nobody in and says why
+    const spoken = [];
+    flowAuth.options.onError = error => spoken.push(error.message);
+    signedOutCalled = false;
+    profileReadFails = true;
+    flowAuth.switchView('login');
+    signInWithGoogle = async () => ({ uid: 'user-approved', email: 'approved@example.com' });
+    await flowAuth.handleGoogleLogin(null);
+    assert.deepStrictEqual(spoken, ['popup.auth.network_error']);
+    assert.strictEqual(signedOutCalled, true, 'the session that could not be let through is ended');
+    assert.strictEqual(flowAuth.currentView, 'login');
+    assert.strictEqual(authSuccessUser, null);
+    profileReadFails = false;
+
+    // Test 5.7: closing the Google window is not an error
+    spoken.length = 0;
+    signInWithGoogle = async () => { throw Object.assign(new Error('The user did not approve access.'), { code: 'auth/popup-closed-by-user' }); };
+    await flowAuth.handleGoogleLogin(null);
+    assert.deepStrictEqual(spoken, []);
+
+    // Test 5.8: the header can tell that the window is at work, and a window closed meanwhile shows nothing more
+    let finishGoogle;
+    signInWithGoogle = () => new Promise(resolve => { finishGoogle = resolve; });
+    const entering = flowAuth.handleGoogleLogin(null);
+    await Promise.resolve();
+    assert.strictEqual(flowAuth.isLoading, true);
+    flowAuth.unmount();
+    finishGoogle({ uid: 'user-pending', email: 'pending@example.com' });
+    await entering;
+    assert.strictEqual(flowAuth.isLoading, false);
+    assert.strictEqual(flowAuth.rootElement, null, 'a closed window does not come back');
+    console.log('  ✅ Google newcomers, failed profile reads and closed windows passed');
 
     console.log('\n🎉 ALL FullPageAuth (Phase 1) Unit Tests Passed Successfully!');
 }

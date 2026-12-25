@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const cleaner = read('content-scripts/player-cleaner.js');
 
 /**
- * The player as it runs in the extension page (Seasonvar, AnimeGo, HDRezka, Rutube):
+ * The player as it runs in the extension page (Seasonvar, AnimeGo, Rutube):
  * the host page is the same window, so host messages arrive with the page as source.
  */
 function boot(t, { beforeBuild } = {}) {

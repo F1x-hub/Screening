@@ -260,6 +260,33 @@ test('the button skips the opening once, and a seek back offers it again', async
     h.dom.window.close();
 });
 
+test('the page offers the next episode with its own card: the button gives way until a seek back', async () => {
+    const h = controlsHarness();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    h.controls.setSegments({ intro: { start: 60, end: 150 }, credits: { start: 1340, end: 1430 } });
+    const root = h.win.document.querySelector('.player-skip');
+    h.controls.update(65);
+    h.controls.yieldNext();
+    assert.equal(root.hidden, false, 'an opening is not a next episode');
+    h.controls.update(1400);
+    assert.equal(root.querySelector('.player-skip__label').textContent, 'Следующая серия');
+    h.controls.yieldNext();
+    assert.equal(root.hidden, true);
+    h.controls.update(1405);
+    assert.equal(root.hidden, true, 'one offer at a time');
+    h.controls.seeked(1200);
+    h.controls.update(1345);
+    assert.equal(root.hidden, false);
+    h.controls.reset();
+    h.controls.setSegments({ credits: { start: 1340, end: 1430 } });
+    h.setTime(1427);
+    h.controls.yieldNext();
+    h.controls.update(1427);
+    assert.equal(root.hidden, true, 'told before the button came: it does not come');
+    h.controls.dispose();
+    h.dom.window.close();
+});
+
 test('marks told again: a skipped opening that did not move is not offered again, a moved one is', async () => {
     const h = controlsHarness();
     await new Promise(resolve => setTimeout(resolve, 0));

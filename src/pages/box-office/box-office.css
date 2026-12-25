@@ -15,7 +15,17 @@
     text-wrap: balance;
 }
 
+/* The date comes with the data and has its own line, held from the start. */
+#boUpdated {
+    display: block;
+    min-height: 1.5em;
+}
+
 .bo-source a {
+    position: relative;
+    display: inline-block;
+    margin-block: -6px;
+    padding-block: 6px;
     color: var(--ui-color-content);
     text-decoration: underline;
     text-decoration-color: var(--ui-color-border-hover);
@@ -75,6 +85,16 @@
     letter-spacing: -0.01em;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* The name of a film: smaller than a sum, whole on two lines. */
+.bo-kpi__value--film {
+    display: -webkit-box;
+    font-size: var(--font-size-xl);
+    white-space: normal;
+    text-wrap: balance;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
 }
 
 .bo-kpi__note {
@@ -694,6 +714,50 @@ a.bo-film:hover .bo-film__title {
     .bo-card__tools {
         flex-wrap: wrap;
         margin-left: 0;
+    }
+
+    .bo-kpis {
+        gap: 12px;
+    }
+
+    .bo-kpi {
+        padding: 14px;
+    }
+
+    .bo-kpi__value {
+        font-size: var(--font-size-xl);
+    }
+
+    .bo-kpi__value--film {
+        font-size: var(--font-size-base);
+    }
+
+    /* The film and its main sum fit the window; the other columns are a scroll away. */
+    .bo-table :is(th, td) {
+        padding-inline: 8px;
+    }
+
+    .bo-table :is(th, td):first-child {
+        padding-left: 16px;
+    }
+
+    .bo-rankcell {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+
+    .bo-film {
+        gap: 10px;
+        width: calc(100vw - 226px);
+        min-width: 0;
+    }
+
+    .bo-film__title {
+        display: -webkit-box;
+        white-space: normal;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
     }
 
     /* Name and figures on one line, the bar under them at full width. */

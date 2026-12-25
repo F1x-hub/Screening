@@ -6,7 +6,7 @@
  * followed. Needs a connected `npm run live:bridge`.
  *
  *   node tests/live/player-seek.cjs [--reload] <titleId> list
- *   node tests/live/player-seek.cjs [--reload] <titleId> <source value, e.g. parser:hdrezka>
+ *   node tests/live/player-seek.cjs [--reload] <titleId> <source value, e.g. parser:rutube>
  *     --gaps=5,1,0.5,0.25,0.1   seconds between jumps (this is the default)
  *     --detail                  loaded seconds behind before each jump, delays of full flushes
  *     --shapes                  the addresses asked for, by shape
@@ -139,7 +139,7 @@ async function main() {
   if (!chrome) throw new Error('bridge not connected');
   const evalIn = (s, e) => chrome.evaluate(s, e);
   if (reload) {
-    const { targetId } = await chrome.send('Target.createTarget', { url: `${ORIGIN}/src/pages/update/update_instructions.html`, newWindow: true, width: 500, height: 400 });
+    const { targetId } = await chrome.send('Target.createTarget', { url: `${ORIGIN}/manifest.json`, newWindow: true, width: 500, height: 400 });
     const s = (await chrome.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
     await sleep(800);
     await evalIn(s, `(setTimeout(() => chrome.runtime.reload(), 50), 'reloading')`).catch(() => {});

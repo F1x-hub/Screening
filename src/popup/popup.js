@@ -1,5 +1,7 @@
 import { i18n } from '../shared/i18n/I18n.js';
 import { bannerView, describe, playbackOnly, HUB_DOWNLOAD_URL } from '../shared/services/HubUpdateView.js';
+import { getRatingTheme } from '../shared/config/franchiseRatingThemes.js';
+import { getRatingIconMarkup } from '../shared/components/RatingIcons.js';
 
 /**
  * PopupManager - Main controller for the Movie Rating Extension popup
@@ -8,13 +10,13 @@ import { bannerView, describe, playbackOnly, HUB_DOWNLOAD_URL } from '../shared/
 class PopupManager {
     constructor() {
         this.feedGeneration = 0;
-        this.renderGeneration = 0;
         this.searchGeneration = 0;
         this.authGeneration = 0;
         this.feedRevision = 0;
         this.activeUserId = null;
         this.currentUserProfile = null;
         this.popupMenus = new Map();
+        this.cardValues = new WeakMap(); // card → what it says
         this.disposed = false;
         
         this.ratings = [];
@@ -78,7 +80,6 @@ class PopupManager {
 
     invalidateFeed(clear = false) {
         this.feedGeneration = (this.feedGeneration || 0) + 1;
-        this.renderGeneration = (this.renderGeneration || 0) + 1;
         this.isLoadingRatings = false;
         this.isLoadingMore = false;
         this.isBackgroundRefreshing = false;
@@ -86,9 +87,7 @@ class PopupManager {
         this.unlockTooltip();
         this.hideTrigger();
         if (clear) {
-            this.popupMenus?.forEach(menu => menu.remove());
-            this.popupMenus?.clear();
-            document.querySelectorAll('body > .average-score-tooltip').forEach(tooltip => tooltip.remove());
+            this.removeCards();
             this.ratings = [];
             this.ratingsLoaded = false;
             this.lastDocId = null;
@@ -100,23 +99,6 @@ class PopupManager {
 
     syncAccessibleLabels() {
         document.documentElement.lang = i18n.currentLocale;
-        const backToTop = document.getElementById('backToTopButton');
-        if (backToTop) {
-            const label = i18n.get('popup.content.back_to_top');
-            backToTop.setAttribute('aria-label', label);
-            backToTop.title = label;
-        }
-        document.querySelectorAll('[title][data-i18n]').forEach(element => {
-            if (element.getAttribute('data-i18n').startsWith('[aria-label]')) {
-                element.title = element.getAttribute('aria-label');
-            }
-        });
-        document.querySelectorAll('.toggle-password').forEach(button => {
-            const revealed = button.getAttribute('aria-pressed') === 'true';
-            const label = i18n.get(revealed ? 'popup.auth.password_hide' : 'popup.auth.password_show');
-            button.setAttribute('aria-label', label);
-            button.title = label;
-        });
         this.elements.filterAllRatings?.setAttribute('aria-pressed', String(this.currentFilter === 'all'));
         this.elements.filterMyRatings?.setAttribute('aria-pressed', String(this.currentFilter === 'my'));
     }
@@ -142,39 +124,19 @@ class PopupManager {
         this.activeMenuButton = null;
     }
 
-    safeImageUrl(value) {
-        const fallback = typeof IconUtils !== 'undefined'
-            ? IconUtils.getCurrentThemeIconPath(48) : chrome.runtime.getURL('src/shared/assets/icons/app/icon48.png');
-        if (typeof value !== 'string' || !value.trim()) return fallback;
-        try {
-            const url = new URL(value, window.location.href);
-            if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
-            if (url.origin === window.location.origin && url.pathname.startsWith('/src/shared/assets/')) return url.href;
-        } catch { /* Untrusted image values fall back to the application icon. */ }
-        return fallback;
+    /** A film's poster in a row, or the shared stand-in. */
+    showPoster(image, source) {
+        image.decoding = 'async';
+        image.onerror = () => Utils.handlePosterError(image);
+        image.src = Utils.pictureAt(Utils.safeImageUrl(source), 48) || Utils.NO_POSTER;
     }
 
-    bindImageFallback(image, source, alt = '') {
-        const fallback = this.safeImageUrl('');
-        const normalized = this.safeImageUrl(source);
-        this.imageFallbackHandlers ||= new WeakMap();
-        const previous = this.imageFallbackHandlers.get(image);
-        if (previous) image.removeEventListener('error', previous);
-        delete image.dataset.fallbackApplied;
-        image.alt = alt;
-        image.decoding = 'async';
-        const handler = () => {
-            if (image.dataset.fallbackApplied === 'true') return;
-            image.dataset.fallbackApplied = 'true';
-            if (image.classList.contains('rating-poster')) image.classList.add('rating-poster--fallback');
-            image.src = fallback;
-        };
-        this.imageFallbackHandlers.set(image, handler);
-        image.addEventListener('error', handler);
-        if (image.classList.contains('rating-poster')) {
-            image.classList.toggle('rating-poster--fallback', normalized.includes('/src/shared/assets/icons/app/'));
-        }
-        image.src = normalized;
+    /** The account's photo or its letter on the menu button, and its name in the menu. */
+    showAccount(name, photo) {
+        const avatar = Utils.avatarHtml(name, photo, 'user-avatar');
+        if (avatar !== this.accountAvatar) this.elements.userAvatarBtn.innerHTML = avatar;
+        this.accountAvatar = avatar;
+        this.elements.userName.textContent = name;
     }
 
     movieDetailsUrl(movieId) {
@@ -226,21 +188,17 @@ class PopupManager {
         this.elements.searchInput.setAttribute('aria-expanded', 'true');
     }
 
-    showSuccess(message) {
-        this.showStatus(message, 'success');
-    }
-
-    /** The bar at the bottom of the popup: 'error', 'notice' (saved ratings shown) or 'success'. */
+    /** The bar at the bottom of the popup: 'error' or 'notice' (saved ratings shown). */
     showStatus(message, kind) {
         const status = this.elements.errorMessage;
         if (!status) return;
         const text = status.querySelector('#popupStatusText');
         if (text) text.textContent = message;
         const icon = status.querySelector('#popupStatusIcon');
-        if (icon) icon.innerHTML = kind === 'error' ? Icons.WARNING : kind === 'success' ? Icons.CHECK : Icons.INFO;
+        if (icon) icon.innerHTML = kind === 'error' ? Icons.WARNING : Icons.INFO;
         status.dataset.kind = kind;
         status.classList.toggle('banner--danger', kind === 'error');
-        status.setAttribute('role', kind === 'success' ? 'status' : 'alert');
+        status.setAttribute('role', 'alert');
         status.hidden = false;
         status.style.display = 'flex';
     }
@@ -250,10 +208,9 @@ class PopupManager {
         this.invalidateFeed();
         this.searchGeneration++;
         clearTimeout(this.searchTimeout);
-        this.activeDialog?.close(false);
+        this.closeDialogs();
         this.observer?.disconnect();
-        this.popupMenus?.forEach(menu => menu.remove());
-        document.querySelectorAll('body > .average-score-tooltip').forEach(tooltip => tooltip.remove());
+        this.removeCards();
         document.removeEventListener('click', this.dismissClickListener);
         document.removeEventListener('keydown', this.dismissKeyListener);
         window.removeEventListener('resize', this.overlayScrollListener);
@@ -294,6 +251,7 @@ class PopupManager {
             action.className = failed ? 'btn btn-sm feed-state-retry' : 'btn btn-sm';
             action.innerHTML = failed ? Icons.REFRESH : Icons.SEARCH;
             action.append(i18n.get(failed ? 'popup.content.retry' : 'popup.content.find_movie'));
+            action.toggleAttribute('data-retry', failed);
             if (failed) {
                 action.type = 'button';
                 action.addEventListener('click', () => this.forceRefreshRatings());
@@ -310,7 +268,6 @@ class PopupManager {
     commitRatingsPage(result, context) {
         if (!this.isFeedContextCurrent(context)) return false;
         if (result?.isSuperseded) throw new Error('Ratings result superseded');
-        if (result?.criticalError) throw new Error('Ratings read paused');
         this.ratings = Array.isArray(result?.ratings) ? result.ratings : [];
         this.lastDocId = result.lastDocId || null;
         this.lastDoc = result.lastDoc || null;
@@ -319,7 +276,6 @@ class PopupManager {
         this.feedRevision++;
         this.renderRatings();
         this.showMainContent();
-        if (result.isStale) this.showStatus(i18n.get('popup.content.stale_data'), 'notice');
         return true;
     }
 
@@ -328,9 +284,7 @@ class PopupManager {
         this.isBackgroundRefreshing = true;
         promise.then(result => {
             if (!this.isFeedContextCurrent(context) || this.feedRevision !== revision || this.isLoadingMore || result?.isSuperseded) return;
-            const scrollTop = this.elements.feedContent.scrollTop;
             this.commitRatingsPage(result, context);
-            this.elements.feedContent.scrollTop = scrollTop;
         }).catch(error => {
             if (this.isFeedContextCurrent(context) && this.feedRevision === revision) {
                 this.showStatus(i18n.get('popup.content.stale_data'), 'notice');
@@ -346,37 +300,21 @@ class PopupManager {
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.className = 'btn btn-sm feed-state-retry';
+        retry.dataset.retry = '';
         retry.innerHTML = Icons.REFRESH;
         retry.append(i18n.get('popup.content.retry'));
         retry.addEventListener('click', () => this.forceRefreshRatings());
         this.elements.feedContent.append(retry);
     }
 
-    async enrichRenderedRatings(items, context, generation) {
-        const current = () => this.isFeedContextCurrent(context) && this.renderGeneration === generation;
-        const requests = [this.preloadAverageRatings(items)];
-        const ownItems = items.some(item => item.userId === context.userId);
-        if (ownItems) requests.push(firebaseManager.getUserService().getUserProfile(context.userId, { throwOnError: true }));
-        const results = await Promise.allSettled(requests);
-        if (!current()) return;
-        const averages = results[0].status === 'fulfilled' ? results[0].value : new Map();
-        const profile = results[1]?.status === 'fulfilled' ? results[1].value : null;
-        for (const item of items) {
-            const card = document.getElementById('rating-' + item.id);
-            if (!card) continue;
-            const movieId = item.movie?.kinopoiskId || item.movieId;
-            const average = averages.get(movieId) || averages.get(Number(movieId));
-            const tooltip = document.getElementById('tooltip-' + item.id);
-            if (tooltip) tooltip.textContent = i18n.get('popup.rating.average') + ': ' +
-                (average?.count > 0 ? String(Number(Number(average.average).toFixed(1))) : i18n.get('popup.rating.no_ratings'));
-            if (profile && item.userId === context.userId) {
-                card.querySelector('.rating-author-name').textContent = Utils.getDisplayName(profile, firebaseManager.getCurrentUser());
-                this.bindImageFallback(card.querySelector('.rating-author-avatar'), profile.photoURL || item.userPhoto);
-            }
-        }
+    closeDialogs() {
+        this.activeDialog?.close(false);
+        window.ConfirmDialog?.cancel();
+        const ratingDialog = window.RatingDialog?.instance;
+        if (ratingDialog?.isOpen()) ratingDialog.hide();
     }
 
-    openPopupDialog({ title, body, initialFocus, closeId = '', returnFocus = document.activeElement }) {
+    openPopupDialog({ title, body, initialFocus, returnFocus = document.activeElement }) {
         this.activeDialog?.close(false);
         this.closePopupMenus();
         this.closeAvatarDropdown(false);
@@ -399,7 +337,6 @@ class PopupManager {
         const closeButton = document.createElement('button');
         closeButton.type = 'button';
         closeButton.className = 'modal-close';
-        if (closeId) closeButton.id = closeId;
         closeButton.setAttribute('aria-label', i18n.get('popup.auth.close'));
         closeButton.innerHTML = Icons.CLOSE;
         header.append(heading, closeButton);
@@ -417,7 +354,7 @@ class PopupManager {
             closed = true;
             document.removeEventListener('keydown', keydown, true);
             document.removeEventListener('focusin', focusin);
-            overlay.remove();
+            Utils.removeAfterExit(overlay);
             if (container) container.inert = previousInert;
             if (this.activeDialog?.overlay === overlay) this.activeDialog = null;
             if (restoreFocus && returnFocus?.isConnected && !returnFocus.disabled) returnFocus.focus();
@@ -444,7 +381,7 @@ class PopupManager {
         document.addEventListener('keydown', keydown, true);
         document.addEventListener('focusin', focusin);
         closeButton.addEventListener('click', () => close());
-        overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+        overlay.addEventListener('mousedown', event => { if (event.target === overlay) close(); });
         this.activeDialog = { overlay, content, close };
         (body.querySelector(initialFocus) || focusable()[0] || content).focus();
         return this.activeDialog;
@@ -507,7 +444,7 @@ class PopupManager {
                 }
                 status.className = 'banner banner--danger popup-dialog__status';
                 status.setAttribute('role', 'alert');
-                status.textContent = i18n.get('popup.password_reset.error');
+                status.textContent = i18n.get(Utils.signInErrorKey(error, 'popup.password_reset.error'));
                 status.hidden = false;
                 this.debug('Password reset unavailable', error);
             } finally {
@@ -531,17 +468,10 @@ class PopupManager {
         
         // Initialize i18n BEFORE loading UI
         await this.initI18n();
+        Utils.bindSpoilerReveal(document);
         // Release notes open on full extension pages only; the popup is too
         // small for the dialog and closes as soon as focus leaves it.
-        
-        // Then initialize UI which might load ratings
         await this.initializeUI();
-        
-        // Spoiler reveal logic
-        if (typeof Utils !== 'undefined') {
-            Utils.bindSpoilerReveal(document);
-        }
-
     }
 
     async initI18n() {
@@ -553,6 +483,7 @@ class PopupManager {
             i18n.currentLocale = changes.language.newValue;
             i18n.translatePage();
             this.syncAccessibleLabels();
+            this.removeCards();
             if (this.ratingsLoaded) this.renderRatings();
             if (!this.elements.searchLayer.hidden) this.handleSearch({ target: this.elements.searchInput });
         };
@@ -584,8 +515,6 @@ class PopupManager {
             refreshBtn: document.getElementById('refreshBtn'),
             openFullBtn: document.getElementById('openFullBtn'),
             userAvatarBtn: document.getElementById('userAvatarBtn'),
-            userAvatar: document.getElementById('userAvatar'),
-            userAvatarFallback: document.getElementById('userAvatarFallback'),
             avatarDropdown: document.getElementById('avatarDropdown'),
             userName: document.getElementById('userName'),
             profileMenuBtn: document.getElementById('profileMenuBtn'),
@@ -749,7 +678,7 @@ class PopupManager {
             const generation = this.authGeneration;
             this.setButtonLoading(this.elements.approvalBackToLoginBtn, true, 'popup.content.loading');
             try {
-                if (await this.validateUserApproval(user.uid) && this.isAuthContextCurrent(user.uid, generation)) {
+                if (await this.validateUserApproval(user.uid, false, user) && this.isAuthContextCurrent(user.uid, generation)) {
                     this.updateAuthUI(true, user);
                     await this.loadRatings();
                 }
@@ -784,8 +713,7 @@ class PopupManager {
         });
         on(this.elements.profileMenuBtn, 'click', () => {
             this.closeAvatarDropdown();
-            const user = firebaseManager.getCurrentUser();
-            if (user) this.openUserProfile(user.uid);
+            this.openUserProfile(this.activeUserId);
         });
         on(document.getElementById('popupStatusDismiss'), 'click', () => this.hideError());
         this.dismissClickListener = event => {
@@ -1054,8 +982,8 @@ class PopupManager {
             const reveal = input.type === 'password';
             input.type = reveal ? 'text' : 'password';
             button.setAttribute('aria-pressed', String(reveal));
-            button.setAttribute('aria-label', i18n.get(reveal ? 'popup.auth.password_hide' : 'popup.auth.password_show'));
-            button.title = button.getAttribute('aria-label');
+            button.dataset.i18n = `[title,aria-label]popup.auth.password_${reveal ? 'hide' : 'show'}`;
+            i18n.translatePage(button.parentElement);
             button.innerHTML = reveal ? Icons.EYE_OFF : Icons.EYE;
         }));
     }
@@ -1063,12 +991,12 @@ class PopupManager {
     setupAuthStateListener() {
         this.authListener = async event => {
             const { user, isAuthenticated } = event.detail;
-            const generation = ++this.authGeneration;
+            // The form that is signing this account in checks it and opens the list itself.
+            if (user && this.signingIn) return;
+            ++this.authGeneration;
             if (!isAuthenticated || !user) { this.updateAuthUI(false, null); return; }
             if (this.activeUserId && this.activeUserId !== user.uid) this.updateAuthUI(false, null);
-            if (!await this.validateUserApproval(user.uid) || !this.isAuthContextCurrent(user.uid, generation)) return;
-            this.updateAuthUI(true, user);
-            if (!this.ratingsLoaded && !this.isLoadingRatings) await this.loadRatings();
+            await this.openAccount(user);
         };
         this.profileListener = () => {
             if (!this.activeUserId) return;
@@ -1088,9 +1016,26 @@ class PopupManager {
             ? await firebaseManager.waitForAuthReady(400) : firebaseManager.getCurrentUser());
         if (this.disposed || this.authGeneration !== generation) return;
         if (!user) { this.updateAuthUI(false, null); return; }
+        await this.openAccount(user);
+    }
+
+    /**
+     * Opens the list of an account that is approved. One that this browser let in before (its profile
+     * is kept) sees the kept list at once, and the check goes on behind it.
+     */
+    async openAccount(user) {
+        const generation = this.authGeneration;
+        const kept = await this.getCachedProfile(user.uid);
+        const isIn = this.activeUserId === user.uid || Boolean(kept);
+        if (!this.isAuthContextCurrent(user.uid, generation)) return;
+        const open = () => {
+            this.updateAuthUI(true, user);
+            this.applyDisplayName(kept);
+            return this.ratingsLoaded || this.isLoadingRatings ? null : this.loadRatings();
+        };
+        const opened = isIn && open();
         if (!await this.validateUserApproval(user.uid) || !this.isAuthContextCurrent(user.uid, generation)) return;
-        this.updateAuthUI(true, user);
-        await this.loadRatings();
+        await (opened || open());
     }
 
     // The banner shows what the Extension Hub client in the service worker last
@@ -1182,7 +1127,7 @@ class PopupManager {
                 settled = true;
                 this.updatePlaybackDialogOpen = false;
                 document.removeEventListener('keydown', onKeyDown);
-                overlay.remove();
+                Utils.removeAfterExit(overlay);
                 if (previousActiveElement && typeof previousActiveElement.focus === 'function'
                     && document.contains(previousActiveElement)) previousActiveElement.focus();
                 resolve(confirmed);
@@ -1201,7 +1146,7 @@ class PopupManager {
             };
             declineBtn.addEventListener('click', () => finish(false));
             confirmBtn.addEventListener('click', () => finish(true));
-            overlay.addEventListener('click', (event) => {
+            overlay.addEventListener('mousedown', (event) => {
                 if (event.target === overlay) finish(false);
             });
             document.addEventListener('keydown', onKeyDown);
@@ -1287,8 +1232,9 @@ class PopupManager {
 
     applyDisplayName(profile) {
         if (!profile || !this.activeUserId) return;
-        const name = Utils.getDisplayName(profile, firebaseManager.getCurrentUser()) || i18n.get('popup.rating.unknown_user');
-        if (this.elements.userName) this.elements.userName.textContent = name;
+        const user = firebaseManager.getCurrentUser();
+        const name = Utils.getDisplayName(profile, user) || i18n.get('popup.rating.unknown_user');
+        this.showAccount(name, profile.photoURL || user?.photoURL);
         if (this.elements.statusText) this.elements.statusText.textContent = i18n.get('popup.header.signed_in_as').replace('{user}', name);
     }
 
@@ -1320,7 +1266,7 @@ class PopupManager {
             this.invalidateFeed(true);
             this.closeAvatarDropdown(false);
             this.closeSearchLayer(false);
-            this.activeDialog?.close(false);
+            this.closeDialogs();
             this.showLoading(false);
             this.hideError();
             this.elements.initialLoading.style.display = 'none';
@@ -1330,7 +1276,6 @@ class PopupManager {
             this.elements.authStatus.style.display = 'flex';
             this.elements.statusText.textContent = i18n.get('popup.header.not_authenticated');
             if (this.elements.userName) this.elements.userName.textContent = '';
-            if (this.elements.userAvatar) { this.elements.userAvatar.removeAttribute('src'); this.elements.userAvatar.style.display = 'none'; }
             this.approvalCheckUserId = null;
             return;
         }
@@ -1339,24 +1284,14 @@ class PopupManager {
             this.currentUserProfile = null;
             this.closeSearchLayer(false);
             this.closeAvatarDropdown(false);
-            this.activeDialog?.close(false);
+            this.closeDialogs();
         }
         this.activeUserId = user.uid;
         this.approvalCheckUserId = null;
         this.elements.authSection.style.display = 'none';
         this.elements.authStatus.style.display = 'none';
         this.elements.headerActionsGroup.style.display = 'flex';
-        if (this.elements.userName) this.elements.userName.textContent = user.displayName || i18n.get('popup.rating.unknown_user');
-        if (this.elements.userAvatar) {
-            if (user.photoURL) {
-                this.bindImageFallback(this.elements.userAvatar, user.photoURL, i18n.get('popup.header.avatar_alt'));
-                this.elements.userAvatar.style.display = 'block';
-                this.elements.userAvatarFallback.style.display = 'none';
-            } else {
-                this.elements.userAvatar.style.display = 'none';
-                this.elements.userAvatarFallback.style.display = 'flex';
-            }
-        }
+        this.showAccount(user.displayName || i18n.get('popup.rating.unknown_user'), user.photoURL);
         this.loadUserDisplayPreferences(user.uid);
         if (showContent) this.showMainContent();
     }
@@ -1367,41 +1302,38 @@ class PopupManager {
         this.setButtonLoading(this.elements.googleRegisterBtn, true, 'popup.auth.loading_google');
 
         try {
-            await firebaseManager.signInWithGoogle();
-            
-            // Create/update user profile
-            const user = firebaseManager.getCurrentUser();
-            const userService = firebaseManager.getUserService();
-
-            // Check if profile exists prior to this sign in to determine if it is a new registration
-            const existingProfile = await userService.getUserProfile(user.uid, { throwOnError: true });
-            const isNewRegistration = !existingProfile;
-            
-            await userService.createOrUpdateUserProfile(user.uid, {
-                displayName: user.displayName,
-                photoURL: user.photoURL,
-                email: user.email,
-                createdAt: user.metadata?.creationTime
-            });
-            
-            // Approval Gate check
-            const isApproved = await this.validateUserApproval(user.uid, isNewRegistration);
-            if (!isApproved) {
-                return;
-            }
-
-            // Hide auth section, show initial loading, prepare for content
-            this.elements.authSection.style.display = 'none';
-            this.elements.initialLoading.style.display = 'flex';
-            this.updateAuthUI(true, user, false);
-            
-            this.loadRatings();
+            await this.enter(() => firebaseManager.signInWithGoogle());
         } catch (error) {
-            this.showAuthError(`${i18n.currentLocale === 'ru' ? 'Ошибка входа через Google' : 'Google login failed'}: ${error.message}`);
+            this.showSignInError(error);
         } finally {
             this.setButtonLoading(this.elements.googleLoginBtn, false);
             this.setButtonLoading(this.elements.googleRegisterBtn, false);
         }
+    }
+
+    /** Signs an account in, checks its approval and opens the list. Rejects when the sign-in itself failed. */
+    async enter(signIn, isNewRegistration = false) {
+        this.signingIn = true;
+        try {
+            const user = await signIn();
+            if (!await this.validateUserApproval(user.uid, isNewRegistration, user)) return;
+            this.elements.authSection.style.display = 'none';
+            this.elements.initialLoading.style.display = 'flex';
+            this.updateAuthUI(true, user, false);
+            this.loadRatings();
+        } finally {
+            this.signingIn = false;
+        }
+    }
+
+    /** Says why a sign-in failed: at the password when it is wrong, over the form otherwise. */
+    showSignInError(error, fallback) {
+        this.debug('Sign-in failed', error);
+        const key = Utils.signInErrorKey(error, fallback);
+        if (!key) return;
+        const field = key === 'popup.auth.invalid_credentials'
+            ? [this.elements.loginPassword, this.elements.loginPasswordError] : [];
+        this.showAuthError(i18n.get(key), ...field);
     }
 
     handleRegisterStep1(e) {
@@ -1413,22 +1345,22 @@ class PopupManager {
         const email = this.elements.registerEmail.value.trim();
         
         if (!firstName) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Пожалуйста, введите имя' : 'Please enter your first name', this.elements.registerFirstName, this.elements.registerFirstNameError);
+            this.showAuthError(i18n.get('popup.auth.first_name_required'), this.elements.registerFirstName, this.elements.registerFirstNameError);
             return;
         }
 
         if (!lastName) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Пожалуйста, введите фамилию' : 'Please enter your last name', this.elements.registerLastName, this.elements.registerLastNameError);
+            this.showAuthError(i18n.get('popup.auth.last_name_required'), this.elements.registerLastName, this.elements.registerLastNameError);
             return;
         }
         
         if (!email) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Пожалуйста, введите ваш email' : 'Please enter your email', this.elements.registerEmail, this.elements.registerEmailError);
+            this.showAuthError(i18n.get('popup.auth.email_required'), this.elements.registerEmail, this.elements.registerEmailError);
             return;
         }
 
         if (!this.isValidEmail(email)) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Проверьте адрес почты: он должен выглядеть как name@example.com' : 'Check the email address: it should look like name@example.com', this.elements.registerEmail, this.elements.registerEmailError);
+            this.showAuthError(i18n.get('popup.auth.email_invalid'), this.elements.registerEmail, this.elements.registerEmailError);
             return;
         }
         
@@ -1488,12 +1420,12 @@ class PopupManager {
         const email = this.elements.loginEmail.value.trim();
         
         if (!email) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Пожалуйста, введите ваш email' : 'Please enter your email', this.elements.loginEmail, this.elements.loginEmailError);
+            this.showAuthError(i18n.get('popup.auth.email_required'), this.elements.loginEmail, this.elements.loginEmailError);
             return;
         }
         
         if (!this.isValidEmail(email)) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Проверьте адрес почты: он должен выглядеть как name@example.com' : 'Check the email address: it should look like name@example.com', this.elements.loginEmail, this.elements.loginEmailError);
+            this.showAuthError(i18n.get('popup.auth.email_invalid'), this.elements.loginEmail, this.elements.loginEmailError);
             return;
         }
         
@@ -1528,43 +1460,18 @@ class PopupManager {
         const password = this.elements.loginPassword.value;
 
         if (!password) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Пожалуйста, введите пароль' : 'Please enter your password', this.elements.loginPassword, this.elements.loginPasswordError);
+            this.showAuthError(i18n.get('popup.auth.password_required'), this.elements.loginPassword, this.elements.loginPasswordError);
             return;
         }
 
         this.setButtonLoading(this.elements.loginPasswordSubmitBtn, true, 'popup.auth.loading_login');
 
         try {
-            await firebaseManager.signInWithEmail(email, password);
-            
-            // Create/update user profile
-            const user = firebaseManager.getCurrentUser();
-            const userService = firebaseManager.getUserService();
-            await userService.createOrUpdateUserProfile(user.uid, {
-                displayName: user.displayName || user.email.split('@')[0],
-                photoURL: user.photoURL,
-                email: user.email,
-                createdAt: user.metadata?.creationTime
-            });
-            
-            // Approval Gate check (not a new registration screen)
-            const isApproved = await this.validateUserApproval(user.uid, false);
-            if (!isApproved) {
-                return;
-            }
-
-            // Reset forms
-            if (this.elements.loginEmailForm) this.elements.loginEmailForm.reset();
-            if (this.elements.loginPasswordForm) this.elements.loginPasswordForm.reset();
-            
-            // Hide auth section, show initial loading, prepare for content
-            this.elements.authSection.style.display = 'none';
-            this.elements.initialLoading.style.display = 'flex';
-            this.updateAuthUI(true, user, false);
-            
-            this.loadRatings();
+            await this.enter(() => firebaseManager.signInWithEmail(email, password));
+            this.elements.loginEmailForm?.reset();
+            this.elements.loginPasswordForm?.reset();
         } catch (error) {
-            this.showAuthError(`${i18n.currentLocale === 'ru' ? 'Ошибка входа' : 'Sign in error'}: ${error.message}`, this.elements.loginPassword, this.elements.loginPasswordError);
+            this.showSignInError(error);
         } finally {
             this.setButtonLoading(this.elements.loginPasswordSubmitBtn, false);
         }
@@ -1579,7 +1486,7 @@ class PopupManager {
         const confirmPassword = this.elements.registerConfirmPassword.value;
 
         if (!password) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Придумайте пароль' : 'Please enter a password', this.elements.registerPassword, this.elements.registerPasswordError);
+            this.showAuthError(i18n.get('popup.auth.password_required'), this.elements.registerPassword, this.elements.registerPasswordError);
             return;
         }
 
@@ -1589,7 +1496,7 @@ class PopupManager {
         }
 
         if (!confirmPassword) {
-            this.showAuthError(i18n.currentLocale === 'ru' ? 'Повторите пароль' : 'Please repeat your password', this.elements.registerConfirmPassword, this.elements.registerConfirmPasswordError);
+            this.showAuthError(i18n.get('popup.auth.confirm_password_required'), this.elements.registerConfirmPassword, this.elements.registerConfirmPasswordError);
             return;
         }
         
@@ -1601,45 +1508,25 @@ class PopupManager {
         this.setButtonLoading(this.elements.registerFinalSubmitBtn, true, 'popup.auth.loading_register');
 
         try {
-            await firebaseManager.createUserWithEmail(email, password);
-            
-            // Create user profile
-            const user = firebaseManager.getCurrentUser();
-            const userService = firebaseManager.getUserService();
-            
-            const firstName = this.elements.registerFirstName.value.trim();
-            const lastName = this.elements.registerLastName.value.trim();
-            const displayName = `${firstName} ${lastName}`.trim() || user.email.split('@')[0];
-
-            await userService.createOrUpdateUserProfile(user.uid, {
-                displayName: displayName,
-                firstName: firstName,
-                lastName: lastName,
-                photoURL: user.photoURL,
-                email: user.email,
-                createdAt: user.metadata?.creationTime
-            });
-            
-            // Reset forms & UI state
-            if (this.elements.registerInfoForm) this.elements.registerInfoForm.reset();
-            if (this.elements.registerPasswordForm) this.elements.registerPasswordForm.reset();
-            if (this.elements.registerForm) this.elements.registerForm.reset();
+            await this.enter(async () => {
+                const user = await firebaseManager.createUserWithEmail(email, password);
+                const firstName = this.elements.registerFirstName.value.trim();
+                const lastName = this.elements.registerLastName.value.trim();
+                await firebaseManager.getUserService().createOrUpdateUserProfile(user.uid, {
+                    displayName: `${firstName} ${lastName}`,
+                    firstName,
+                    lastName,
+                    photoURL: user.photoURL,
+                    email: user.email,
+                    createdAt: user.metadata?.creationTime
+                });
+                return user;
+            }, true);
+            this.elements.registerInfoForm?.reset();
+            this.elements.registerPasswordForm?.reset();
             this.goToRegisterStep1();
-            
-            // Approval Gate check (isNewRegistration = true)
-            const isApproved = await this.validateUserApproval(user.uid, true);
-            if (!isApproved) {
-                return;
-            }
-
-            // Hide auth section, show initial loading, prepare for content
-            this.elements.authSection.style.display = 'none';
-            this.elements.initialLoading.style.display = 'flex';
-            this.updateAuthUI(true, user, false);
-            
-            this.loadRatings();
         } catch (error) {
-            this.showAuthError(`${i18n.currentLocale === 'ru' ? 'Ошибка регистрации' : 'Registration error'}: ${error.message}`);
+            this.showSignInError(error, 'popup.auth.registration_error');
         } finally {
             this.setButtonLoading(this.elements.registerFinalSubmitBtn, false);
         }
@@ -1673,15 +1560,19 @@ class PopupManager {
         }
     }
 
-    async validateUserApproval(userId, isNewRegistration = false) {
+    /** @param {Object} [user] - the account a person is signing in with: a newcomer gets a profile */
+    async validateUserApproval(userId, isNewRegistration = false, user = null) {
         if (!userId) return false;
         const generation = this.authGeneration;
+        const users = firebaseManager.getUserService();
         try {
-            const profile = await firebaseManager.getUserService().getUserProfile(userId, { throwOnError: true });
+            const { profile, created } = user
+                ? await users.ensureUserProfile(user)
+                : { profile: await users.getUserProfile(userId, { throwOnError: true }), created: false };
             if (!this.isAuthContextCurrent(userId, generation)) return false;
             if (!profile) throw new Error('Approval profile unavailable');
             if (['pending', 'rejected'].includes(profile.approvalStatus)) {
-                await this.handleApprovalBlocked(profile.approvalStatus, isNewRegistration, userId);
+                await this.handleApprovalBlocked(profile.approvalStatus, isNewRegistration || created, userId);
                 return false;
             }
             if (profile.approvalStatus && profile.approvalStatus !== 'approved') throw new Error('Unknown approval state');
@@ -1689,6 +1580,8 @@ class PopupManager {
         } catch (error) {
             if (!this.isAuthContextCurrent(userId, generation)) return false;
             this.debug('Approval check unavailable', error);
+            // No answer (a missing profile is one): an account that is in already stays in.
+            if (error?.code && this.activeUserId === userId) return true;
             this.updateAuthUI(false, null);
             this.elements.initialLoading.style.display = 'none';
             this.elements.mainContent.style.display = 'none';
@@ -1710,6 +1603,7 @@ class PopupManager {
         this.updateAuthUI(false, null);
         try {
             await this.profileCacheWritePromise;
+            await chrome.storage.local.remove('user_profile_' + userId);
             await AuthManager.clearAuthData();
             if (firebaseManager.signOut) await firebaseManager.signOut();
         } catch (error) { this.debug('Blocked account sign out failed', error); }
@@ -1737,36 +1631,22 @@ class PopupManager {
         const generation = ++this.searchGeneration;
         const query = event.target.value.trim();
         if (query.length < 2) { this.hideSearchResults(); return; }
-        this.showSearchMessage('popup.content.search_loading');
-        this.searchTimeout = setTimeout(() => this.performSearch(query, generation), 300);
+        // Films found for the words typed so far stay until the next answer.
+        if (this.elements.searchResults.hidden || !this.elements.searchResults.querySelector('a')) {
+            this.showSearchMessage('popup.content.search_loading');
+        }
+        this.searchTimeout = setTimeout(() => this.performSearch(query, generation), 200);
     }
 
     async performSearch(query, generation = this.searchGeneration) {
         if (!this.isSearchContextCurrent(query, generation)) return;
-        this.showSearchMessage('popup.content.search_loading');
-        let failed = false;
         try {
             const kinopoiskService = firebaseManager.getKinopoiskService();
-            const result = await kinopoiskService.searchMovies(query, 1, 5, { skipOffscreen: true, skipFetchScraper: true });
-            if (!this.isSearchContextCurrent(query, generation)) return;
-            const found = kinopoiskService.withoutEmptyRecords?.(result?.docs, query) ?? (result?.docs || []);
-            const movies = found.map(doc => ({
-                kinopoiskId: doc.id || doc.kinopoiskId,
-                name: doc.name || doc.alternativeName || i18n.get('popup.rating.unknown_movie'),
-                year: doc.year || '', genres: doc.genres || [],
-                posterUrl: doc.poster?.previewUrl || doc.poster?.url || doc.posterUrl || ''
-            })).filter(movie => this.movieDetailsUrl(movie.kinopoiskId));
-            if (movies.length) { this.displaySearchResults(movies); return; }
-        } catch (error) { failed = true; this.debug('Search provider unavailable', error); }
-        if (!this.isSearchContextCurrent(query, generation)) return;
-        try {
-            const cached = await firebaseManager.getMovieCacheService().searchCachedMovies(query, 5);
-            if (!this.isSearchContextCurrent(query, generation)) return;
-            if (failed && !cached?.length) this.showSearchMessage('popup.content.search_error');
-            else this.displaySearchResults(cached);
+            const { docs } = await kinopoiskService.searchMovies(query, 1, 5, { cardsOnly: true, skipOffscreen: true });
+            if (this.isSearchContextCurrent(query, generation)) this.displaySearchResults(kinopoiskService.withoutEmptyRecords(docs, query));
         } catch (error) {
             if (this.isSearchContextCurrent(query, generation)) this.showSearchMessage('popup.content.search_error');
-            this.debug('Search cache unavailable', error);
+            this.debug('Search provider unavailable', error);
         }
     }
 
@@ -1774,18 +1654,19 @@ class PopupManager {
         const results = this.elements.searchResults;
         results.replaceChildren();
         const query = this.elements.searchInput.value.toLowerCase().trim();
-        for (const movie of movies || []) {
-            const href = this.movieDetailsUrl(movie.kinopoiskId || movie.id);
+        for (const movie of movies) {
+            const href = this.movieDetailsUrl(movie.kinopoiskId);
             if (!href) continue;
             const link = document.createElement('a');
             link.className = 'menu-item search-result-item';
             link.href = href;
-            link.dataset.movieId = String(movie.kinopoiskId || movie.id);
-            const name = String(movie.name || i18n.get('popup.rating.unknown_movie'));
+            link.dataset.movieId = String(movie.kinopoiskId);
+            const name = Utils.filmTitles(movie).title || i18n.get('popup.rating.unknown_movie');
             if (name.toLowerCase() === query) link.classList.add('exact-match');
             const poster = document.createElement('img');
             poster.className = 'search-result-poster';
-            this.bindImageFallback(poster, movie.posterUrl || movie.poster?.previewUrl);
+            poster.loading = 'lazy';
+            this.showPoster(poster, movie.posterUrl);
             const info = document.createElement('div');
             info.className = 'search-result-info';
             const title = document.createElement('h4');
@@ -1793,8 +1674,11 @@ class PopupManager {
             title.textContent = name;
             const meta = document.createElement('p');
             meta.className = 'search-result-meta';
-            const genres = (movie.genres || []).slice(0, 2).map(genre => typeof genre === 'object' ? genre.name : genre).filter(Boolean);
-            meta.textContent = [movie.year, genres.join(', ')].filter(Boolean).join(' · ');
+            meta.textContent = [
+                movie.year,
+                movie.isSeries && i18n.get('popup.content.search_series'),
+                movie.kpRating > 0 && i18n.get('popup.content.search_score').replace('{rating}', Utils.formatDecimal(movie.kpRating))
+            ].filter(Boolean).join(' · ');
             info.append(title, meta);
             link.append(poster, info);
             this.bindNavigationLink(link);
@@ -1853,7 +1737,7 @@ class PopupManager {
         if (!this.ratings.length) this.renderFeedState('loading');
         try {
             const service = firebaseManager.getRatingsCacheService();
-            const result = await service.getCachedRatingsWithBackgroundRefresh(this.ITEMS_PER_PAGE, null,
+            const result = await service.getCachedRatingsWithBackgroundRefresh(this.ITEMS_PER_PAGE,
                 context.filter === 'my' ? context.userId : null);
             if (!this.commitRatingsPage(result, context)) return;
             this.observeBackgroundRefresh(result.refreshPromise, context, this.feedRevision);
@@ -1881,7 +1765,6 @@ class PopupManager {
             const result = await firebaseManager.getRatingsCacheService().fetchAndCacheRatings(this.ITEMS_PER_PAGE,
                 this.lastDoc || this.lastDocId, context.filter === 'my' ? context.userId : null);
             if (!this.isFeedContextCurrent(context) || result?.isSuperseded) return;
-            if (result?.criticalError) { this.isCircuitBreakerTripped = true; throw new Error('Pagination paused'); }
             const startIndex = this.ratings.length;
             const ids = new Set(this.ratings.map(item => item.id));
             this.ratings.push(...(result.ratings || []).filter(item => !ids.has(item.id)));
@@ -1933,113 +1816,66 @@ class PopupManager {
         }
     }
 
-    async renderRatings(append = false, startIndex = 0) {
-        const context = this.getFeedContext();
+    /** Puts the list on the page. A card that is there already stays, with its focus, open menu and pictures. */
+    renderRatings(append = false, startIndex = 0) {
+        const feed = this.elements.feedContent;
         if (!append) {
-            this.renderGeneration++;
-            this.closePopupMenus();
-            this.unlockTooltip();
-            this.popupMenus.forEach(menu => menu.remove());
-            this.popupMenus.clear();
-            document.querySelectorAll('body > .average-score-tooltip').forEach(tooltip => tooltip.remove());
-            this.elements.feedContent.replaceChildren();
-        } else {
-            // A failed refresh left its button at the end: the next cards would go under it.
-            this.elements.feedContent.querySelector('.feed-state-retry')?.remove();
+            const ids = new Set(this.ratings.map(({ id }) => 'rating-' + id));
+            this.removeCards([...feed.querySelectorAll('.rating-item')].filter(card => !ids.has(card.id)));
         }
-        const generation = this.renderGeneration;
         if (!this.ratings.length) { this.renderFeedState('empty'); return; }
-        const items = append ? this.ratings.slice(startIndex) : this.ratings.slice();
-        for (const item of items) {
-            if (document.getElementById('rating-' + item.id)) continue;
-            this.elements.feedContent.append(this.createRatingElementSync(item, new Map(), this.currentUserProfile));
+        // A state that stood in place of the list, or the button a failed refresh left under it.
+        feed.querySelectorAll(':scope > :not(.rating-item)').forEach(state => state.remove());
+        let place = append ? null : feed.firstElementChild;
+        for (const item of this.ratings.slice(startIndex)) {
+            const card = document.getElementById('rating-' + item.id);
+            if (card) this.fillCard(card, item);
+            if (card && card === place) place = place.nextElementSibling;
+            else if (!card || !append) feed.insertBefore(card || this.createRatingElementSync(item), place);
         }
         if (this.hasMore && this.ratingsLoaded) this.showTrigger();
         else this.hideTrigger();
-        // Cards are already visible. Optional averages/profile requests cannot delay the first paint.
-        this.ratingsEnrichment = this.enrichRenderedRatings(items, context, generation)
-            .catch(error => this.debug('Optional rating enrichment unavailable', error));
     }
 
-    async preloadAverageRatings(ratingsToLoad = null) {
-        const ids = [...new Set((ratingsToLoad || this.ratings).map(item => Number(item.movie?.kinopoiskId || item.movieId)).filter(id => id > 0))];
-        const service = firebaseManager.getRatingsCacheService();
-        let cached;
-        try { cached = await service.getCachedAverageRatings(); } catch (error) { this.debug('Average cache unavailable', error); }
-        const map = cached instanceof Map ? new Map(cached) : new Map();
-        const missing = ids.filter(id => !map.has(id));
-        if (!missing.length) return map;
-        try {
-            const data = await firebaseManager.getRatingService().getBatchMovieAverageRatings(missing);
-            for (const [id, value] of Object.entries(data || {})) map.set(Number(id), value);
-            await service.cacheAverageRatings(map);
-        } catch (error) { this.debug('Average ratings unavailable', error); }
-        return map;
+    /** Cards go with their menus and tooltips, which stand in the body. */
+    removeCards(cards = this.elements.feedContent?.querySelectorAll('.rating-item') || []) {
+        for (const card of cards) {
+            if (card.contains(this.activeMenuButton)) this.closePopupMenus();
+            if (card.contains(this.tooltipAnchor)) this.unlockTooltip();
+            const id = card.id.slice('rating-'.length);
+            this.popupMenus.get(id)?.remove();
+            this.popupMenus.delete(id);
+            document.getElementById('tooltip-' + id)?.remove();
+            card.remove();
+        }
     }
 
-    createRatingElementSync(rating, averageRatingsMap = new Map(), currentUserProfile = null) {
+    createRatingElementSync(rating) {
         const card = document.createElement('article');
-        card.className = 'rating-item clickable-rating';
+        card.className = 'rating-item';
         card.id = 'rating-' + rating.id;
-        const movie = rating.movie || {};
-        const movieId = movie.kinopoiskId || rating.movieId;
-        const movieUrl = this.movieDetailsUrl(movieId);
-        const title = String(movie.name || i18n.get('popup.rating.unknown_movie'));
-        const currentUser = firebaseManager.getCurrentUser();
-        const own = currentUser?.uid === rating.userId;
         // Only trusted structure/icons use HTML. Every provider/user field is assigned as text or a safe URL.
-        card.innerHTML = '<a class="rating-poster-link"><img class="rating-poster"></a><div class="rating-content">' +
-            '<h3 class="rating-movie-title"><a class="rating-movie-link"></a></h3>' +
-            '<div class="rating-author-row"><a class="rating-author-group"><img class="rating-author-avatar"><span class="rating-author-name"></span></a>' +
+        card.innerHTML = '<img class="rating-poster" alt=""><div class="rating-content">' +
+            '<h3 class="rating-movie-title"><a class="rating-movie-link card-link"></a><span class="rating-movie-year"></span></h3>' +
+            '<div class="rating-author-row"><a class="rating-author-group"><span class="rating-author-avatar"></span><span class="rating-author-name"></span></a>' +
             '<span class="rating-timestamp"></span></div>' +
             '<p class="rating-comment-snippet"><span class="comment-text"></span></p>' +
             '<p class="rating-genres-snippet"></p></div>' +
             '<div class="rating-side"><button type="button" class="btn btn-sm rating-score-badge">' + Icons.STAR + '<span class="score-value"></span>' +
             '<span class="tooltip-surface average-score-tooltip" hidden></span></button>' +
-            '<div class="rating-menu"><button type="button" class="icon-btn rating-menu-btn" aria-haspopup="menu" aria-expanded="false">' + Icons.MORE_VERTICAL + '</button>' +
+            '<div class="rating-menu"><button type="button" class="icon-btn icon-btn--sm rating-menu-btn" aria-haspopup="menu" aria-expanded="false">' + Icons.MORE_VERTICAL + '</button>' +
             '<div class="popover-surface rating-menu-dropdown" role="menu" hidden>' +
             '<button type="button" class="menu-item edit-item" role="menuitem" data-action="edit"></button>' +
             '<button type="button" class="menu-item delete-item" role="menuitem" data-action="delete"></button></div></div></div>';
-        for (const link of card.querySelectorAll('.rating-poster-link, .rating-movie-link')) {
-            if (movieUrl) { link.href = movieUrl; this.bindNavigationLink(link); }
-            else link.removeAttribute('href');
-        }
+        const movieId = rating.movie?.kinopoiskId || rating.movieId;
+        const movieUrl = this.movieDetailsUrl(movieId);
+        const film = card.querySelector('.rating-movie-link');
+        if (movieUrl) { film.href = movieUrl; this.bindNavigationLink(film); }
         card.dataset.movieId = String(movieId || '');
-        const heading = card.querySelector('.rating-movie-title');
-        heading.firstElementChild.textContent = title;
-        heading.title = title;
-        if (movie.year) {
-            const year = document.createElement('span');
-            year.className = 'rating-movie-year';
-            year.textContent = ' (' + String(movie.year) + ')';
-            heading.append(year);
-        }
-        this.bindImageFallback(card.querySelector('.rating-poster'), movie.posterUrl || movie.poster?.previewUrl, title);
         const author = card.querySelector('.rating-author-group');
         const authorUrl = this.profileUrl(rating.userId);
         if (authorUrl) { author.href = authorUrl; this.bindNavigationLink(author); }
-        author.querySelector('.rating-author-name').textContent = own && currentUserProfile
-            ? Utils.getDisplayName(currentUserProfile, currentUser)
-            : String(rating.userName || i18n.get('popup.rating.unknown_user'));
-        this.bindImageFallback(author.querySelector('img'), own ? currentUserProfile?.photoURL || currentUser.photoURL || rating.userPhoto : rating.userPhoto);
-        card.querySelector('.rating-timestamp').textContent = i18n.formatRelativeTime(rating.createdAt);
-        const comment = Utils.normalizeRatingComment(rating.comment);
-        card.querySelector('.rating-comment-snippet').hidden = !comment;
-        card.querySelector('.comment-text').innerHTML = Utils.parseSpoilers(this.escapeHtml(comment));
-        const genres = card.querySelector('.rating-genres-snippet');
-        genres.hidden = Boolean(comment);
-        genres.textContent = Utils.formatGenres(movie.genres, 2) || i18n.get('popup.rating.no_genres');
-        const badge = card.querySelector('.rating-score-badge');
-        const score = Number(rating.rating);
-        const scoreText = Number.isFinite(score) ? String(Math.max(1, Math.min(10, score))) : '—';
-        badge.querySelector('.score-value').textContent = scoreText;
-        badge.dataset.ratingId = String(rating.id);
-        badge.setAttribute('aria-label', scoreText + ' / 10. ' + i18n.get('popup.rating.average'));
-        const tooltip = badge.querySelector('.average-score-tooltip');
-        tooltip.id = 'tooltip-' + rating.id;
-        const average = averageRatingsMap.get(movieId) || averageRatingsMap.get(Number(movieId));
-        tooltip.textContent = i18n.get('popup.rating.average') + ': ' +
-            (average?.count ? String(Number(Number(average.average).toFixed(1))) : '…');
+        card.querySelector('.average-score-tooltip').id = 'tooltip-' + rating.id;
         const menu = card.querySelector('.rating-menu-dropdown');
         menu.id = 'popup-menu-' + rating.id;
         const button = card.querySelector('.rating-menu-btn');
@@ -2051,10 +1887,55 @@ class PopupManager {
         const deleteItem = card.querySelector('.delete-item');
         deleteItem.innerHTML = Icons.TRASH;
         deleteItem.append(i18n.get('movie_details.delete'));
-        if (own) this.setupPopupRatingMenu(card, rating.id);
+        if (this.activeUserId === rating.userId) this.setupPopupRatingMenu(card, rating.id);
         else card.querySelector('.rating-menu').remove();
         this.setupScoreBadgeTooltip(card, rating.id);
+        this.fillCard(card, rating);
         return card;
+    }
+
+    /** Writes into a card what may change; one that says it already is left alone. */
+    fillCard(card, rating) {
+        const movie = rating.movie || {};
+        const own = this.activeUserId === rating.userId;
+        const profile = own ? this.currentUserProfile : null;
+        const account = own ? firebaseManager.getCurrentUser() : null;
+        const score = Number(rating.rating);
+        const values = {
+            title: Utils.filmTitles(movie).title || i18n.get('popup.rating.unknown_movie'),
+            year: movie.year ? ' (' + String(movie.year) + ')' : '',
+            poster: movie.posterUrl || movie.poster?.previewUrl,
+            author: profile ? Utils.getDisplayName(profile, account) : String(rating.userName || i18n.get('popup.rating.unknown_user')),
+            photo: profile?.photoURL || account?.photoURL || rating.userPhoto,
+            time: i18n.formatRelativeTime(rating.createdAt),
+            comment: Utils.normalizeRatingComment(rating.comment),
+            genres: Utils.formatGenres(movie.genres, 2) || i18n.get('popup.rating.no_genres'),
+            score: Number.isFinite(score) ? String(Math.max(1, Math.min(10, score))) : '—',
+            // Until the community's figures count this rating, it is the only one known.
+            average: Utils.formatDecimal(movie.ratingsCount > 0 ? movie.avgRating : rating.rating, { least: 0 })
+        };
+        const shown = this.cardValues.get(card);
+        const isNew = name => !shown || shown[name] !== values[name];
+        if (!Object.keys(values).some(isNew)) return;
+        this.cardValues.set(card, values);
+        const $ = selector => card.querySelector(selector);
+
+        $('.rating-movie-link').textContent = values.title;
+        $('.rating-movie-title').title = values.title;
+        $('.rating-movie-year').textContent = values.year;
+        if (isNew('poster')) this.showPoster($('.rating-poster'), values.poster);
+        $('.rating-author-name').textContent = values.author;
+        if (isNew('photo') || isNew('author')) $('.rating-author-avatar').outerHTML = Utils.avatarHtml(values.author, values.photo, 'rating-author-avatar');
+        $('.rating-timestamp').textContent = values.time;
+        $('.rating-comment-snippet').hidden = !values.comment;
+        if (isNew('comment')) $('.comment-text').innerHTML = Utils.parseSpoilers(this.escapeHtml(values.comment));
+        $('.rating-genres-snippet').hidden = Boolean(values.comment);
+        $('.rating-genres-snippet').textContent = values.genres;
+        $('.score-value').textContent = values.score;
+        $('.rating-score-badge').setAttribute('aria-label', values.score + ' / 10. ' + i18n.get('popup.rating.average'));
+        // Once shown, the tooltip stands in the body.
+        ($('.average-score-tooltip') || document.getElementById('tooltip-' + rating.id)).textContent
+            = i18n.get('popup.rating.average') + ': ' + values.average;
     }
 
     setupPopupRatingMenu(card, ratingId) {
@@ -2097,124 +1978,76 @@ class PopupManager {
         });
     }
 
-    async editPopupRating(ratingId) {
-        const user = firebaseManager.getCurrentUser();
-        const generation = this.authGeneration;
-        if (!user) { this.showError(i18n.get('navbar.sign_in')); return; }
-        try {
-            const doc = await firebaseManager.db.collection('ratings').doc(ratingId).get();
-            if (!this.isAuthContextCurrent(user.uid, generation) || this.activeUserId !== user.uid) return;
-            if (!doc.exists) { this.showError(i18n.get('popup.rating.save_failed')); return; }
-            const data = doc.data();
-            if (data.userId && data.userId !== user.uid) return;
-            this.showEditRatingModalPopup(ratingId, data);
-        } catch (error) {
-            if (this.isAuthContextCurrent(user.uid, generation)) this.showError(i18n.get('popup.rating.save_failed'));
-            this.debug('Rating editor unavailable', error);
-        }
+    /** The shared rating dialog. The card knows the score and the comment; the dialog reads the review. */
+    editPopupRating(ratingId) {
+        const rating = this.ratings.find(({ id }) => id === ratingId);
+        if (!rating) return;
+        const movie = { ...rating.movie, kinopoiskId: rating.movieId };
+        const theme = getRatingTheme(movie);
+        RatingDialog.shared().open({
+            movie,
+            // The kept list is on screen before the sign-in is confirmed.
+            user: firebaseManager.getCurrentUser() || { uid: this.activeUserId },
+            service: firebaseManager.getRatingService(),
+            theme,
+            iconMarkup: getRatingIconMarkup(theme),
+            known: { id: ratingId, rating: rating.rating, comment: rating.comment || '' },
+            show: ({ rating: score, comment }) => this.showRating(ratingId, { rating: score, comment }),
+            onSaved: () => this.rereadFirstPage()
+        });
     }
 
-    showEditRatingModalPopup(ratingId, ratingData) {
-        const user = firebaseManager.getCurrentUser();
-        if (!user) return;
-        const generation = this.authGeneration;
-        const body = document.createElement('form');
-        body.id = 'editRatingFormPopup';
-        body.className = 'popup-dialog__form';
-        body.innerHTML = '<div class="modal-body"><div class="form-group"><label class="form-label" for="editRatingSliderPopup"><span class="rating-label"></span>: <output id="editRatingValuePopup" for="editRatingSliderPopup"></output></label>' +
-            '<input type="range" class="range" id="editRatingSliderPopup" min="1" max="10" step="1"></div>' +
-            '<div class="form-group"><label for="editRatingCommentPopup" class="form-label comment-label"></label>' +
-            '<textarea id="editRatingCommentPopup" class="form-input" rows="4" maxlength="500" aria-describedby="editCommentCountPopup"></textarea>' +
-            '<span id="editCommentCountPopup" class="form-hint popup-dialog__count"></span></div>' +
-            '<p class="banner banner--danger popup-dialog__status" data-edit-error role="alert" hidden></p></div>' +
-            '<div class="modal-footer"><button type="button" id="cancelEditBtnPopup" class="btn"></button>' +
-            '<button type="submit" id="saveEditBtnPopup" class="btn btn-primary"></button></div>';
-        body.querySelector('.rating-label').textContent = i18n.get('popup.rating.edit_rating');
-        body.querySelector('.comment-label').textContent = i18n.get('popup.rating.edit_comment');
-        body.querySelector('#cancelEditBtnPopup').textContent = i18n.get('popup.rating.cancel');
-        const save = body.querySelector('#saveEditBtnPopup');
-        save.textContent = i18n.get('popup.rating.save');
-        const slider = body.querySelector('#editRatingSliderPopup');
-        const value = body.querySelector('#editRatingValuePopup');
-        slider.value = String(Math.max(1, Math.min(10, Number(ratingData.rating) || 1)));
-        const syncSlider = () => {
-            value.textContent = slider.value;
-            slider.style.setProperty('--range-fill', `${(Number(slider.value) - 1) / 9 * 100}%`);
-        };
-        syncSlider();
-        slider.addEventListener('input', syncSlider);
-        const comment = body.querySelector('#editRatingCommentPopup');
-        comment.value = Utils.normalizeRatingComment(ratingData.comment);
-        const count = body.querySelector('#editCommentCountPopup');
-        const updateCount = () => { count.textContent = i18n.get('popup.rating.comment_count').replace('{count}', String(comment.value.length)); };
-        updateCount();
-        comment.addEventListener('input', updateCount);
-        const dialog = this.openPopupDialog({ title: i18n.get('popup.rating.edit_title'), body,
-            closeId: 'closeEditModalPopup', initialFocus: '#editRatingSliderPopup' });
-        body.querySelector('#cancelEditBtnPopup').addEventListener('click', () => dialog.close());
-        let pending = false;
-        body.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (pending || this.activeDialog !== dialog || !this.isAuthContextCurrent(user.uid, generation)
-                || this.activeUserId !== user.uid) return;
-            pending = true;
-            save.disabled = true;
-            body.setAttribute('aria-busy', 'true');
-            const error = body.querySelector('[data-edit-error]');
-            error.hidden = true;
-            const newRating = Number(slider.value);
-            const newComment = comment.value.trim();
-            try {
-                const profile = await firebaseManager.getUserService().getUserProfile(user.uid, { throwOnError: true });
-                if (!this.isAuthContextCurrent(user.uid, generation) || this.activeUserId !== user.uid) return;
-                const name = Utils.getDisplayName(profile, user);
-                await firebaseManager.getRatingService().addOrUpdateRating(user.uid, name,
-                    profile?.photoURL || user.photoURL || '', ratingData.movieId, newRating, newComment);
-                if (!this.isAuthContextCurrent(user.uid, generation) || this.activeUserId !== user.uid) return;
-                dialog.close();
-                const refreshed = await this.forceRefreshRatings();
-                if (this.isAuthContextCurrent(user.uid, generation) && this.activeUserId === user.uid) {
-                    (document.getElementById('rating-' + ratingId)?.querySelector('.rating-menu-btn') || this.elements.refreshBtn)?.focus();
-                    if (refreshed !== false) this.showSuccess(i18n.get('popup.rating.saved'));
-                }
-            } catch (failure) {
-                if (this.activeDialog === dialog) {
-                    error.textContent = i18n.get('popup.rating.save_failed');
-                    error.hidden = false;
-                    save.focus();
-                }
-                this.debug('Rating save unavailable', failure);
-            } finally {
-                pending = false;
-                save.disabled = false;
-                body.setAttribute('aria-busy', 'false');
-            }
-        });
+    /** Puts a rating on its card before it is stored; returns the way back. */
+    showRating(ratingId, changes) {
+        const listed = this.ratings.find(({ id }) => id === ratingId);
+        // The list may show other ratings by now.
+        if (!listed) return () => {};
+        const before = Object.fromEntries(Object.keys(changes).map(name => [name, listed[name]]));
+        Object.assign(listed, changes);
+        this.showChange();
+        return () => { this.showRating(ratingId, before); };
+    }
+
+    /** The viewer's own change of the list: what is being read now is older than it. */
+    showChange() {
+        this.feedRevision++;
+        this.renderRatings();
+    }
+
+    /**
+     * Any change of a rating drops the kept first page: it is read again, so that the popup opens with it the
+     * next time. A longer list stays as the change has left it.
+     */
+    rereadFirstPage() {
+        const context = this.getFeedContext();
+        const page = firebaseManager.getRatingsCacheService().fetchAndCacheRatings(this.ITEMS_PER_PAGE, null,
+            context.filter === 'my' ? context.userId : null);
+        if (this.ratings.length > this.ITEMS_PER_PAGE) page.catch(error => this.debug('The first page was not kept', error));
+        else this.observeBackgroundRefresh(page, context, this.feedRevision);
     }
 
     async deletePopupRating(ratingId) {
-        const user = firebaseManager.getCurrentUser();
-        const generation = this.authGeneration;
-        if (!user) return;
-        const confirmed = await ConfirmDialog.confirm({
-            title: i18n.get('confirm_dialog.delete_rating_title'), message: i18n.get('confirm_dialog.delete_rating_message'),
-            confirmLabel: i18n.get('confirm_dialog.delete'), danger: true
-        });
-        if (!confirmed || !this.isAuthContextCurrent(user.uid, generation) || this.activeUserId !== user.uid) return;
-        try {
-            await firebaseManager.getRatingService().deleteRating(user.uid, ratingId);
-            if (!this.isAuthContextCurrent(user.uid, generation) || this.activeUserId !== user.uid) return;
-            const refreshed = await this.forceRefreshRatings();
-            if (this.isAuthContextCurrent(user.uid, generation) && this.activeUserId === user.uid) {
-                this.elements.refreshBtn?.focus();
-                if (refreshed !== false) this.showSuccess(i18n.get('popup.rating.deleted'));
+        const context = this.getFeedContext();
+        const listed = this.ratings.find(({ id }) => id === ratingId);
+        if (!listed) return;
+        const isDeleted = await RatingDialog.shared().remove({
+            user: { uid: context.userId }, service: firebaseManager.getRatingService(), movieId: listed.movieId, ratingId,
+            hide: () => {
+                const index = this.ratings.findIndex(({ id }) => id === ratingId);
+                if (index < 0 || !this.isFeedContextCurrent(context)) return null;
+                const [rating] = this.ratings.splice(index, 1);
+                this.showChange();
+                const { feedContent, refreshBtn } = this.elements;
+                (feedContent.querySelectorAll('.rating-movie-link')[index] || refreshBtn)?.focus();
+                return () => {
+                    if (!this.isFeedContextCurrent(context) || this.ratings.some(({ id }) => id === ratingId)) return;
+                    this.ratings.splice(index, 0, rating);
+                    this.showChange();
+                };
             }
-        } catch (error) {
-            if (this.isAuthContextCurrent(user.uid, generation)) this.showError(i18n.get('popup.rating.delete_failed'));
-            this.debug('Rating delete unavailable', error);
-        }
+        });
+        if (isDeleted && this.isFeedContextCurrent(context)) this.rereadFirstPage();
     }
-
 
     showLoading(show) {
         this.elements.loading.style.display = show ? 'flex' : 'none';

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-provider-ratings-backfill="true">
+<html lang="ru" data-provider-ratings-backfill="true">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,19 +12,18 @@
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="../../shared/styles/search.css">
     <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
-    <link rel="stylesheet" href="../../shared/styles/poster-fixes.css">
     <link rel="stylesheet" href="../../shared/styles/movie-card.css">
 
     <!-- Resource Hints -->
     <link rel="preload" as="script" href="../../../libs/firebase-app-compat.js">
     <link rel="preload" as="script" href="../../../libs/firebase-firestore-compat.js">
-    <link rel="preconnect" href="https://firebaseio.com">
-    <link rel="preconnect" href="https://firebasestorage.googleapis.com">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
+    <link rel="preconnect" href="https://graphql.kinopoisk.ru">
+    <link rel="preconnect" href="https://avatars.mds.yandex.net">
     <script src="search-boot.js"></script>
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -45,26 +44,22 @@
                 <div class="search-input-wrapper">
                     <div class="field-box">
                         <svg data-icon="SEARCH" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                        <input type="text" id="searchInput" class="search-input" data-i18n="search.placeholder" placeholder="Search for movies..." autocomplete="off">
+                        <input type="text" id="searchInput" class="search-input" data-i18n="search.placeholder" placeholder="Название фильма или сериала" autocomplete="off">
                         <button type="button" id="clearSearchInputBtn" class="icon-btn icon-btn--sm" data-i18n="[aria-label]search.clear_input" aria-label="Очистить поле поиска">
                             <svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>
                         </button>
                     </div>
 
                     <!-- Search history: a menu under the field -->
-                    <div id="searchHistoryDropdown" class="search-history popover-surface" style="display: none;">
+                    <div id="searchHistoryDropdown" class="search-history popover-surface" hidden>
                         <div class="search-history__header">
-                            <span class="form-label" data-i18n="search.recent_searches">Recent Searches</span>
-                            <button type="button" id="clearHistoryBtn" class="icon-btn icon-btn--sm" data-i18n="[title]search.clear_history" title="Clear all history">
+                            <span class="form-label" data-i18n="search.recent_searches">История поиска</span>
+                            <button type="button" id="clearHistoryBtn" class="icon-btn icon-btn--sm" data-i18n="[title]search.clear_history" title="Очистить историю">
                                 <svg data-icon="TRASH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg>
                             </button>
                         </div>
                         <div id="searchHistoryList" class="search-history__list">
                             <!-- History items will be populated here -->
-                        </div>
-                        <div id="searchHistoryEmpty" class="search-history__empty" style="display: none;">
-                            <svg data-icon="SEARCH" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg>
-                            <span data-i18n="search.no_recent">No recent searches</span>
                         </div>
                     </div>
                 </div>
@@ -85,18 +80,18 @@
             <div class="filters filter-panel" id="filters" style="display: none;">
                 <div class="filter-section">
                     <div class="year-range-group">
-                        <span class="form-label filter-label" data-i18n="search.year_range">Year Range:</span>
+                        <span class="form-label filter-label" data-i18n="search.year_range">Год выхода</span>
                         <div class="year-range-inputs">
-                            <input type="number" id="yearFromFilter" class="form-input year-input" data-i18n="[placeholder]search.from" placeholder="From" min="1900" max="2030">
+                            <input type="number" id="yearFromFilter" class="form-input year-input" data-i18n="[placeholder]search.from" placeholder="От" min="1900" max="2030" data-start="year">
                             <span class="year-separator">—</span>
-                            <input type="number" id="yearToFilter" class="form-input year-input" data-i18n="[placeholder]search.to" placeholder="To" min="1900" max="2030">
+                            <input type="number" id="yearToFilter" class="form-input year-input" data-i18n="[placeholder]search.to" placeholder="До" min="1900" max="2030" data-start="year">
                         </div>
                     </div>
 
                     <div class="filter-disclosures">
                     <details class="filter-disclosure" id="genreFilterSection">
                         <summary class="filter-disclosure__summary disclosure-summary">
-                            <span class="filter-disclosure__label" data-i18n="search.genres">Genres</span>
+                            <span class="filter-disclosure__label" data-i18n="search.genres">Жанры</span>
                             <span class="filter-disclosure__selection"></span>
                         </summary>
                         <div class="filter-disclosure__content"><div id="genreCheckboxes"></div></div>
@@ -104,7 +99,7 @@
 
                     <details class="filter-disclosure" id="countryFilterSection">
                         <summary class="filter-disclosure__summary disclosure-summary">
-                            <span class="filter-disclosure__label" data-i18n="search.countries">Countries</span>
+                            <span class="filter-disclosure__label" data-i18n="search.countries">Страны</span>
                             <span class="filter-disclosure__selection"></span>
                         </summary>
                         <div class="filter-disclosure__content"><div id="countryCheckboxes"></div></div>
@@ -112,8 +107,8 @@
                     </div>
 
                     <div class="filter-actions">
-                        <button type="button" id="clearFiltersBtn" class="btn btn-ghost" data-i18n="search.clear_filters">Clear Filters</button>
-                        <button type="button" id="applyFiltersBtn" class="btn" data-i18n="search.apply_filters">Apply Filters</button>
+                        <button type="button" id="clearFiltersBtn" class="btn btn-ghost" data-i18n="search.clear_filters">Очистить</button>
+                        <button type="button" id="applyFiltersBtn" class="btn" data-i18n="search.apply_filters">Применить</button>
                     </div>
                 </div>
             </div>
@@ -122,15 +117,16 @@
         <!-- Results Section -->
         <section class="results-section" aria-labelledby="resultsTitle">
             <div id="resultsHeader" style="display: none;">
-                <div class="section-header"><h2 id="resultsTitle" data-i18n="search.results_title">Search Results</h2></div>
+                <div class="section-header"><h2 id="resultsTitle" data-i18n="search.results_title">Результаты поиска</h2></div>
                 <div class="list-toolbar"><span class="result-count" id="resultsInfo" aria-live="polite"></span></div>
             </div>
 
             <div class="results-grid single-item" id="resultsGrid">
                 <div class="empty-state" data-initial>
                     <div class="empty-state-icon"><svg data-icon="SEARCH" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></div>
-                    <h3 class="empty-state-title" data-i18n="search.empty_title">Search for movies</h3>
-                    <p class="empty-state-text" data-i18n="search.empty_text">Enter a movie title to start searching</p>
+                    <h3 class="empty-state-title" data-i18n="search.empty_title">Найдите фильм, сериал или аниме</h3>
+                    <p class="empty-state-text" data-i18n="search.empty_text">Подойдёт и часть названия, на русском или в оригинале.</p>
+                    <div class="empty-state-actions search-earlier" id="searchEarlier" role="group" data-i18n="[aria-label]search.recent_searches" aria-label="История поиска" hidden></div>
                 </div>
             </div>
             
@@ -139,14 +135,14 @@
                 <div class="search-next-row" aria-hidden="true"><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i><i class="mc-skeleton"></i></div>
                 <div class="app-loader app-loader--compact" role="status" aria-live="polite">
                     <div class="app-loader__indicator" aria-hidden="true"></div>
-                    <span class="app-loader__label" data-i18n="search.loading_more">Загрузка фильмов...</span>
+                    <span class="app-loader__label" data-i18n="search.loading_more">Загрузка фильмов…</span>
                 </div>
             </div>
 
             <!-- End of Results Indicator -->
             <div id="searchEndOfResults" class="search-end-of-results" style="display: none;">
                 <svg data-icon="FILM" aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>
-                <span data-i18n="search.all_shown">Все найденные фильмы показаны</span>
+                <span data-i18n="search.all_shown">Показано всё, что нашлось</span>
             </div>
         </section>
     </main>
@@ -167,14 +163,16 @@
     <script defer src="../../shared/services/ExternalRatingSync.js"></script>
     <script defer src="../../shared/services/RatingService.js"></script>
     <script defer src="../../shared/services/UserService.js"></script>
-    <script defer src="../../shared/services/WatchlistService.js"></script>
-    <script defer src="../../shared/services/WatchingService.js"></script>
     <script defer src="../../shared/services/FavoriteService.js"></script>
     <script defer src="../../shared/services/CollectionService.js"></script>
     <script defer src="../../shared/services/SearchHistoryService.js"></script>
     <script defer src="../../shared/config/catalogCategories.js"></script>
+    <script defer src="../../shared/errors/AppError.js"></script>
+    <script defer src="../../shared/errors/ErrorRegistry.js"></script>
+    <script defer src="../../shared/errors/modules/ProviderErrorModules.js"></script>
+    <script defer src="../../shared/errors/ErrorNormalizer.js"></script>
+    <script defer src="../../shared/errors/ErrorPresentation.js"></script>
     <script defer src="../../shared/utils/Utils.js"></script>
-    <script defer src="../../shared/utils/IconUtils.js"></script>
     <script defer src="../../shared/utils/Icons.js"></script>
     <script defer src="../../shared/components/BackToTop.js"></script>
     <script defer src="../../shared/components/Navigation.js"></script>
@@ -188,6 +186,5 @@
     <script defer src="../../shared/config/discoveryFilters.js"></script>
     <script defer src="../../shared/components/FilterControls.js"></script>
     <script defer src="search.js" type="module"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

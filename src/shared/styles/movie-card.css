@@ -31,25 +31,29 @@
 }
 
 .movie-card-component a {
-    display: block;
     color: inherit;
     text-decoration: none;
+}
+
+/* No specificity of its own: a link that is a row (who rated the film) lays itself out. */
+.movie-card-component :where(a) {
+    display: block;
 }
 
 .movie-card-component:hover {
     transform: translateY(var(--mc-lift));
     border-color: var(--ui-color-border-hover);
-    z-index: 10; /* the open menu of this card stays above the next one */
+    z-index: 10; /* the raters list of this card stays above the next one */
 }
 
-/* Keep an open menu or raters list above neighbouring (even hovered) cards it overlaps. */
-.movie-card-component:has(.mc-menu-dropdown.active),
+/* Keep an open raters list above neighbouring (even hovered) cards it overlaps. */
 .movie-card-component:has(.mc-raters-count[aria-expanded="true"]) {
     z-index: 20;
 }
 
 .movie-card-component.fade-in {
-    animation: mc-card-enter var(--motion-duration-base) var(--motion-ease-out);
+    /* A card that waits for its turn stays out of sight until then. */
+    animation: mc-card-enter var(--motion-duration-base) var(--motion-ease-out) backwards;
 }
 
 @keyframes mc-card-enter {
@@ -102,6 +106,9 @@
     pointer-events: none;
 }
 
+/* The film strip that stands for a missing poster needs no shade. */
+.mc-poster[src$="no-poster.svg"] ~ .mc-poster-overlay { display: none; }
+
 /* Menu button: always visible, the same dark square over any picture in both themes. */
 .mc-menu-btn {
     position: absolute;
@@ -120,8 +127,7 @@
     background: var(--ui-media-bg);
     color: var(--ui-media-content);
     cursor: var(--cursor-pointer, pointer);
-    transition: transform var(--motion-duration-press) var(--motion-ease-out),
-        background-color var(--motion-duration-fast) var(--motion-ease-out),
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out),
         opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -132,10 +138,6 @@
 
 .mc-menu-btn[aria-busy="true"] {
     cursor: progress;
-}
-
-.mc-menu-btn:active {
-    transform: scale(var(--motion-scale-press));
 }
 
 .mc-menu-btn:focus-visible {
@@ -151,47 +153,37 @@
     line-height: 1;
 }
 
-/* Menu */
+/* The menu of a ⋮ button: a popover, so no list or window edge cuts it. It opens under the
+   button to the left, else where there is room, and over the button when there is none. */
+@position-try --mc-menu-beside {
+    position-area: inline-start span-all;
+    margin: 6px;
+}
+
+@position-try --mc-menu-over {
+    position-area: span-all;
+    margin: 8px;
+}
+
 .mc-menu-dropdown {
-    position: absolute;
-    top: 46px;
-    right: 8px;
-    z-index: 30;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline, --mc-menu-beside, --mc-menu-over;
+    inset: auto;
     box-sizing: border-box;
     /* As wide as its longest line: «Убрать из «Просмотренного»» stays on one. */
     width: max-content;
     min-width: 220px;
     max-width: min(320px, calc(100vw - 32px));
+    max-height: calc(100dvh - 16px);
+    margin: 6px 0;
     padding: 6px;
+    overflow-y: auto;
     background: var(--ui-color-surface);
     border: 1px solid var(--ui-color-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--elevation-2);
+    color: var(--ui-color-content);
     cursor: var(--cursor-default, default);
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(var(--motion-distance-enter));
-    pointer-events: none;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
-        transform var(--motion-duration-fast) var(--motion-ease-in), visibility 0s linear var(--motion-duration-fast);
-}
-
-/* Flipped by MovieCard.fitMenuToClipArea when the right-anchored menu would be
-   clipped on the left by a scroll container (recommendations carousel). */
-.mc-menu-dropdown--align-start {
-    left: 8px;
-    right: auto;
-}
-
-.mc-menu-dropdown.active {
-    opacity: 1;
-    visibility: visible;
-    transform: translateY(0);
-    pointer-events: auto;
-    /* Visible at once: the first item takes the focus as the menu opens. */
-    transition-duration: var(--motion-duration-menu), var(--motion-duration-menu), 0s;
-    transition-timing-function: var(--motion-ease-out);
-    transition-delay: 0s;
 }
 
 .mc-menu-item {
@@ -210,6 +202,7 @@
     font-size: var(--font-size-md);
     line-height: 1.4;
     text-align: left;
+    text-decoration: none;
     cursor: var(--cursor-pointer, pointer);
     transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
@@ -223,7 +216,7 @@
     background: var(--ui-color-surface-strong);
 }
 
-.mc-menu-item:is([data-is-favorite="true"], [data-is-watching="true"], [data-is-watched="true"], [data-is-in-watchlist="true"], [data-in-collection="true"]) {
+.mc-menu-item:is([data-is-favorite="true"], [data-is-watching="true"], [data-is-watched="true"], [data-is-in-watchlist="true"], [aria-checked="true"]) {
     font-weight: 500;
 }
 
@@ -265,6 +258,7 @@
 .mc-menu-divider {
     height: 1px;
     margin: 6px 0;
+    border: 0;
     background: var(--ui-color-border);
 }
 
@@ -333,11 +327,15 @@
     z-index: 2;
 }
 
-.mc-year {
-    flex-shrink: 0;
+/* One muted line: «2010 · фантастика, боевик». */
+.mc-meta-subtitle {
+    min-height: 1.3em;
+    overflow: hidden;
     color: var(--ui-color-content-muted);
     font-size: var(--font-size-sm);
-    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .mc-review-indicator {
@@ -354,22 +352,6 @@
     white-space: nowrap;
 }
 
-.mc-genres {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.mc-genre-tag {
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    background: var(--ui-color-surface-strong);
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
-    line-height: 1.5;
-}
-
 .mc-description {
     display: -webkit-box;
     margin: 0;
@@ -380,22 +362,6 @@
     -webkit-line-clamp: 3;
     line-clamp: 3;
     -webkit-box-orient: vertical;
-}
-
-/* Continue watching: the moment the viewer stopped at. */
-.mc-progress-info {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--ui-color-content);
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.mc-progress-info:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
 }
 
 /* Ratings */
@@ -477,15 +443,38 @@
 .mc-user-info {
     position: relative;
     z-index: 10; /* the list of raters floats above the rest of the card */
-}
-
-.mc-user-info.clickable-username {
-    cursor: var(--cursor-pointer, pointer);
     transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.mc-user-info.clickable-username:hover {
+.mc-user-info:has(> .mc-user-link:hover) {
     background: var(--ui-color-surface-strong);
+}
+
+/* The person's link lies over the whole row; the count of raters stands above it. */
+.mc-user-link {
+    position: static;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    border-radius: inherit;
+}
+
+.mc-user-link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.mc-user-link:focus-visible {
+    outline: none;
+}
+
+.mc-user-link:focus-visible::after {
+    outline: 2px solid var(--ui-color-interactive);
+    outline-offset: -2px;
 }
 
 .mc-user-avatar {
@@ -549,12 +538,13 @@
     color: var(--ui-color-content);
 }
 
+/* A closed list has no boxes: every card holds one, together more than half of a page's elements. */
 .mc-raters-popup {
     position: absolute;
     bottom: calc(100% + 6px);
     left: 0;
     z-index: 100;
-    display: flex;
+    display: none;
     flex-direction: column;
     box-sizing: border-box;
     width: 250px;
@@ -565,12 +555,11 @@
     background: var(--ui-color-surface);
     box-shadow: var(--elevation-2);
     opacity: 0;
-    visibility: hidden;
     transform: translateY(var(--motion-distance-enter));
     pointer-events: none;
     transition: opacity var(--motion-duration-menu) var(--motion-ease-out),
-        visibility var(--motion-duration-menu) var(--motion-ease-out),
-        transform var(--motion-duration-menu) var(--motion-ease-out);
+        transform var(--motion-duration-menu) var(--motion-ease-out),
+        display var(--motion-duration-menu) allow-discrete;
 }
 
 /* Invisible bridge across the gap between the user row and the popup so hover stays continuous. */
@@ -591,10 +580,15 @@
 
 .mc-raters-count[aria-expanded="true"] + .mc-raters-popup,
 .mc-user-info:hover .mc-raters-popup {
+    display: flex;
     opacity: 1;
-    visibility: visible;
     transform: translateY(0);
     pointer-events: auto;
+
+    @starting-style {
+        opacity: 0;
+        transform: translateY(var(--motion-distance-enter));
+    }
 }
 
 .mc-rater-row {
@@ -603,20 +597,12 @@
     gap: 10px;
     width: 100%;
     padding: 7px 10px;
-    border: 0;
+    box-sizing: border-box;
     border-radius: var(--radius-md);
-    background: none;
-    color: inherit;
-    font-family: inherit;
-    text-align: left;
     transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.mc-rater-row.clickable-rater {
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.mc-rater-row.clickable-rater:hover {
+.mc-rater-row:hover {
     background: var(--theme-hover-bg);
 }
 
@@ -673,14 +659,28 @@
     background-size: 200% 100%;
 }
 
-.mc-year.mc-skeleton,
-.mc-genres.mc-skeleton {
-    min-width: 40px;
-    height: 20px;
-    border-radius: var(--radius-sm);
+/* A whole card on its way (MovieCard.skeletons): the poster, the title, the year. */
+.mc-skeleton-card > .mc-skeleton {
+    display: block;
+    width: 80%;
+    height: 12px;
+    margin-top: 10px;
+    border-radius: var(--radius-md);
 }
 
-.mc-title.mc-skeleton {
+.mc-skeleton-card > .mc-skeleton:first-child {
+    width: auto;
+    height: auto;
+    margin-top: 0;
+    aspect-ratio: 2 / 3;
+}
+
+.mc-skeleton-card > .mc-skeleton:last-child {
+    width: 50%;
+    margin-top: var(--space-sm);
+}
+
+:is(.mc-title, .mc-meta-subtitle).mc-skeleton {
     min-height: 1.3em;
     border-radius: var(--radius-sm);
 }
@@ -742,16 +742,6 @@ span.mc-user-name.mc-skeleton {
 
 .mc-variant-search .mc-title-link::after {
     border-radius: var(--radius-lg);
-}
-
-.mc-variant-search .mc-meta-subtitle {
-    min-height: 1.3em;
-    overflow: hidden;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    line-height: 1.3;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 /* Ratings in the corner: one dark label for every state, the same over any picture in both
@@ -896,10 +886,6 @@ span.mc-user-name.mc-skeleton {
     .movie-card-component,
     .mc-variant-search .mc-poster-container {
         --mc-lift: 0px;
-    }
-
-    .mc-menu-btn:active {
-        transform: none !important;
     }
 }
 

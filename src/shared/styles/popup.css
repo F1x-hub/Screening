@@ -148,24 +148,11 @@
     background: var(--ui-color-surface-strong);
 }
 
-.popup-page .user-avatar,
-.popup-page .avatar-fallback {
+.popup-page .user-avatar {
     width: 28px;
     height: 28px;
     border-radius: var(--radius-circle);
-    box-sizing: border-box;
-}
-
-.popup-page .user-avatar {
     object-fit: cover;
-}
-
-.popup-page .avatar-fallback {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--ui-color-surface-strong);
-    color: var(--ui-color-content-muted);
 }
 
 .popup-page .auth-status {
@@ -326,7 +313,8 @@
 }
 
 .popup-page .popup-link {
-    min-height: 24px;
+    min-height: 32px;
+    margin-block: -4px;
     padding: 0;
     border: 0;
     border-radius: var(--radius-xs);
@@ -533,8 +521,10 @@
     align-self: center;
 }
 
-/* Poster | title, author and time, review or genres | score and menu. */
+/* Poster | title, author and time, review or genres | score and menu. The film's link covers
+   the card (.card-link); what does something else stands above it. */
 .popup-page .rating-item {
+    position: relative;
     display: grid;
     grid-template-columns: 48px minmax(0, 1fr) auto;
     flex: none;
@@ -551,22 +541,18 @@
     border-color: var(--ui-color-border-hover);
 }
 
-.popup-page :is(.rating-poster-link, .rating-poster) {
+.popup-page .rating-item :is(.rating-author-group, .rating-score-badge, .rating-menu, .spoiler-text) {
+    position: relative;
+    z-index: 2;
+}
+
+.popup-page .rating-poster {
     display: block;
     width: 48px;
     height: 72px;
     border-radius: var(--radius-md);
-}
-
-.popup-page .rating-poster {
     background: var(--ui-color-surface-strong);
     object-fit: cover;
-}
-
-.popup-page .rating-poster--fallback {
-    padding: 8px;
-    box-sizing: border-box;
-    object-fit: contain;
 }
 
 .popup-page .rating-content {
@@ -576,7 +562,7 @@
     min-width: 0;
 }
 
-.popup-page .rating-movie-title {
+.popup-page .rating-item .rating-movie-title {
     margin: 0;
     overflow: hidden;
     color: var(--ui-color-content);
@@ -589,17 +575,11 @@
 }
 
 .popup-page .rating-movie-link {
-    border-radius: var(--radius-xs);
     color: inherit;
     text-decoration: none;
 }
 
-.popup-page a.rating-movie-link:hover {
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}
-
-.popup-page :is(.rating-movie-link, .rating-author-group):focus-visible {
+.popup-page .rating-author-group:focus-visible {
     outline-offset: -2px;
 }
 
@@ -622,6 +602,8 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+    margin-block: -4px;
+    padding-block: 4px;
     border-radius: var(--radius-xs);
     color: var(--ui-color-content-muted);
     text-decoration: none;
@@ -674,14 +656,13 @@
 .popup-page .rating-side {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
+    align-items: center;
     gap: 2px;
 }
 
 .popup-page .rating-score-badge {
     gap: 4px;
     min-width: 46px;
-    height: 28px;
     padding: 0 8px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -690,11 +671,6 @@
 .popup-page .rating-score-badge svg {
     width: 14px;
     height: 14px;
-}
-
-.popup-page .rating-menu-btn {
-    width: 28px;
-    height: 28px;
 }
 
 .popup-page .average-score-tooltip {
@@ -755,13 +731,7 @@
     overflow-wrap: anywhere;
 }
 
-/* The label of a busy button hides after 150ms; its icon goes with it. */
-.popup-page .btn--pending svg {
-    visibility: hidden;
-    transition: visibility 0s 150ms;
-}
-
-/* ===== Dialogs: password reset, rating editor, update during playback ===== */
+/* ===== Dialogs: password reset, update during playback ===== */
 /* components.css stacks these buttons under 480px; the popup is 400px and has room for a row. */
 .popup-page .confirm-dialog__footer {
     flex-direction: row;
@@ -817,11 +787,6 @@
 
 .popup-page .popup-dialog__status.banner {
     color: var(--ui-color-content);
-}
-
-.popup-page .popup-dialog__count {
-    display: block;
-    text-align: right;
 }
 
 @media (max-width: 360px) {

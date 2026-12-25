@@ -4,11 +4,11 @@ const { chromium } = require('playwright');
 const { pageStyles } = require('./motionP0BrowserSmoke.cjs');
 const { createHarness } = require('./movieDetailsHeroContinue.test.cjs');
 const { readMovieDetailsFiles } = require('./helpers/movieDetailsSource.cjs');
+const { pageScript } = require('./helpers/i18n.cjs');
 
 async function main() {
     const browser = await chromium.launch({ headless: true });
     const css = pageStyles('src/pages/movie-details/movie-details.html');
-    const read = file => fs.readFileSync(file, 'utf8');
     fs.mkdirSync('artifacts/hero-continue', { recursive: true });
     try {
         for (const theme of ['dark-theme', 'light-theme']) {
@@ -19,14 +19,10 @@ async function main() {
                     fixture.selectedMovie.nextEpisode.name = 'Безликие';
                     fixture.selectedMovie.seasons[0].episodes[0].name = '1 серия — длинное название эпизода';
                     await page.setContent(`<html class="${theme}"><head><style>${css}</style></head><body class="${theme}"><main class="movie-details-page-container"><div class="movie-detail-info-container"><h1>Название сериала</h1>${fixture.renderHeroNextEpisode(fixture.selectedMovie)}<p class="movie-detail-short-description">Описание сериала</p><div class="movie-actions-container">${fixture.renderHeroWatchButtons(fixture.selectedMovie)}</div></div></main></body></html>`);
-                    await page.addScriptTag({ content: read('src/shared/i18n/locales.js').replace('export const locales', 'window.fixtureLocales') });
+                    await page.addScriptTag({ content: pageScript });
                     for (const file of readMovieDetailsFiles()) await page.addScriptTag({ content: file.source.replace(/^import .*;\r?$/gm, '') });
                     await page.evaluate(({ movie, progress, language }) => {
-                        window.i18n = { get(key, values = {}) {
-                            let value = key.split('.').reduce((value, part) => value[part], fixtureLocales[language]);
-                            for (const [key, replacement] of Object.entries(values)) value = value.replaceAll(`{${key}}`, replacement);
-                            return value;
-                        } };
+                        window.i18n.currentLocale = language;
                         window.owner = Object.create(MovieDetailsManager.prototype);
                         owner.selectedMovie = movie;
                         owner.currentProgressRecord = progress;

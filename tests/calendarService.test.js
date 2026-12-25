@@ -7,6 +7,9 @@ import {
     getMovieRelease,
     getUpcomingEpisodes
 } from '../src/shared/services/CalendarService.js';
+import Utils from '../src/shared/utils/Utils.js';
+
+globalThis.Utils = Utils; // calendar.html loads it before the view
 
 console.log('🧪 Running CalendarService Test Suite...');
 
@@ -215,10 +218,46 @@ assert.equal(movieEvent.isMovie, true);
     delete globalThis.chrome;
 }
 
+// 8b. TMDB that does not answer takes nothing away: known dates stay, «not found» is not remembered,
+//     and without a single answer the saved calendar is left alone.
+{
+    const store = { user: { uid: 'u1' } };
+    globalThis.chrome = { storage: { local: {
+        get: async keys => Object.fromEntries(keys.filter(key => key in store).map(key => [key, structuredClone(store[key])])),
+        set: async values => { Object.assign(store, structuredClone(values)); }
+    } } };
+    let status = 0;
+    class SilentTmdb extends MockTMDBServiceProxy {
+        async _fetchWithRotation(url) {
+            if (!status) return super._fetchWithRotation(url);
+            if (status === 'no network') throw new TypeError('Failed to fetch');
+            return { ok: false, status, text: async () => '' };
+        }
+    }
+    const tmdbService = new SilentTmdb();
+    const items = [{ ...mockSeriesItem }];
+    const first = await fetchCalendarEpisodes({ tmdbService, items });
+    const age = entries => Object.values(entries).forEach(entry => { entry.at = 1; });
+    age(store.calendar_cache_v2.events);
+    age(store.calendar_cache_v2.ids);
+    status = 'no network';
+    assert.deepEqual((await fetchCalendarEpisodes({ tmdbService, items })).events, first.events, 'outdated dates are better than none');
+
+    delete store.calendar_cache_v2;
+    const snapshot = structuredClone(store.calendar_snapshot_v2);
+    await assert.rejects(fetchCalendarEpisodes({ tmdbService, items }), /Failed to fetch/);
+    assert.deepEqual(store.calendar_snapshot_v2, snapshot, 'the saved calendar is not replaced by an empty one');
+    assert.equal(store.calendar_cache_v2, undefined, 'the title is looked up again next time');
+
+    status = 404;
+    assert.deepEqual((await fetchCalendarEpisodes({ tmdbService, items: [{ ...mockSeriesItem, tmdbId: 101 }] })).events, [], 'a title removed from TMDB is an answer');
+    delete globalThis.chrome;
+}
+
 // 9. Countdown wording, month and weekday names follow the page language.
 {
     const { i18n } = await import('../src/shared/i18n/I18n.js');
-    const { formatCountdown, formatMonthTitle, parseLocalDate, buildAgenda, renderAgenda, renderSignedOutState, renderEmptyState, renderWeek, buildWeek } =
+    const { formatCountdown, formatMonthTitle, parseLocalDate, buildAgenda, renderAgenda, renderEmptyState, renderWeek, buildWeek } =
         await import('../src/pages/calendar/CalendarView.js');
     const previous = i18n.currentLocale;
     const now = new Date(2027, 0, 1);
@@ -239,7 +278,6 @@ assert.equal(movieEvent.isMovie, true);
     assert.match(ruAgenda, /Премьера в кино/);
     assert.match(ruAgenda, /через 2 дня/);
     assert.match(ruAgenda, /воскресенье/);
-    assert.match(renderSignedOutState(), /Войдите, чтобы видеть свой календарь/);
 
     i18n.currentLocale = 'en';
     assert.equal(formatCountdown(0).text, 'Today');
@@ -251,9 +289,8 @@ assert.equal(movieEvent.isMovie, true);
     assert.match(enAgenda, /In cinemas/);
     assert.match(enAgenda, /in 2 days/);
     assert.match(enAgenda, /Sunday/, 'weekday names come from the page language');
-    assert.match(renderSignedOutState(), /Sign in/);
     const enWeek = renderWeek(buildWeek(premiere, { now }), { offset: 0 });
-    assert.doesNotMatch(renderEmptyState() + renderSignedOutState() + enAgenda + enWeek, /[А-Яа-яЁё]/, 'no Russian text in the English calendar');
+    assert.doesNotMatch(renderEmptyState() + enAgenda + enWeek, /[А-Яа-яЁё]/, 'no Russian text in the English calendar');
 
     i18n.currentLocale = previous;
     assert.equal(parseLocalDate('2026-03-01').getDate(), 1, 'YYYY-MM-DD is a local date, not UTC midnight');
@@ -273,20 +310,17 @@ assert.equal(movieEvent.isMovie, true);
         'bookmarks_cache_old-account': { bookmarks: [{ movieId: 7, movieTitle: 'Old Show', status: 'watching', isSeries: true }] },
         calendar_snapshot_v2: { userId: 'old-account', at: Date.now(), shows: {}, events: [{ kinoId: '7', airDate: '2999-01-01', showName: 'Old Show' }] }
     };
-    let backgroundAsked = false;
     globalThis.chrome = {
         storage: { local: {
             get: async keys => Object.fromEntries([].concat(keys).filter(key => key in store).map(key => [key, structuredClone(store[key])])),
             set: async values => { Object.assign(store, structuredClone(values)); }
-        } },
-        runtime: { sendMessage: (message, reply) => { backgroundAsked = true; reply({ success: true, items: [{ movieId: 7 }] }); } }
+        } }
     };
     globalThis.window = { firebaseManager: { isAuthReady: true, waitForAuthReady: async () => null, getCurrentUser: () => null } };
     const { resolveCalendarUserId, readCalendarSnapshot } = await import('../src/shared/services/CalendarService.js');
 
     assert.equal(await resolveCalendarUserId(), null, 'a resolved guest is a guest, whatever the stored copy says');
     assert.deepEqual(await getTrackedItems(), [], 'no lists of the previous account for a guest');
-    assert.equal(backgroundAsked, false, 'the background fallback (which reads the stored copy) is not asked for a guest');
     const guestResult = await fetchCalendarEpisodes({ tmdbService: new MockTMDBServiceProxy() });
     assert.equal(guestResult.total, 0);
     assert.equal(store.calendar_snapshot_v2.userId, 'old-account', 'a guest load writes no snapshot');
@@ -301,6 +335,23 @@ assert.equal(movieEvent.isMovie, true);
     globalThis.window = { firebaseManager: { isAuthReady: true, waitForAuthReady: async () => null, getCurrentUser: () => ({ uid: 'old-account' }) } };
     assert.equal((await getTrackedItems()).length, 1);
 
+    // Without a saved copy the lists are read; one that could not be read is a failure, not «nothing comes out»,
+    // and the saved calendar (Bookmarks shows new episodes from it) stays.
+    const saved = structuredClone(store.calendar_snapshot_v2);
+    delete store['bookmarks_cache_old-account'];
+    let answers = { watching: [{ movieId: 7, status: 'watching' }], plan_to_watch: [{ movieId: 8, status: 'plan_to_watch' }, { movieId: 7, status: 'watching' }] };
+    window.firebaseManager.getFavoriteService = () => ({
+        getFavorites: async (uid, status, sort, direction, { throwOnError }) => {
+            assert.equal(throwOnError, true);
+            if (answers[status] instanceof Error) throw answers[status];
+            return answers[status];
+        }
+    });
+    assert.deepEqual((await getTrackedItems()).map(item => item.movieId), [7, 8], 'both lists, each title once');
+    answers = { ...answers, plan_to_watch: Object.assign(new Error('no answer'), { code: 'unavailable' }) };
+    await assert.rejects(fetchCalendarEpisodes({ tmdbService: new MockTMDBServiceProxy() }), { code: 'unavailable' });
+    assert.deepEqual(store.calendar_snapshot_v2, saved);
+
     delete globalThis.window;
     delete globalThis.chrome;
 }
@@ -314,7 +365,7 @@ assert.equal(movieEvent.isMovie, true);
     const html = read('../src/pages/calendar/calendar.html');
     const page = read('../src/pages/calendar/calendar.js');
     const view = read('../src/pages/calendar/CalendarView.js');
-    for (const key of ['title', 'subtitle', 'loading_label', 'view_agenda', 'view_month', 'filter_all', 'only_watching', 'page_title']) {
+    for (const key of ['title', 'loading_label', 'view_agenda', 'view_month', 'filter_all', 'only_watching', 'page_title']) {
         assert.ok(html.includes(`calendar.${key}`), `calendar.html translates calendar.${key}`);
     }
     const usedKeys = new Set([...(html + page + view).matchAll(/calendar\.([a-z_]+)/g)]
@@ -326,8 +377,7 @@ assert.equal(movieEvent.isMovie, true);
     }
     for (const key of Object.keys(locales.en.calendar)) assert.ok(locales.ru.calendar[key], `ru calendar.${key} exists`);
     assert.doesNotMatch(page + view, /[А-Яа-яЁё]/, 'calendar scripts hold no hardcoded Russian text');
-    assert.match(page, /waitForAuthReady/);
-    assert.match(page, /isAuthReady/, 'an unresolved auth state is not treated as a guest');
+    assert.match(page, /getVisitor/, 'an unresolved auth state is not treated as a guest');
     assert.match(page, /authStateChanged/);
     assert.match(page, /SETTINGS_UPDATED/);
 }
@@ -508,6 +558,98 @@ assert.equal(movieEvent.isMovie, true);
     assert.equal((await reminders.runCheck({ chromeApi, fetchImpl: null, now: new Date(2026, 11, 3, 12) })).length, 0, 'another account sees no reminders');
     assert.ok(reminders.nextCheckTime(new Date(2026, 11, 2, 10)) > new Date(2026, 11, 2, 10).getTime());
     assert.deepEqual(reminders.decodeFields({ items: { arrayValue: { values: [{ mapValue: { fields: { id: { stringValue: 'x' }, n: { integerValue: '3' } } } }] } } }), { items: [{ id: 'x', n: 3 }] });
+}
+
+// 17. A bell changes one reminder: this browser has it at once, the account's own list gets it after that.
+{
+    const { changeReminder, loadReminders, REMINDERS_LOCAL_KEY } = await import('../src/shared/services/CalendarReminderService.js');
+    const now = new Date(2026, 11, 2, 12);
+    const bell = id => ({ id, kinoId: '1', airDate: '2026-12-05', title: id, text: '' });
+    const ids = items => items.map(item => item.id).sort();
+    const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+    const store = {};
+    const storage = {
+        get: async keys => { await null; return Object.fromEntries(keys.filter(key => key in store).map(key => [key, structuredClone(store[key])])); },
+        set: async values => { await null; Object.assign(store, structuredClone(values)); }
+    };
+    const account = { list: null, held: null, fails: false };
+    const doc = { async get() { const data = account.list; await account.held; return { data: () => data ?? undefined }; } };
+    const db = {
+        collection: () => ({ doc: () => ({ collection: () => ({ doc: () => doc }) }) }),
+        async runTransaction(work) {
+            if (account.fails) throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+            return work({ get: async () => ({ data: () => account.list ?? undefined }), set: (_, data) => { account.list = structuredClone(data); } });
+        }
+    };
+    const options = { uid: 'u1', db, storage, now };
+    const copy = () => store[REMINDERS_LOCAL_KEY];
+    const originalWarn = console.warn;
+    console.warn = () => {};
+
+    assert.deepEqual(await loadReminders(options), [], 'no list in the account yet');
+    account.list = { items: [bell('a')], updatedAtMs: 5 };
+    assert.deepEqual(ids(await loadReminders(options)), ['a']);
+    assert.deepEqual(copy(), { userId: 'u1', items: [bell('a')], updatedAtMs: 5 });
+
+    // Pressed while the account's list is on its way. Another device has set one of its own since the last visit.
+    account.list = { items: [bell('a'), bell('other')], updatedAtMs: 6 };
+    const answer = Promise.withResolvers();
+    account.held = answer.promise;
+    const loading = loadReminders(options);
+    assert.deepEqual(ids(await changeReminder('b', bell('b'), options)), ['a', 'b'], 'at once, over what is known here');
+    answer.resolve();
+    account.held = null;
+    assert.deepEqual(ids(await loading), ['a', 'b', 'other']);
+    await settle();
+    assert.deepEqual([ids(account.list.items), ids(copy().items), copy().changes], [['a', 'b', 'other'], ['a', 'b', 'other'], undefined]);
+
+    // Two presses in a row, one of them back and forth.
+    const [, last] = await Promise.all([changeReminder('c', bell('c'), options), changeReminder('a', null, options), changeReminder('c', null, options)]);
+    assert.deepEqual(ids(last), ['b', 'c', 'other']);
+    await settle();
+    assert.deepEqual([ids(account.list.items), ids(copy().items), copy().changes], [['b', 'other'], ['b', 'other'], undefined]);
+
+    // A device whose clock is ahead has written last: this one's next change still counts as the later one.
+    account.list = { items: [bell('b'), bell('other')], updatedAtMs: Date.now() + 60000 };
+    const ahead = account.list.updatedAtMs;
+    await changeReminder('f', bell('f'), options);
+    await settle();
+    assert.equal(account.list.updatedAtMs, ahead + 1);
+    assert.deepEqual(ids(await loadReminders(options)), ['b', 'f', 'other']);
+    await changeReminder('f', null, options);
+    await settle();
+
+    // The account does not take it: it works in this browser, and a later visit sends it.
+    account.fails = true;
+    assert.deepEqual(ids(await changeReminder('d', bell('d'), options)), ['b', 'd', 'other']);
+    await settle();
+    assert.deepEqual(ids(account.list.items), ['b', 'other']);
+    assert.deepEqual(copy().changes, { d: bell('d') });
+    assert.deepEqual(ids(await loadReminders({ ...options, db: null })), ['b', 'd', 'other']);
+
+    // The daily check reads the account too: it does not lose what is still to be sent.
+    {
+        const { createRequire } = await import('node:module');
+        const { runCheck } = createRequire(import.meta.url)('../src/background/calendarReminders.js');
+        const text = value => ({ stringValue: value });
+        const remote = { fields: { updatedAtMs: { integerValue: String(ahead + 5000) }, items: { arrayValue: { values: [{ mapValue: { fields: { id: text('late'), kinoId: text('9'), airDate: text('2026-12-05'), title: text('late') } } }] } } } };
+        Object.assign(store, { user: { uid: 'u1' }, authToken: 'token', authTokenExpiry: Date.now() + 60000 });
+        const due = await runCheck({
+            chromeApi: { storage: { local: storage }, notifications: { create: async () => {} }, runtime: { getURL: path => path } },
+            fetchImpl: async () => ({ ok: true, status: 200, json: async () => remote }), now: new Date(2026, 11, 5, 12)
+        });
+        assert.deepEqual(ids(due), ['d', 'late']);
+        assert.deepEqual(copy().changes, { d: bell('d') });
+    }
+    account.fails = false;
+    account.list.updatedAtMs = ahead + 6000;
+    assert.deepEqual(ids(await loadReminders(options)), ['b', 'd', 'other']);
+    await settle();
+    assert.deepEqual([ids(account.list.items), copy().changes], [['b', 'd', 'other'], undefined]);
+
+    assert.deepEqual(await loadReminders({ ...options, uid: 'u2', db: null }), [], 'the copy of another account');
+    await assert.rejects(changeReminder('e', bell('e'), { ...options, storage: { ...storage, set: async () => { throw new Error('full'); } } }));
+    console.warn = originalWarn;
 }
 
 console.log('✅ ALL CalendarService Tests Passed Successfully!');

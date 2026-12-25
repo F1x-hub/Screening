@@ -24,7 +24,8 @@
 - Achievements tab: the tier dialog is a native `<dialog>` (`showModal`, `closedby="any"`), and
   closing it returns focus to the card. Filters toggle `hidden` on the built cards and never rebuild
   the SVGs. A secret achievement draws `renderBadge(def, tier, { secret: true })` and still shows
-  its season chip.
+  its season chip. `show({ isKept: true })` draws the tiers of the kept profile and asks the database for
+  nothing; the profile itself then starts the recompute, and equal cards stay (`setMarkup`).
 - Badge look = `badgeLevel(def, tier)`: first tier 1, last tier 7, evenly between; the ribbon
   numeral and the scene use the real tier. One-offs draw a rosette, `secret: true` a shared «?»
   medal. Badge shapes of one style are merged into one `<path>` by `Ink`: keep same-fill shapes

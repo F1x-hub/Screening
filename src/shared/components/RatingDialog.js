@@ -1,34 +1,42 @@
 /**
- * RatingDialog - the one dialog for rating a film, on Movie Details and on Ratings.
+ * RatingDialog - the one dialog for rating a film: on Movie Details, on Ratings and in the popup.
  *
  *   RatingDialog.shared().open({
  *       movie,                      // { kinopoiskId, name, posterUrl, year, genres }
+ *       user, service,              // whose rating it is, and the RatingService that reads and stores it
  *       theme, iconMarkup,          // franchise rating theme and its button icon (stars by default)
- *       known,                      // the rating the page already has, shown at once
- *       load: () => promise,        // fresh read; the choice stays locked until it answers
- *       onLoaded: rating => {},     // the read's answer (or `known` after a failed read)
  *       episodeLink,                // series: link to the episode scores on Movie Details
- *       save: async request => {},  // throws to keep the dialog open with an error toast
- *       onSaved: request => {}      // after the dialog closed on a successful save
+ *       known,                      // the rating the page has: null when there is none, undefined when
+ *                                   // the page does not know; a text it does not know is left out
+ *       onLoaded: rating => {},     // the stored rating, null without one
+ *       show: request => undo,      // puts a new rating on the page; `undo()` puts the old one back
+ *       onSaved: rating => {}       // the new rating as it is stored
  *   });
  *
  * `request` is { rating, comment, review, existingId, ratingChanged, commentChanged,
- * reviewChanged }; `RatingDialog.write()` turns it into the right RatingService call,
- * so both pages write a rating the same way. A review the user never touched is not
- * sent, so RatingService keeps the stored one.
+ * reviewChanged }; `RatingService.saveRequest()` turns it into a write. A text the user left
+ * alone is not sent, so the stored one stays.
  *
- * The dialog builds its own markup, keeps Tab inside itself, closes on Escape, the
- * close button, Cancel and a press on the backdrop, and returns focus to the element
- * that opened it. While the fresh read or a write is running it cannot be changed, and
- * during a write it cannot be dismissed. Styles: src/shared/styles/rating-dialog.css.
- * Uses the global `i18n`, `Utils` and `RatingConfig` when the page loads them.
+ * Everything answers at once: the stars do not wait for the read, and «Сохранить» closes the
+ * dialog while the write goes on behind it. What is not stored yet is never lost. The texts are
+ * kept as a draft (localStorage, per account and film) from the first letter until their write
+ * has ended; a dialog closed without saving, or a failed write, says so in a toast that opens
+ * it again, and the next opening of the film shows the draft with a way to delete it. A page
+ * closed in the middle of a write leaves it to the next one (`RatingService.finishSaves()`).
+ * A rating given outside the dialog goes through `store()` with the same options, and
+ * `remove()` deletes one.
+ *
+ * The dialog builds its own markup, keeps Tab inside itself, closes on Escape, the close
+ * button, Cancel and a press on the backdrop, and returns focus to the element that opened it.
+ * Styles: src/shared/styles/rating-dialog.css. Uses the global `i18n`, `Utils` and
+ * `RatingConfig` when the page loads them; `remove()` needs `ConfirmDialog`.
  */
 (function (global) {
 'use strict';
 
 const COMMENT_MAX = 500;
 const REVIEW_MAX = 5000;
-const FALLBACK_POSTER = '/src/shared/assets/icons/app/icon48.png';
+const REREAD_MS = 2000;
 const DEFAULT_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -54,6 +62,10 @@ function escapeHtml(value) {
         .replace(/'/g, '&#039;');
 }
 
+function getMovieId(movie) {
+    return Number(movie?.kinopoiskId || movie?.movieId);
+}
+
 function textLength(value) {
     const config = global.RatingConfig;
     return config?.getLength ? config.getLength(value) : Array.from(String(value || '').replace(/\r\n?/g, '\n')).length;
@@ -69,17 +81,9 @@ function normalizeReview(value) {
     return typeof value === 'string' ? value.replace(/\r\n?/g, '\n').trim() : '';
 }
 
-function showToast(message, type) {
-    if (typeof global.Utils?.showToast === 'function') global.Utils.showToast(message, type);
-}
-
-function formatGenres(genres) {
-    if (typeof global.Utils?.formatGenres === 'function') return global.Utils.formatGenres(genres, 3);
-    if (!Array.isArray(genres)) return genres || '';
-    return genres.slice(0, 3)
-        .map(genre => (typeof genre === 'object' && genre ? (genre.name || genre.genre || '') : genre))
-        .filter(Boolean)
-        .join(', ');
+/** Shows a toast; `action` is { label, run } for its button. */
+function showToast(message, type, action = null) {
+    return global.Utils?.showToast?.(message, type, undefined, action ? { actionLabel: action.label, onAction: action.run } : {});
 }
 
 const CLOSE_ICON = '<svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>';
@@ -93,11 +97,10 @@ class RatingDialog {
         this.options = null;
         this.rating = 0;
         this.original = { id: null, rating: 0, comment: '', review: '' };
-        this.reviewTouched = false;
-        this.reviewVisible = false;
-        this.saving = false;
-        this.load = null;
-        this.loadingHintTimer = null;
+        // What the user changed in this opening: the fresh read leaves it alone.
+        this.touched = { rating: false, comment: false, review: false };
+        this.reading = null;
+        this.writes = new Map(); // draft key → the film's latest write while it runs
         this.trigger = null;
         this.spoilerPopup = null;
         this.spoilerTarget = null;
@@ -106,26 +109,6 @@ class RatingDialog {
     static shared() {
         if (!RatingDialog.instance) RatingDialog.instance = new RatingDialog();
         return RatingDialog.instance;
-    }
-
-    /**
-     * Writes a request from the dialog through RatingService.
-     * @returns {Promise<Object|null>} the service's answer, or null when nothing changed
-     */
-    static async write(ratingService, { uid, displayName, photoURL = '', movie }, request) {
-        const { rating, comment, review, existingId, ratingChanged, commentChanged, reviewChanged } = request;
-        if (existingId && !ratingChanged) {
-            if (!commentChanged && !reviewChanged) return null;
-            const patch = {};
-            if (commentChanged) patch.comment = comment;
-            if (reviewChanged) patch.review = review;
-            return ratingService.updateRatingText(uid, existingId, patch);
-        }
-        return ratingService.addOrUpdateRating(
-            uid, displayName, photoURL,
-            Number(movie?.kinopoiskId || movie?.movieId), rating,
-            comment, movie, reviewChanged ? { review } : {}
-        );
     }
 
     ensureElements() {
@@ -147,7 +130,7 @@ class RatingDialog {
                 </div>
                 <div class="rating-modal-body">
                     <div class="rating-poster-container">
-                        <img id="ratingMoviePoster" class="rating-modal-poster" src="${FALLBACK_POSTER}" alt="">
+                        <img id="ratingMoviePoster" class="rating-modal-poster" alt="" hidden>
                         <div class="rating-movie-info-overlay">
                             <h3 id="ratingMovieTitle" class="rating-movie-title"></h3>
                             <p id="ratingMovieMeta" class="rating-movie-meta"></p>
@@ -159,10 +142,14 @@ class RatingDialog {
                         <a class="episode-rating-link" id="episodeRatingLink" hidden></a>
                     </div>
                     <div class="rating-review-section">
-                        <button type="button" id="writeReviewBtn" class="btn review-write-btn" aria-controls="reviewContainer" aria-expanded="false">
+                        <div class="rating-draft" id="ratingDraft" role="status" hidden>
+                            <span data-rating-dialog-text="draft_note"></span>
+                            <button type="button" class="btn btn-ghost btn-sm" id="deleteRatingDraft" data-rating-dialog-text="draft_delete"></button>
+                        </div>
+                        <button type="button" id="writeReviewBtn" class="btn review-write-btn">
                             <span class="icon">${PEN_ICON}</span> <span data-rating-dialog-text="write_review"></span>
                         </button>
-                        <div id="reviewContainer" class="review-container" style="display: none;" inert>
+                        <div id="reviewContainer" class="review-container" inert>
                             <div class="review-content">
                                 <div class="rating-text-field">
                                     <label for="ratingComment" class="rating-text-label" data-rating-dialog-text="comment_label"></label>
@@ -199,6 +186,8 @@ class RatingDialog {
             status: $('#ratingStatus'),
             stars: $('#ratingStars'),
             episodeLink: $('#episodeRatingLink'),
+            draft: $('#ratingDraft'),
+            deleteDraft: $('#deleteRatingDraft'),
             writeReview: $('#writeReviewBtn'),
             reviewContainer: $('#reviewContainer'),
             comment: $('#ratingComment'),
@@ -212,7 +201,7 @@ class RatingDialog {
         this.bindEvents();
         // The extension CSP blocks inline onerror.
         this.elements.poster.addEventListener('error', () => {
-            if (!this.elements.poster.src.endsWith(FALLBACK_POSTER)) this.elements.poster.src = FALLBACK_POSTER;
+            this.elements.poster.hidden = true;
         });
 
         document.body.appendChild(root);
@@ -221,7 +210,7 @@ class RatingDialog {
     }
 
     bindEvents() {
-        const { root, close, cancel, save, stars, writeReview, comment, review } = this.elements;
+        const { root, close, cancel, save, stars, deleteDraft, writeReview, comment, review } = this.elements;
 
         close.addEventListener('click', () => this.close());
         cancel.addEventListener('click', () => this.close());
@@ -264,21 +253,29 @@ class RatingDialog {
         stars.addEventListener('click', event => {
             const button = event.target.closest('.star-rating-btn');
             if (!button) return;
+            const before = this.rating;
+            this.touched.rating = true;
             this.rating = Number(button.dataset.rating);
             this.paintStars(this.rating, false);
+            if (event.detail) this.lightStars(before);
+            this.keepDraft();
         });
 
+        deleteDraft.addEventListener('click', () => this.deleteDraft());
         writeReview.addEventListener('click', () => {
-            this.setReviewVisible(!this.reviewVisible);
-            if (this.reviewVisible) comment.focus();
+            this.setReviewVisible(true);
+            comment.focus();
         });
         comment.addEventListener('input', () => {
+            this.touched.comment = true;
             this.elements.commentCount.textContent = textLength(comment.value);
+            this.keepDraft();
         });
         review.addEventListener('input', () => {
-            this.reviewTouched = true;
+            this.touched.review = true;
             this.elements.reviewCount.textContent = textLength(review.value);
             this.clearReviewError();
+            this.keepDraft();
         });
         for (const field of [comment, review]) {
             field.addEventListener('mouseup', () => this.updateSpoilerPopup(field));
@@ -289,13 +286,11 @@ class RatingDialog {
     }
 
     applyTexts() {
-        const { root, title, close, stars, episodeLink, comment, review } = this.elements;
+        const { root, title, close, stars, episodeLink } = this.elements;
         title.textContent = t('title');
         close.setAttribute('aria-label', t('close'));
         stars.setAttribute('aria-label', t('stars_label'));
         episodeLink.textContent = t('rate_episodes');
-        comment.placeholder = t('comment_placeholder');
-        review.placeholder = t('review_placeholder');
         root.querySelectorAll('[data-rating-dialog-text]').forEach(element => {
             element.textContent = t(element.dataset.ratingDialogText);
         });
@@ -304,22 +299,22 @@ class RatingDialog {
     /**
      * @param {Object} options - see the file comment
      */
-    open(options = {}) {
-        if (this.saving) return;
-        const movie = options.movie || {};
+    open(options) {
+        const { movie, user, service } = options;
+        if (this.isOpen()) this.hide();
+        this.wayBack?.dismiss();
         this.ensureElements();
         this.applyTexts();
-        this.endLoad();
-        this.setSaving(false);
         this.options = options;
+        this.key = service.draftKey(user.uid, getMovieId(movie));
         this.trigger = options.trigger || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
 
         const { poster, movieTitle, movieMeta, episodeLink } = this.elements;
-        const posterUrl = global.MovieCard?.safeImageUrl ? global.MovieCard.safeImageUrl(movie.posterUrl) : movie.posterUrl;
-        poster.src = posterUrl || FALLBACK_POSTER;
-        poster.alt = movie.name || '';
-        movieTitle.textContent = movie.name || '';
-        movieMeta.textContent = [movie.year, formatGenres(movie.genres)].filter(Boolean).join(' · ');
+        const posterUrl = global.Utils?.safeImageUrl?.(movie.posterUrl) || '';
+        poster.hidden = !posterUrl;
+        if (posterUrl) poster.src = global.Utils.pictureAt(posterUrl, 520);
+        movieTitle.textContent = global.Utils?.filmTitles?.(movie).title || movie.name || '';
+        movieMeta.textContent = [movie.year, global.Utils?.formatGenres?.(movie.genres, 3)].filter(Boolean).join(' · ');
 
         this.renderStars(options.theme || '', options.iconMarkup || DEFAULT_ICON);
         episodeLink.hidden = !options.episodeLink;
@@ -328,26 +323,64 @@ class RatingDialog {
 
         // Open at once with what the page already knows. The read below only
         // confirms it, so a press never waits for the network.
-        this.applyRating(options.known || null);
+        this.reset();
+        this.applyRating(options.known);
+        // While a write is running, its choice is what the page shows, not a draft.
+        const draft = this.writes.has(this.key) ? null : this.readDraft(this.key);
+        if (draft) this.applyDraft(draft);
         this.show();
-
-        if (typeof options.load === 'function') void this.runLoad(options.load, options.known || null);
+        void this.readStored();
     }
 
-    async runLoad(read, known) {
-        const load = this.beginLoad();
-        let fresh;
-        try {
-            fresh = await read();
-        } catch {
-            fresh = null;
+    reset() {
+        this.reading = null;
+        this.touched = { rating: false, comment: false, review: false };
+        this.elements.draft.hidden = true;
+        this.clearReviewError();
+        this.setReviewVisible(false);
+        this.setTextsWaiting(false);
+    }
+
+    /**
+     * The stored rating, under what the user has already changed. Asked for until the database
+     * answers: until then a text the page does not know cannot be told from an empty one.
+     */
+    async readStored() {
+        const { key, options: { movie, user, service, known, onLoaded } } = this;
+        const reading = {};
+        this.reading = reading;
+        this.setTextsWaiting(true, known);
+        // A read that overtakes the film's own write would bring the old rating back.
+        await this.writes.get(key);
+        let rating;
+        while (rating === undefined && this.reading === reading) {
+            try {
+                rating = await service.getRating(user.uid, getMovieId(movie));
+            } catch (error) {
+                console.warn('RatingDialog: could not read the stored rating', error);
+                await new Promise(resolve => setTimeout(resolve, REREAD_MS));
+            }
         }
-        // Closed or reopened meanwhile: the reply belongs to a dialog that is gone.
-        if (this.load !== load) return;
-        this.endLoad();
-        // A failed read answers null, which must not erase a known rating.
-        this.applyRating(fresh || known);
-        if (typeof this.options?.onLoaded === 'function') this.options.onLoaded(fresh || known);
+        // Closed or opened again meanwhile: the answer belongs to a dialog that is gone.
+        if (this.reading !== reading) return;
+        this.reading = null;
+        this.setTextsWaiting(false);
+        this.applyRating(rating);
+        onLoaded?.(rating);
+    }
+
+    /**
+     * A text the page does not know waits for the read: an empty field would look like «ничего
+     * не написано», and typing into it would replace the stored text unseen.
+     */
+    setTextsWaiting(waiting, known) {
+        for (const name of ['comment', 'review']) {
+            const field = this.elements[name];
+            const wait = waiting && !this.touched[name] && known !== null && known?.[name] === undefined;
+            field.readOnly = wait;
+            field.setAttribute('aria-busy', String(wait));
+            field.placeholder = t(wait ? 'text_loading' : `${name}_placeholder`);
+        }
     }
 
     renderStars(theme, iconMarkup) {
@@ -360,49 +393,124 @@ class RatingDialog {
             button.dataset.rating = String(score);
             button.setAttribute('aria-label', t('star_aria', { rating: score }));
             button.setAttribute('aria-pressed', 'false');
+            button.dataset.press = 'lively';
             button.innerHTML = iconMarkup;
             stars.appendChild(button);
         }
     }
 
+    /** The stored rating: becomes what a change is compared with, and fills the untouched fields. */
     applyRating(existing) {
-        const comment = normalizeComment(existing?.comment);
-        const review = normalizeReview(existing?.review);
         this.original = {
             id: existing?.id || null,
             rating: Number(existing?.rating) || 0,
-            comment,
-            review
+            comment: normalizeComment(existing?.comment),
+            review: normalizeReview(existing?.review)
         };
-        this.rating = this.original.rating;
-        this.reviewTouched = false;
-        this.paintStars(this.rating, false);
-        this.elements.comment.value = comment;
-        this.elements.commentCount.textContent = textLength(comment);
-        this.elements.review.value = review;
-        this.elements.reviewCount.textContent = textLength(review);
-        this.clearReviewError();
-        this.setReviewVisible(Boolean(comment || review));
+        if (!this.touched.rating) this.setRating(this.original.rating);
+        if (!this.touched.comment) this.setText('comment', this.original.comment);
+        if (!this.touched.review) this.setText('review', this.original.review);
+        if (this.original.comment || this.original.review) this.setReviewVisible(true);
+        // A draft whose write reached the server after all is not a draft any more.
+        if (!this.elements.draft.hidden && !this.isChanged()) this.forgetDraft();
     }
 
+    setRating(rating) {
+        this.rating = rating;
+        this.paintStars(rating, false);
+    }
+
+    setText(name, text) {
+        this.elements[name].value = text;
+        this.elements[`${name}Count`].textContent = textLength(text);
+    }
+
+    /** Whether the dialog holds something that is not stored. */
+    isChanged() {
+        const { comment, review } = this.elements;
+        return this.rating !== this.original.rating
+            || normalizeComment(comment.value) !== this.original.comment
+            || normalizeReview(review.value) !== this.original.review;
+    }
+
+    // Drafts: what is not stored yet. While its write runs, a draft holds the request as well.
+
+    readDraft(key) {
+        try {
+            return JSON.parse(localStorage.getItem(key));
+        } catch {
+            return null;
+        }
+    }
+
+    writeDraft(key, draft) {
+        try {
+            if (draft) localStorage.setItem(key, JSON.stringify(draft));
+            else localStorage.removeItem(key);
+        } catch { /* storage is full or off: the text stays in the open dialog */ }
+    }
+
+    /** The user's own changes: a field left alone is null. */
+    ownChanges() {
+        const { comment, review } = this.elements;
+        return {
+            rating: this.touched.rating ? this.rating : null,
+            comment: this.touched.comment ? comment.value : null,
+            review: this.touched.review ? review.value : null
+        };
+    }
+
+    /** Keeps the texts typed so far. A score alone is one press to repeat, so it makes no draft. */
+    keepDraft() {
+        const { comment, review } = this.elements;
+        const typed = (this.touched.comment && normalizeComment(comment.value) !== this.original.comment)
+            || (this.touched.review && normalizeReview(review.value) !== this.original.review);
+        this.writeDraft(this.key, typed ? this.ownChanges() : null);
+        return typed;
+    }
+
+    applyDraft(draft) {
+        for (const name of ['rating', 'comment', 'review']) this.touched[name] = draft[name] !== null;
+        if (this.touched.rating) this.setRating(draft.rating);
+        if (this.touched.comment) this.setText('comment', draft.comment);
+        if (this.touched.review) this.setText('review', draft.review);
+        if (this.touched.comment || this.touched.review) this.setReviewVisible(true);
+        this.elements.draft.hidden = false;
+    }
+
+    forgetDraft() {
+        this.writeDraft(this.key, null);
+        this.elements.draft.hidden = true;
+    }
+
+    /** «Удалить черновик»: back to the stored rating; the toast can bring the draft back. */
+    deleteDraft() {
+        const { key } = this;
+        const draft = this.ownChanges();
+        this.forgetDraft();
+        this.touched = { rating: false, comment: false, review: false };
+        this.applyRating(this.original);
+        this.clearReviewError();
+        this.elements[this.elements.writeReview.hidden ? 'comment' : 'writeReview'].focus();
+        showToast(t('draft_deleted'), 'success', { label: global.i18n?.get?.('confirm_dialog.undo') || 'confirm_dialog.undo', run: () => {
+            this.writeDraft(key, draft);
+            if (this.isOpen() && this.key === key) this.applyDraft(draft);
+        } });
+    }
+
+    /** Shows the two texts in place of the button that opens them. */
     setReviewVisible(visible) {
         const { reviewContainer, writeReview } = this.elements;
-        this.reviewVisible = visible;
-        reviewContainer.style.display = visible ? 'grid' : 'none';
+        writeReview.hidden = visible;
         reviewContainer.classList.toggle('is-open', visible);
         reviewContainer.inert = !visible;
-        writeReview.setAttribute('aria-expanded', String(visible));
     }
 
     paintStars(rating, isHover) {
         this.elements.stars.querySelectorAll('.star-rating-btn').forEach(button => {
             const score = Number(button.dataset.rating);
-            if (score <= rating) {
-                button.classList.add(isHover ? 'hover' : 'active');
-                if (isHover) button.classList.remove('active');
-            } else {
-                button.classList.remove('active', 'hover');
-            }
+            button.classList.toggle('active', score <= rating && !isHover);
+            button.classList.toggle('hover', score <= rating && isHover);
             const selected = isHover ? this.rating : rating;
             button.setAttribute('aria-pressed', String(selected > 0 && score === selected));
         });
@@ -413,6 +521,12 @@ class RatingDialog {
         status.dataset.state = rating > 0 ? (isHover ? 'preview' : 'selected') : 'empty';
     }
 
+    /** The stars a click has added jump one after another up to the chosen one. */
+    lightStars(before) {
+        const added = [...this.elements.stars.children].slice(Math.min(before, this.rating - 1), this.rating);
+        added.forEach((button, index) => window.PressService?.pop(button.firstElementChild, { lively: true, delay: index * 32 }));
+    }
+
     /** Word for a 1–10 score («Шедевр», «Плохо»...), or '' when there is none. */
     static scoreWord(value) {
         const score = Math.round(Number(value));
@@ -420,48 +534,6 @@ class RatingDialog {
         const key = `rating_dialog.words.${score}`;
         const word = t(`words.${score}`);
         return word === key ? '' : word;
-    }
-
-    /**
-     * Until the fresh read answers, the choice stays locked: it could be replaced
-     * by a rating changed in another tab, and saving would overwrite that one.
-     */
-    beginLoad() {
-        clearTimeout(this.loadingHintTimer);
-        const load = {};
-        this.load = load;
-        this.elements.body.inert = true;
-        this.elements.save.setAttribute('aria-disabled', 'true');
-        // Like other loaders, the hint waits 150ms so a quick read never flashes it.
-        this.loadingHintTimer = setTimeout(() => {
-            this.elements.status.textContent = t('status_loading');
-            this.elements.status.dataset.state = 'loading';
-        }, 150);
-        return load;
-    }
-
-    endLoad() {
-        clearTimeout(this.loadingHintTimer);
-        this.load = null;
-        if (!this.elements.body) return;
-        this.elements.body.inert = this.saving;
-        this.elements.save.removeAttribute('aria-disabled');
-    }
-
-    /**
-     * While a rating is being written the dialog shows it and cannot be edited
-     * or dismissed, so what was saved is always what the user last saw.
-     */
-    setSaving(saving) {
-        this.saving = saving;
-        const { save, cancel, close, body } = this.elements;
-        if (!save) return;
-        save.disabled = saving;
-        save.classList.toggle('btn--pending', saving);
-        save.setAttribute('aria-busy', String(saving));
-        cancel.disabled = saving;
-        close.disabled = saving;
-        body.inert = saving || Boolean(this.load);
     }
 
     /** @returns {Object|null} what to save, or null after telling the user what is missing */
@@ -476,7 +548,6 @@ class RatingDialog {
             this.showReviewError(t('review_too_long', { max: REVIEW_MAX }));
             return null;
         }
-        const reviewChanged = review !== this.original.review;
         return {
             rating: this.rating,
             comment,
@@ -484,42 +555,114 @@ class RatingDialog {
             existingId: this.original.id,
             ratingChanged: !this.original.id || this.rating !== this.original.rating,
             commentChanged: comment !== this.original.comment,
-            reviewChanged: reviewChanged || this.reviewTouched
+            reviewChanged: review !== this.original.review
         };
     }
 
     async submit() {
-        if (this.saving || this.load || !this.isOpen()) return;
+        if (!this.isOpen()) return;
         const request = this.buildRequest();
         if (!request) return;
-        const { save, onSaved } = this.options || {};
-
-        this.setSaving(true);
-        try {
-            if (typeof save === 'function') await save(request);
-        } catch (error) {
-            console.error('Error saving rating:', error);
-            this.setSaving(false);
-            this.elements.save.focus();
-            // A toast, not the review field's error slot: that slot sits inside a
-            // section that is usually collapsed, where nobody would see it.
-            showToast(t('save_error'), 'error');
+        const reopen = this.reopener();
+        if (!this.isChanged()) {
+            this.forgetDraft();
+            this.hide();
             return;
         }
 
-        // The buttons keep their state while the dialog closes, so they do not
-        // visibly flip back; open() resets them the next time.
-        this.saving = false;
-        this.close();
+        const write = this.store(this.options, request);
+        this.hide();
         // The mascot in the bar cheers a new score (src/shared/mascot/Mascot.js).
-        if ((request.ratingChanged || !request.existingId) && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'rated' } }));
-        if (typeof onSaved === 'function') {
-            try {
-                await onSaved(request);
-            } catch (error) {
-                console.error('Error after saving a rating:', error);
-            }
+        if (request.ratingChanged && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'rated' } }));
+
+        try {
+            const saved = await write;
+            // «Добавлено в «Просмотрено»» with its undo says it already.
+            if (!saved?.bookmarkChange) showToast(t(request.ratingChanged ? 'saved' : 'saved_text'), 'success');
+        } catch (error) {
+            console.error('Error saving rating:', error);
+            this.wayBack = showToast(t('save_error'), 'error', { label: t('reopen'), run: reopen });
         }
+    }
+
+    /**
+     * Puts a rating on the page at once and stores it behind the page's back; a failed write
+     * leaves its choice as a draft.
+     * @returns {Promise<Object>} the rating as it is stored
+     */
+    async store({ movie, user, service, show, onSaved }, request) {
+        const movieId = getMovieId(movie);
+        const key = service.draftKey(user.uid, movieId);
+        const undo = show(request);
+        const draft = {
+            rating: request.ratingChanged ? request.rating : null,
+            comment: request.commentChanged ? request.comment : null,
+            review: request.reviewChanged ? request.review : null
+        };
+        this.writeDraft(key, { ...draft, request });
+        // A draft without this request is newer: typed into the next opening of the dialog.
+        const replaceDraft = next => {
+            if (JSON.stringify(this.readDraft(key)?.request) === JSON.stringify(request)) this.writeDraft(key, next);
+        };
+        try {
+            const { result, isLast } = await this.write(key, () => service.saveRequest(user, movieId, movie, request), undo);
+            replaceDraft(null);
+            if (isLast) onSaved?.(result);
+            return result;
+        } catch (error) {
+            replaceDraft(draft);
+            throw error;
+        }
+    }
+
+    /**
+     * Asks and deletes the viewer's rating. `hide()` takes it off the page before the server
+     * answers and returns the way back, or nothing when the page does not show it any more.
+     * @returns {Promise<boolean>} whether the rating is deleted
+     */
+    async remove({ user, service, movieId, ratingId, hide }) {
+        const confirmed = await global.ConfirmDialog.confirm({
+            title: t('delete_title'), message: t('delete_message'),
+            confirmLabel: global.i18n.get('confirm_dialog.delete'), danger: true
+        });
+        const undo = confirmed && hide();
+        if (!undo) return false;
+        try {
+            await this.write(service.draftKey(user.uid, movieId), () => service.deleteRating(user.uid, ratingId), undo);
+        } catch {
+            showToast(t('delete_error'), 'error');
+            return false;
+        }
+        showToast(t('deleted'), 'success');
+        return true;
+    }
+
+    /**
+     * Writes of one film go one after another, in all tabs, and a read of the dialog waits for
+     * them. A failed one takes its change off the page, unless a newer one is there by then:
+     * the page shows the last choice.
+     * @returns {Promise<{ result: *, isLast: boolean }>}
+     */
+    async write(key, run, undo) {
+        const write = navigator.locks.request(key, run);
+        const ended = write.then(() => {}, () => {});
+        const isLast = () => this.writes.get(key) === ended;
+        this.writes.set(key, ended);
+        try {
+            const result = await write;
+            return { result, isLast: isLast() };
+        } catch (error) {
+            if (isLast()) undo();
+            throw error;
+        } finally {
+            if (isLast()) this.writes.delete(key);
+        }
+    }
+
+    /** Opens the same film again: the action of the toasts that follow a closed dialog. */
+    reopener() {
+        const options = { ...this.options, trigger: this.trigger };
+        return () => this.open(options);
     }
 
     show() {
@@ -532,26 +675,32 @@ class RatingDialog {
         target.focus();
     }
 
+    /** Closes without saving. A text stays as a draft, and the toast leads back to it. */
     close() {
-        // A write cannot be recalled, so the dialog stays until it settles.
-        if (this.saving || !this.isOpen()) return false;
-        this.endLoad();
+        if (!this.isOpen()) return false;
+        const reopen = this.reopener();
+        const kept = this.keepDraft();
+        this.hide();
+        if (kept) this.wayBack = showToast(t('draft_kept'), 'info', { label: t('draft_continue'), run: reopen });
+        return true;
+    }
+
+    hide() {
+        this.reading = null;
         this.hideSpoilerPopup();
         this.root.style.display = 'none';
         const trigger = this.trigger;
         this.trigger = null;
         if (trigger?.isConnected && !trigger.disabled && trigger.offsetParent !== null) trigger.focus();
-        const onClose = this.options?.onClose;
-        if (typeof onClose === 'function') onClose();
-        return true;
     }
 
     isOpen() {
         return Boolean(this.root?.isConnected && this.root.style.display !== 'none');
     }
 
-    isSaving() {
-        return this.saving;
+    /** Whether a save or a deletion of this page is still on its way; `key` is the film's `RatingService.draftKey()`. */
+    isWriting(key) {
+        return this.writes.has(key);
     }
 
     getElement() {

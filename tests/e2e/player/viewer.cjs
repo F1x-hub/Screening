@@ -27,8 +27,6 @@ const LONGEST_PRE_ROLL_SECONDS = 120;
 // The two proxies are answered inside the test; nothing else there may ever answer.
 const ALLOWED_PRODUCTION_PATH = /^\/(tmdbProxy|kinopoiskProxy)/;
 const PRODUCTION_HOST = /(^|\.)(firebaseio\.com|firebaseapp\.com|firebasestorage\.app|cloudfunctions\.net|web\.app)$|^(firestore|identitytoolkit|securetoken|firebaseinstallations|firebasestorage)\.googleapis\.com$/;
-// The extension's own temporary session tab, documented in the README. It must close.
-const OWN_TEMPORARY_TAB = /^https:\/\/hdrezka\.co\//;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const round = (value, digits = 1) => Math.round(value * 10 ** digits) / 10 ** digits;
@@ -119,7 +117,7 @@ class Viewer {
             if (this.openingHelperPages) return;
             await opened.waitForLoadState('commit', { timeout: 5000 }).catch(() => {});
             const url = opened.url();
-            if (url && !url.startsWith('chrome-extension://') && !OWN_TEMPORARY_TAB.test(url)) this.foreignTabs.push(url.slice(0, 120));
+            if (url && !url.startsWith('chrome-extension://')) this.foreignTabs.push(url.slice(0, 120));
         });
         extension.context.on('response', response => {
             try {
@@ -586,8 +584,6 @@ class Viewer {
         await this.testInfo.attach('sources.json', { body: JSON.stringify({ ublock: this.extension.ublock?.version ?? null, rows: this.rows, failedMedia: [...this.failedMedia], blockedByUblock: blocked }, null, 2), contentType: 'application/json' });
         expect.soft(this.productionHits, 'the run reached production services').toEqual([]);
         expect.soft(this.foreignTabs, 'a press opened a tab nobody asked for').toEqual([]);
-        await expect.poll(() => this.extension.context.pages().map(page => page.url()).filter(url => OWN_TEMPORARY_TAB.test(url)),
-            { message: 'the temporary HDRezka tab closes by itself', timeout: 15000 }).toEqual([]);
     }
 }
 

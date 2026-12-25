@@ -12,6 +12,8 @@
         CANCELLED: 'cancelled'
     });
     const DEFAULT_TIMEOUT_MS = 5000;
+    // From a frame's load to the greeting of the extension's scripts, which run before that event.
+    const FRAME_GREETING_MS = 1000;
     // Dispatched on the <video> by HlsPlaybackFactory.
     const HLS_FATAL_EVENT = 'extension-hls-fatal';
     const HLS_RETRY_EVENT = 'extension-hls-retry';
@@ -127,81 +129,69 @@
         return overlay;
     }
 
+    /**
+     * @param {boolean} [options.greets] The extension's scripts run in a frame at this address. Chrome's
+     *   own error page fires «load» too, but never greets: here the first message means «ready», and a
+     *   load without one that the site did not open (`provider-unreachable`).
+     */
     function watchIframe(iframe, options = {}) {
-        let active = true;
+        let open = true;
         // After a timeout the frame is still watched: a slow site that loads after all
         // is ready, so the page drops «unavailable» and no grace fallback replaces it.
         let late = false;
         let timer = null;
-        const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
         const isCurrent = options.isRequestCurrent || (() => true);
+        const view = options.greets ? iframe?.ownerDocument?.defaultView : null;
 
-        const emit = (state, detail = {}) => {
-            if (!active || !isCurrent()) return false;
-            options.onState?.(state, detail);
-            return true;
-        };
-        const finish = (state, detail) => {
-            if (!active) return;
-            if (timer) clearTimeout(timer);
-            active = false;
-            late = state === STATES.UNAVAILABLE && detail?.reason === 'timeout';
-            if (isCurrent()) options.onState?.(state, detail);
-            if (!late) cleanup();
-        };
-        const onLoad = () => {
-            if (late) {
-                late = false;
-                cleanup();
-                if (isCurrent()) options.onState?.(STATES.READY, { reason: 'late-load' });
-                return;
-            }
-            finish(STATES.READY, { reason: 'load' });
-        };
-        const onError = () => {
-            if (late) {
-                late = false;
-                cleanup();
-                return;
-            }
-            finish(STATES.ERROR, { reason: 'error' });
-        };
-        const cleanup = () => {
+        const stop = () => {
+            open = false;
+            clearTimeout(timer);
             iframe?.removeEventListener?.('load', onLoad);
             iframe?.removeEventListener?.('error', onError);
+            view?.removeEventListener('message', onMessage);
+        };
+        const settle = (state, reason) => {
+            if (!open) return;
+            late = reason === 'timeout';
+            if (!late) stop();
+            if (isCurrent()) options.onState?.(state, { reason });
+        };
+        const wait = (ms, reason) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                // Chrome holds back the frames of a hidden page.
+                if (iframe?.ownerDocument?.hidden) wait(ms, reason);
+                else settle(STATES.UNAVAILABLE, reason);
+            }, ms);
+        };
+        const arrive = () => settle(STATES.READY, late ? 'late-load' : 'load');
+        const onLoad = () => {
+            if (view) wait(FRAME_GREETING_MS, 'provider-unreachable');
+            else arrive();
+        };
+        const onError = () => {
+            if (late) stop();
+            else settle(STATES.ERROR, 'error');
+        };
+        const onMessage = event => {
+            if (!iframe.isConnected) stop();
+            else if (event.source === iframe.contentWindow && /^PLAYER_/.test(String(event.data?.type || ''))) arrive();
         };
 
         iframe?.addEventListener?.('load', onLoad);
         iframe?.addEventListener?.('error', onError);
-        emit(STATES.LOADING, { reason: 'start' });
-        const armTimeout = () => {
-            timer = setTimeout(() => {
-                if (iframe?.ownerDocument?.hidden) { armTimeout(); return; }
-                finish(STATES.UNAVAILABLE, { reason: 'timeout' });
-            }, timeoutMs);
-        };
-        armTimeout();
+        view?.addEventListener('message', onMessage);
+        if (isCurrent()) options.onState?.(STATES.LOADING, { reason: 'start' });
+        wait(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, 'timeout');
 
-        return {
-            cancel() {
-                if (late) {
-                    late = false;
-                    cleanup();
-                    return;
-                }
-                if (!active) return;
-                active = false;
-                if (timer) clearTimeout(timer);
-                cleanup();
-            }
-        };
+        return { cancel: stop };
     }
 
     function watchVideo(video, options = {}) {
         let active = true;
         // After a timeout the video is still watched: a slow stream that brings its
         // first data later is ready, so the page drops «unavailable» and the grace
-        // fallback does not replace a video that plays (HDRezka under load).
+        // fallback does not replace a video that plays.
         let late = false;
         let timer = null;
         const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;

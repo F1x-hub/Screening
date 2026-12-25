@@ -54,6 +54,21 @@ for (const n of [4, 6, 8]) {
     assert.deepEqual(dec.at(5).events, [{ t: 'f', n: 4 }, { t: 'c', x: 123.4, y: -5.6 }]);
     assert.equal(Rules.chunkTicks('0x5.!w:nuke'), -1, 'unknown weapons are refused');
     assert.equal(Rules.chunkTicks('zz9x1'), -1, 'malformed runs are refused');
+    for (const broken of ['4x', 'x', 'xx', 'x5', '0x0', '-1x5']) assert.equal(Rules.chunkTicks(broken), -1, `${broken} is refused`);
+}
+
+// «x» separates the mask from the length and is a digit of both: any keys held for any time come back as they were
+for (let mask = 0; mask <= 127; mask++) {
+    const enc = new Rules.StreamEncoder(), dec = new Rules.StreamDecoder();
+    for (const count of [1, 33, 69, 36 + mask, 1187]) {
+        for (let i = 0; i < count; i++) enc.push(mask, []);
+        const { data } = enc.drain();
+        assert.equal(Rules.chunkTicks(data), count, `${data}: the server counts ${count} ticks`);
+        const start = dec.total;
+        dec.append(data);
+        assert.equal(dec.total - start, count, `${data}: the other computer replays ${count} ticks`);
+        assert.equal(dec.at(start).mask, mask, `${data}: the same keys`);
+    }
 }
 
 // ---------------------------------------------------------------- one turn, two computers

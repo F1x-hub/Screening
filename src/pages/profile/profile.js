@@ -12,7 +12,7 @@ import { compressAnimatedImage } from '../../shared/utils/animatedWebp.js';
 import { setMarkup } from '../../shared/utils/setMarkup.js';
 
 // Movie metadata comes from shared Firestore documents that any approved user may
-// edit, so image URLs are limited to the same schemes MovieCard.safeImageUrl allows.
+// edit, so image URLs are limited to the web, inline pictures and the extension's own files.
 function safeImageUrl(url) {
     const value = typeof url === 'string' ? url.trim() : '';
     if (/^(?:https?|chrome-extension):\/\//i.test(value)) return value;
@@ -29,7 +29,6 @@ const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled
  */
 class ProfilePageManager {
     static CACHE_KEY_PREFIX = 'profile_cache_';
-    static CACHE_LIFETIME = 24 * 60 * 60 * 1000; // 24 hours
     // Index of cached profiles (uid -> timestamp) so old entries can be evicted and
     // sign-out can remove them without listing the whole storage area.
     static CACHE_INDEX_KEY = 'profile_cache_index';
@@ -129,8 +128,15 @@ class ProfilePageManager {
         this.ratingsObserver = null;
         this.ratingsUserId = null;
 
+        // «Back» from a film: the same search, score and number of cards.
+        this.left = Utils.keepPlace(() => ({
+            ratings: this.ratingsOffset, rating: this.ratingFilter ?? null, query: this.ratingQuery || ''
+        }));
+        this.ratingFilter = this.left.rating ?? null;
+        this.ratingQuery = this.left.query || '';
+
         this.viewingOtherUser = false;
-        this.firebaseReady = false;
+        this.visitorAsked = false;
         this.profileLoadId = 0;
         this.modalReturnFocus = new Map();
         // Firestore services are attached in setupFirebase(); pinned favorites
@@ -143,7 +149,7 @@ class ProfilePageManager {
             safeImageUrl,
             escapeHtml: value => Utils.escapeHtml(value),
             movieUrl: movieId => chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`),
-            onPinnedChange: pinned => this.savePinnedMovies(pinned),
+            onPinnedChange: pinnedMovies => this.writeOwnProfile({ pinnedMovies }, { pinnedMovies }),
             onWatchTime: watch => this.displayWatchTime(watch)
         });
         this.yearReview = new YearReviewView({
@@ -165,75 +171,50 @@ class ProfilePageManager {
         // The language first (one local read), so the cached profile is painted once.
         await i18n.init();
         i18n.translatePage();
-        this.translateExtras();
-        await this.loadCachedProfile();
 
-        await this.setupFirebase();
+        this.setupFirebase();
+        // Profiles are open to signed-in users only, so without a kept sign-in nothing is shown before the answer.
+        const ownId = await firebaseManager.savedUserId();
+        const askedId = ProfilePageManager.getProfileUserIdParam();
+        this.viewingOtherUser = ProfilePageManager.isOtherUser(askedId, ownId);
+        if (ownId) await this.showKept(askedId || ownId, ownId);
+
         await this.loadProfile();
     }
 
-    /** Page language and the second localized attribute of elements whose data-i18n sets another. */
-    translateExtras() {
-        document.documentElement.lang = i18n.currentLocale || 'en';
-        [
-            [this.elements.removeBannerBtn, 'title', 'profile.edit_modal.remove_banner'],
-            [this.elements.removePhotoBtn, 'title', 'profile.edit_modal.remove_photo'],
-            [this.elements.cropperSelection, 'aria-label', 'profile.cropper.selection_label']
-        ].forEach(([element, attribute, key]) => {
-            if (element) element.setAttribute(attribute, i18n.get(key));
-        });
+    /** The profile as this browser kept it; however old, it stands there until the database answers. */
+    async showKept(targetUserId, viewerUid = this.currentUser?.uid) {
+        try {
+            const key = `${ProfilePageManager.CACHE_KEY_PREFIX}${targetUserId}`;
+            const { [key]: kept } = await chrome.storage.local.get(key);
+            if (!kept?.profile) return false;
+            const match = this.viewingOtherUser && await this.insightsView?.findMatch({ targetUid: targetUserId, viewerUid, onlyKept: true });
+            if (!this.viewingOtherUser) await this.yearReview?.showKept(this.yearReviewContext(targetUserId, kept.profile));
+            this.userProfile = kept.profile;
+            this.isKeptProfile = true;
+            this.displayProfile();
+            this.displayStatistics(kept.stats);
+            if (match) this.insightsView.showMatch(match, this.displayName);
+            if (this.activeTab === 'achievements') this.showAchievementsTab();
+            this.page.showContent();
+            return true;
+        } catch (error) {
+            console.warn('ProfilePage: the kept profile could not be shown', error);
+            return false;
+        }
     }
 
-    async loadCachedProfile() {
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
-
-            // Determine target user ID without waiting for Auth
-            const urlParams = new URLSearchParams(window.location.search);
-            let targetUserId = urlParams.get('userId');
-
-            // If no ID in URL, try to get current user from storage (stored by AuthManager)
-            if (!targetUserId) {
-                const result = await chrome.storage.local.get(['user']);
-                if (result.user && result.user.uid) {
-                    targetUserId = result.user.uid;
-                }
-            }
-
-            if (!targetUserId) return;
-
-            // Load profile cache
-            const cacheKey = `${ProfilePageManager.CACHE_KEY_PREFIX}${targetUserId}`;
-            const result = await chrome.storage.local.get([cacheKey]);
-            const cache = result[cacheKey];
-
-            if (cache && cache.profile) {
-                // Check expiry
-                if (Date.now() - (cache.timestamp || 0) < ProfilePageManager.CACHE_LIFETIME) {
-                    console.log('ProfilePage: Using cached profile for', targetUserId);
-                    this.userProfile = cache.profile;
-                    
-                    // Determine viewingOtherUser from stored auth state
-                    const authResult = await chrome.storage.local.get(['user']);
-                    this.viewingOtherUser = ProfilePageManager.isOtherUser(urlParams.get('userId'), authResult.user?.uid);
-
-                    this.displayProfile();
-                    if (cache.stats) {
-                        this.displayStatistics(cache.stats);
-                    }
-                    
-                    // Hide loading immediately if we have data
-                    if (this.page) {
-                        this.page.showContent();
-                    }
-                } else {
-                    console.log('ProfilePage: Cache expired for', targetUserId);
-                }
-            }
-        } catch (error) {
-            console.error('ProfilePage: Error loading cache', error);
-        }
-        return false;
+    /** What the year in review takes from the page (YearReviewView.handOver). */
+    yearReviewContext(uid, profile) {
+        return {
+            isOwn: !this.viewingOtherUser,
+            uid,
+            profile,
+            db: firebaseManager.db,
+            profileService: this.profileService,
+            userService: this.userService,
+            onAchievements: () => this.renderAchievements()
+        };
     }
 
     /** A `userId` URL parameter names another user unless it is the signed-in user's own ID. */
@@ -243,31 +224,6 @@ class ProfilePageManager {
 
     static getProfileUserIdParam() {
         return new URLSearchParams(window.location.search).get('userId');
-    }
-
-    async loadExpiredCacheFallback(targetUserId) {
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return;
-            const cacheKey = `${ProfilePageManager.CACHE_KEY_PREFIX}${targetUserId}`;
-            const result = await chrome.storage.local.get([cacheKey]);
-            const cache = result[cacheKey];
-
-            if (cache && cache.profile) {
-                console.log('ProfilePage: Using EXPIRED cache fallback due to connection error for', targetUserId);
-                this.userProfile = cache.profile;
-                this.displayProfile();
-                if (cache.stats) {
-                    this.displayStatistics(cache.stats);
-                }
-                if (this.page) {
-                    this.page.showContent();
-                }
-                return true;
-            }
-        } catch (error) {
-            console.error('ProfilePage: Error loading expired cache fallback', error);
-        }
-        return false;
     }
 
     initializeElements() {
@@ -313,11 +269,7 @@ profileCover: document.querySelector('.profile-cover'),
             ratingSearchClear: document.getElementById('ratingSearchClear'),
             viewAllRatingsBtn: document.getElementById('viewAllRatingsBtn'),
 
-            // Loading and error states
             loadingSection: document.getElementById('loadingSection'),
-            errorState: document.getElementById('errorState'),
-            errorMessage: document.getElementById('errorMessage'),
-            retryBtn: document.getElementById('retryBtn'),
 
             // Edit Profile Modal
             editProfileModal: document.getElementById('editProfileModal'),
@@ -375,15 +327,12 @@ passwordSection: document.getElementById('passwordSection'),
         // UI State Manager
         this.page = Utils.createPageStateManager({
             loader: this.elements.loadingSection,
-            errorScreen: this.elements.errorState,
-            errorMessage: this.elements.errorMessage,
-            contentContainer: document.getElementById('profileContent')
+            contentContainer: document.getElementById('profileContent'),
+            onRetry: () => this.loadProfile()
         });
     }
 
     setupEventListeners() {
-        // Use centralized menu delegation
-        Utils.bindTabsAndMenus(document);
         this.setupRatingSearch();
 
         // Image fallbacks (inline onerror is blocked by the extension CSP)
@@ -391,13 +340,6 @@ passwordSection: document.getElementById('passwordSection'),
             if (e.target && e.target === this.elements.profilePhotoImg) {
                 this.handleAvatarLoadError();
                 return;
-            }
-            if (e.target && e.target.tagName === 'IMG' && e.target.closest('.recent-rating-card .poster, .continue-watching-item .poster')) {
-                const posterContainer = e.target.parentElement;
-                if (posterContainer) {
-                    const placeholderSvg = (typeof Icons !== 'undefined' && Icons.MOVIE_CLAPPER) ? Icons.MOVIE_CLAPPER : '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>';
-                    posterContainer.innerHTML = `<div class="poster-placeholder">${placeholderSvg}</div>`;
-                }
             }
         }, true);
         
@@ -409,7 +351,6 @@ passwordSection: document.getElementById('passwordSection'),
 onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
 
-        onClick(this.elements.retryBtn, () => this.loadProfile());
         onClick(this.elements.editProfileModalClose, () => this.closeEditModal());
         onClick(this.elements.cancelEditBtn, () => this.closeEditModal());
 
@@ -522,19 +463,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         }
     }
 
-    async setupFirebase() {
-        if (typeof firebaseManager === 'undefined') {
-            await new Promise((resolve) => {
-                const checkFirebase = setInterval(() => {
-                    if (typeof firebaseManager !== 'undefined' && firebaseManager.isInitialized) {
-                        clearInterval(checkFirebase);
-                        resolve();
-                    }
-                }, 100);
-            });
-        }
-
-        firebaseManager.initializeServices();
+    setupFirebase() {
         this.userService = firebaseManager.getUserService();
         this.profileService = new ProfileService(firebaseManager);
         this.achievementService = new AchievementService({ db: firebaseManager.db, profileService: this.profileService });
@@ -543,41 +472,18 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             db: firebaseManager.db,
             service: this.achievementService,
             recompute: uid => this.recomputeAchievements(uid),
-            onSynced: ({ stored, points, persist }) => this.applyAchievements(stored, points, persist),
+            onSynced: ({ stored, points }) => this.applyAchievements(stored, points),
             onFrameChange: (level, options) => this.saveRankFrameLevel(level, options)
         });
         if (this.insightsView) Object.assign(this.insightsView, { db: firebaseManager.db, profileService: this.profileService, userService: this.userService });
 
-        // Subscribe before waiting: a sign-in restored after the wait below (or in
-        // another tab) must still load the profile instead of leaving the sign-in error.
-        window.addEventListener('authStateChanged', (e) => {
-            this.handleAuthStateChanged(e.detail?.user || null);
-        });
-
-        if (firebaseManager.waitForAuthReady) {
-            // A stored session means Firebase is restoring a sign-in; give it longer
-            // than the default 1 s before treating the visitor as signed out.
-            const storedUid = await this.getStoredUserId();
-            await firebaseManager.waitForAuthReady(storedUid ? 5000 : 1000);
-        }
-
-        this.currentUser = firebaseManager.getCurrentUser();
-        this.firebaseReady = true;
-    }
-
-    async getStoredUserId() {
-        try {
-            if (typeof chrome === 'undefined' || !chrome.storage?.local) return null;
-            const result = await chrome.storage.local.get(['user']);
-            return result.user?.uid || null;
-        } catch {
-            return null;
-        }
+        // Another account, a sign-out, and a sign-in restored later than loadProfile() waits for it.
+        window.addEventListener('authStateChanged', event => this.handleAuthStateChanged(event.detail?.user || null));
     }
 
     async handleAuthStateChanged(user) {
-        // Until setup finishes, setupFirebase() reads the settled user itself.
-        if (!this.firebaseReady) return;
+        // The first answer is the one loadProfile() waits for.
+        if (!this.visitorAsked) return;
 
         const previousUid = this.currentUser?.uid || null;
         const nextUid = user?.uid || null;
@@ -596,43 +502,51 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         this.userProfile = null;
         this.closeCropper();
         this.closeEditModal();
-        this.page.showError(i18n.get('profile.sign_in_required'));
+        // Whoever waits for the ratings hears that none are coming.
+        this.insightsView?.showUnavailable?.();
+        this.page.showSignIn('profile.guest', null, 'profile');
     }
 
     async loadProfile() {
-        // Profiles are readable only by signed-in users (Firestore rules), so another
-        // user's profile needs a sign-in as well.
-        if (!this.currentUser) {
-            this.showSignInRequired();
-            return;
-        }
-        if (!this.userService || !this.profileService) return;
-
-        const profileUserId = ProfilePageManager.getProfileUserIdParam();
-        const targetUserId = profileUserId || this.currentUser.uid;
         const loadId = ++this.profileLoadId;
+        this.staleBanner?.remove();
+        const profileUserId = ProfilePageManager.getProfileUserIdParam();
+        let targetUserId = profileUserId || this.currentUser?.uid || await firebaseManager.savedUserId();
+        if (loadId !== this.profileLoadId) return;
 
         // Only show loading screen if we don't have this user's profile on screen yet
         if (!this.userProfile || this.userProfile.uid !== targetUserId) {
             this.page.showLoader();
         }
-        
-        this.viewingOtherUser = ProfilePageManager.isOtherUser(profileUserId, this.currentUser.uid);
 
         try {
+            // Profiles are readable only by signed-in users (Firestore rules), so another
+            // user's profile needs a sign-in as well.
+            const user = await firebaseManager.getVisitor().finally(() => { this.visitorAsked = true; });
+            if (loadId !== this.profileLoadId) return;
+            this.currentUser = user;
+            if (!user) {
+                this.showSignInRequired();
+                return;
+            }
+            targetUserId = profileUserId || user.uid;
+            this.viewingOtherUser = ProfilePageManager.isOtherUser(profileUserId, user.uid);
+
             // Read failures must throw: swallowed errors turned a lost connection into
-            // "Profile not found" and zero counters that were then cached for 24 hours.
+            // "Profile not found" and zero counters that were then kept.
             // An explicit (re)load reads fresh ratings; statistics and the recent
             // ratings pages then share that single read.
-            this.profileService.invalidateUserRatings?.(targetUserId);
-            const [profile, stats] = await Promise.all([
+            firebaseManager.getRatingService().forgetUserRatings(targetUserId);
+            const [profile, stats, match] = await Promise.all([
                 this.userService.getUserProfileWithStats(targetUserId, { throwOnError: true }),
-                this.profileService.getUserStatistics(targetUserId, { throwOnError: true })
+                this.profileService.getUserStatistics(targetUserId, { throwOnError: true }),
+                this.viewingOtherUser ? this.insightsView?.findMatch({ targetUid: targetUserId, viewerUid: user.uid }) : null,
+                this.viewingOtherUser ? null : this.yearReview?.showKept(this.yearReviewContext(targetUserId, null))
             ]);
             if (loadId !== this.profileLoadId) return;
 
             if (!profile) {
-                this.page.showError(i18n.get('profile.not_found'));
+                this.page.showError(new AppError('PROFILE_NOT_FOUND', { retryable: false }));
                 return;
             }
 
@@ -641,24 +555,19 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 stats.watchTime = this.userProfile.stats.watchTime;
             }
             this.userProfile = { ...profile, stats, uid: targetUserId };
+            this.isKeptProfile = false;
             this.displayProfile();
             this.displayStatistics(stats);
+            // A match that could not be read leaves the kept one on the page.
+            if (match || !this.viewingOtherUser) this.insightsView?.showMatch(match, this.displayName);
             this.page.showContent();
             if (this.activeTab === 'achievements') this.showAchievementsTab();
 
             await Promise.allSettled([
                 this.loadRecentRatings(targetUserId),
                 this.viewingOtherUser ? Promise.resolve() : this.loadPersonalDashboard(targetUserId),
-                this.insightsView?.load({ targetUid: targetUserId, viewerUid: this.currentUser.uid, isOther: this.viewingOtherUser, displayName: this.displayName }),
-                this.yearReview?.load({
-                    isOwn: !this.viewingOtherUser,
-                    uid: targetUserId,
-                    profile: this.userProfile,
-                    db: firebaseManager.db,
-                    profileService: this.profileService,
-                    userService: this.userService,
-                    onAchievements: () => this.renderAchievements()
-                }),
+                this.insightsView?.load({ targetUid: targetUserId, isOther: this.viewingOtherUser }),
+                this.yearReview?.load(this.yearReviewContext(targetUserId, this.userProfile)),
                 this.viewingOtherUser ? Promise.resolve() : this.syncAchievements(targetUserId)
             ]);
             if (loadId !== this.profileLoadId) return;
@@ -667,21 +576,19 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         } catch (error) {
             if (loadId !== this.profileLoadId) return;
             console.error('Error loading profile:', error);
-            
-            // Try to load even expired cache if we are having connection issues
-            const hasFallback = await this.loadExpiredCacheFallback(targetUserId);
-            if (loadId !== this.profileLoadId) return;
 
-            if (hasFallback) {
-                Utils.showToast(i18n.get('profile.offline_cache'), 'info');
-                // Parts that only the network fills must not stay as loading placeholders.
-                this.insightsView?.showUnavailable?.();
-                this.elements.continueWatchingSection?.setAttribute('hidden', '');
-                // Replaces the list spinner with the failure message and its retry button.
-                this.loadRecentRatings(targetUserId);
-            } else {
-                this.page.showError(i18n.get('profile.load_failed'));
+            const isShown = this.userProfile?.uid === targetUserId || await this.showKept(targetUserId);
+            if (loadId !== this.profileLoadId) return;
+            if (!isShown) {
+                this.page.showError(error);
+                return;
             }
+            this.staleBanner = Utils.retryBanner('profile.offline_cache', () => this.loadProfile(), 'warning');
+            document.getElementById('profileContent').before(this.staleBanner);
+            // Parts that only the network fills must not stay as loading placeholders.
+            this.insightsView?.showUnavailable?.();
+            this.elements.continueWatchingSection?.setAttribute('hidden', '');
+            this.loadRecentRatings(targetUserId);
         }
     }
 
@@ -796,36 +703,21 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         this.insightsView?.renderFavorites(profile.pinnedMovies, { isOwn: !this.viewingOtherUser });
         this.renderAchievements();
 
-        if (this.elements.profileCover) {
-            if (profile.bannerURL) {
-                // Check if imageCacheService is ready
-                if (this.imageCacheService && typeof this.imageCacheService.getCachedImage === 'function') {
-                    // Try to get from cache first, passing bannerURL to check if the URL has changed
-                    this.imageCacheService.getCachedImage(profile.uid || this.currentUser?.uid, 'banner', profile.bannerURL).then(cachedBanner => {
-                        if (cachedBanner) {
-                            this.elements.profileCover.style.backgroundImage = `url('${cachedBanner}')`;
-                            this.elements.profileCover.classList.add('has-banner');
-                        } else {
-                            // Fallback to URL and cache it
-                            this.elements.profileCover.style.backgroundImage = `url('${profile.bannerURL}')`;
-                            this.elements.profileCover.classList.add('has-banner');
-                            this.imageCacheService.fetchAndCache(profile.uid || this.currentUser?.uid, 'banner', profile.bannerURL);
-                        }
-                    }).catch(err => {
-                        console.warn('ProfilePage: Banner cache error, falling back to URL', err);
-                        this.elements.profileCover.style.backgroundImage = `url('${profile.bannerURL}')`;
-                        this.elements.profileCover.classList.add('has-banner');
-                    });
-                } else {
-                    // imageCacheService not ready, use URL directly
-                    this.elements.profileCover.style.backgroundImage = `url('${profile.bannerURL}')`;
-                    this.elements.profileCover.classList.add('has-banner');
-                }
-            } else {
-                this.elements.profileCover.style.backgroundImage = '';
-                this.elements.profileCover.classList.remove('has-banner');
-            }
+        this.showCover(profile);
+    }
+
+    /** The cover takes its place at once; the picture comes from this browser's copy, else from the network. */
+    async showCover({ uid = this.currentUser?.uid, bannerURL }) {
+        const cover = this.elements.profileCover;
+        cover.hidden = !bannerURL;
+        if (!bannerURL) {
+            cover.style.backgroundImage = '';
+            return;
         }
+        const kept = await this.imageCacheService?.getCachedImage(uid, 'banner', bannerURL);
+        if (this.userProfile?.bannerURL !== bannerURL) return;
+        cover.style.backgroundImage = `url('${kept || bannerURL}')`;
+        if (!kept) this.imageCacheService?.fetchAndCache(uid, 'banner', bannerURL);
     }
 
     /**
@@ -967,7 +859,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 const progress = progressMap[String(movieId)] || null;
                 return { ...item, movieId, progress };
             })
-            .filter(item => item.movieId)
+            .filter(item => item.movieId && !ProgressService.isFilmOver(item.progress))
             .sort((a, b) => {
                 const aUpdated = Number(a.progress?.updatedAt || 0);
                 const bUpdated = Number(b.progress?.updatedAt || 0);
@@ -990,11 +882,11 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
     /**
      * Viewing progress as stored, without invented values: null when nothing has
-     * been played or the duration is unknown, 100 when the provider confirmed
-     * completion, otherwise the real share (at least 1% once playback started).
+     * been played or the duration is unknown, 100 in the credits, otherwise the
+     * real share (at least 1% once playback started).
      */
     static getProgressPercent(progress = {}) {
-        if (progress.completed) return 100;
+        if (ProgressService.isWatchedThrough(progress)) return 100;
         const duration = Number(progress.duration || 0);
         const timestamp = Number(progress.timestamp || 0);
         if (!(duration > 0) || !(timestamp > 0)) return null;
@@ -1031,20 +923,15 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
     createContinueWatchingHTML(item) {
         const movieId = encodeURIComponent(item.movieId);
-        const title = item.movieTitleRu || item.movieTitle || item.name || i18n.get('profile.unknown_title');
+        const title = Utils.filmTitles(item).title || i18n.get('profile.unknown_title');
         const posterUrl = safeImageUrl(item.posterPath || item.posterUrl || '');
         const progress = item.progress || {};
         const percent = ProfilePageManager.getProgressPercent(progress);
         const metaParts = [ProfilePageManager.getEpisodeLabel(progress)];
-        if (progress.completed) metaParts.push(i18n.get('profile.continue_watching.completed'));
+        if (percent === 100) metaParts.push(i18n.get('profile.continue_watching.completed'));
         else metaParts.push(ProfilePageManager.getTimeLeft(progress));
         const meta = metaParts.filter(Boolean).join(' · ') || i18n.get('profile.continue_watching.start_here');
         const safeTitle = Utils.escapeHtml(title);
-        const safePoster = Utils.escapeHtml(posterUrl);
-        const moviePlaceholder = (typeof Icons !== 'undefined' && Icons.MOVIE_CLAPPER) ? Icons.MOVIE_CLAPPER : '';
-        const poster = safePoster
-            ? `<img src="${safePoster}" alt="${safeTitle}" loading="lazy" decoding="async">`
-            : `<div class="poster-placeholder">${moviePlaceholder}</div>`;
         const progressLabel = Utils.escapeHtml(i18n.get('profile.continue_watching.progress'));
         const progressMarkup = percent === null
             ? ''
@@ -1052,7 +939,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
         return `
             <a class="continue-watching-item" href="${Utils.escapeHtml(chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`))}" data-movie-id="${Utils.escapeHtml(movieId)}">
-                <div class="poster">${poster}</div>
+                <div class="poster">${Utils.posterHtml(posterUrl, 56)}</div>
                 <div class="continue-watching-info">
                     <h3 class="continue-watching-title">${safeTitle}</h3>
                     <p class="continue-watching-meta">${Utils.escapeHtml(meta)}</p>
@@ -1121,9 +1008,14 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         // The list is about to get shorter: a reader deep in it would land past its end.
         const section = this.elements.recentRatingsSection;
         if (section?.getBoundingClientRect().top < 0) section.scrollIntoView({ block: 'start' });
-        if (this.ratingsUserId) {
-            this.loadRecentRatings(this.ratingsUserId);
-        }
+        this.showChosenRatings();
+    }
+
+    /** The list for another score or search: the rows of the last choice say that they are old until it is here. */
+    showChosenRatings() {
+        if (!this.ratingsUserId) return;
+        this.elements.recentRatingsList?.setAttribute('aria-busy', 'true');
+        this.loadRecentRatings(this.ratingsUserId);
     }
 
     /** Says what the list shows; the reset button leaves with its own focus kept on the filter. */
@@ -1157,6 +1049,8 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
     setupRatingSearch() {
         const { ratingSearch: input, ratingSearchClear: clear } = this.elements;
         if (!input) return;
+        input.value = this.ratingQuery;
+        clear.hidden = !input.value;
         let timer = 0;
         const apply = () => {
             clearTimeout(timer);
@@ -1164,7 +1058,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             const query = input.value.trim();
             if (query === this.ratingQuery) return;
             this.ratingQuery = query;
-            if (this.ratingsUserId) this.loadRecentRatings(this.ratingsUserId);
+            this.showChosenRatings();
         };
         const reset = () => {
             input.value = '';
@@ -1204,16 +1098,16 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         const targetUserId = userId || (this.currentUser ? this.currentUser.uid : null);
         if (!targetUserId) return;
 
-        if (this.ratingsUserId !== targetUserId && this.ratingFilter != null) {
+        if (this.ratingsUserId && this.ratingsUserId !== targetUserId && this.ratingFilter != null) {
             this.ratingFilter = null;
             this.updateRatingFilterStatus();
         }
         if (this.elements.ratingSearch) {
-            const label = i18n.get(this.viewingOtherUser ? 'profile.taste.search_label_other' : 'profile.taste.search_label');
-            this.elements.ratingSearch.placeholder = label;
-            this.elements.ratingSearch.setAttribute('aria-label', label);
+            this.elements.ratingSearch.dataset.i18n = `[placeholder,aria-label]profile.taste.search_label${this.viewingOtherUser ? '_other' : ''}`;
+            i18n.translatePage(this.elements.ratingSearch.parentElement);
         }
         this.ratingsUserId = targetUserId;
+        this.retryBanner?.remove();
         // Filter switches reload the list; only the latest request may render.
         const requestId = this.ratingsRequestId = (this.ratingsRequestId || 0) + 1;
         this.ratingsOffset = 0;
@@ -1228,11 +1122,13 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 this.ratingMatches = matches;
                 this.renderRatingDistribution();
             }
-            const ratings = await this.profileService.getRecentRatings(targetUserId, this.ratingsLimit, 0, { throwOnError: true, rating: this.ratingFilter ?? null, onlyMovieIds: matches?.movieIds ?? null, knownMovies: this.insightsView?.data?.movies ?? null });
+            const wanted = Math.max(this.ratingsLimit, this.left.ratings || 0);
+            const ratings = await this.profileService.getRecentRatings(targetUserId, wanted, 0, { throwOnError: true, rating: this.ratingFilter ?? null, onlyMovieIds: matches?.movieIds ?? null, knownMovies: this.insightsView?.data?.movies ?? null });
             if (this.ratingsRequestId !== requestId) return;
+            this.left = {};
             this.displayRecentRatings(ratings);
             this.ratingsOffset = ratings.length;
-            if (ratings.length < this.ratingsLimit) {
+            if (ratings.length < wanted) {
                 this.hasMoreRatings = false;
             } else {
                 this.setupRatingsInfiniteScroll();
@@ -1241,27 +1137,15 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             if (this.ratingsRequestId !== requestId) return;
             console.error('Error loading recent ratings:', error);
             this.hasMoreRatings = false;
-            this.renderRecentRatingsError(() => this.loadRecentRatings(targetUserId));
+            this.elements.recentRatingsList?.removeAttribute('aria-busy');
+            this.elements.recentRatingsList?.replaceChildren(Utils.retryBanner('profile.recent_ratings_failed', () => {
+                this.elements.recentRatingsList.innerHTML = `
+                    <div class="app-loader app-loader--inline app-loader--compact" role="status">
+                        <div class="app-loader__indicator" aria-hidden="true"></div>
+                    </div>`;
+                this.loadRecentRatings(targetUserId);
+            }));
         }
-    }
-
-    /** Replaces the list with a failure message and a retry button. */
-    renderRecentRatingsError(onRetry) {
-        const list = this.elements.recentRatingsList;
-        if (!list) return;
-        list.innerHTML = `
-            <div class="banner banner--danger" role="alert">
-                <span class="banner__icon"><svg data-icon="WARNING" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 3.2L17.4 16H2.6Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 3.2L17.4 16H2.6ZM10 7H10A1 1 0 0 1 11 8V10.6A1 1 0 0 1 10 11.6H10A1 1 0 0 1 9 10.6V8A1 1 0 0 1 10 7ZM10 12.45A1.15 1.15 0 1 0 10 14.75A1.15 1.15 0 1 0 10 12.45Z"/></svg></span>
-                <p class="banner__body">${Utils.escapeHtml(i18n.get('profile.recent_ratings_failed'))}</p>
-                <button type="button" class="btn btn-sm recent-ratings-retry">${Utils.escapeHtml(i18n.get('profile.try_again'))}</button>
-            </div>`;
-        list.querySelector('.recent-ratings-retry')?.addEventListener('click', () => {
-            list.innerHTML = `
-                <div class="app-loader app-loader--inline app-loader--compact" role="status">
-                    <div class="app-loader__indicator" aria-hidden="true"></div>
-                </div>`;
-            onRetry();
-        });
     }
 
     setupRatingsInfiniteScroll() {
@@ -1303,8 +1187,8 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             this.elements.recentRatingsLoader.style.display = 'block';
         }
 
+        const requestId = this.ratingsRequestId;
         try {
-            const requestId = this.ratingsRequestId;
             const newRatings = await this.profileService.getRecentRatings(this.ratingsUserId, this.ratingsLimit, this.ratingsOffset, { throwOnError: true, rating: this.ratingFilter ?? null, onlyMovieIds: this.ratingMatches?.movieIds ?? null, knownMovies: this.insightsView?.data?.movies ?? null });
             if (this.ratingsRequestId !== requestId) return;
             if (newRatings.length < this.ratingsLimit) {
@@ -1316,8 +1200,14 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
                 this.appendRecentRatings(newRatings);
             }
         } catch (error) {
-            // hasMoreRatings stays true, so the next scroll retries this page.
+            if (this.ratingsRequestId !== requestId) return;
             console.error('Error loading more recent ratings:', error);
+            this.hasMoreRatings = false;
+            this.retryBanner = Utils.retryBanner('errors.more_failed', () => {
+                this.hasMoreRatings = true;
+                this.loadMoreRecentRatings();
+            });
+            this.elements.recentRatingsList.after(this.retryBanner);
         } finally {
             this.isLoadingMoreRatings = false;
             if (this.elements.recentRatingsLoader) {
@@ -1326,19 +1216,17 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         }
     }
 
-    createRatingCardHTML(rating, ratedPrefix) {
+    createRatingCardHTML(rating) {
         // Title, genres and poster come from shared movie documents that any approved
         // user can edit: every value is escaped and the poster URL scheme is checked.
         const movie = rating.movie || {};
         const movieId = rating.movieId ?? '';
-        const movieTitle = movie.name || movie.alternativeName || i18n.get('profile.unknown_title');
+        const movieTitle = Utils.filmTitles(movie).title || i18n.get('profile.unknown_title');
         const movieYear = movie.year ? ` (${movie.year})` : '';
         const posterUrl = safeImageUrl(movie.posterUrl);
-        const genres = (Array.isArray(movie.genres) ? movie.genres : []).map(g => g?.name || g).filter(Boolean).join(', ') || i18n.get('profile.ui.unknown_genres');
-        const ratingDate = this.profileService.formatDate(rating.createdAt);
+        const genres = Utils.formatGenres(movie.genres) || i18n.get('profile.ui.unknown_genres');
+        const ratedAt = i18n.get('profile.ui.rated_at').replace('{date}', i18n.formatRelativeTime(rating.createdAt));
         const href = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`);
-        const placeholderSvg = (typeof Icons !== 'undefined' && Icons.MOVIE_CLAPPER) ? Icons.MOVIE_CLAPPER : '<svg data-icon="FILM" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5 3H15A3 3 0 0 1 18 6V14A3 3 0 0 1 15 17H5A3 3 0 0 1 2 14V6A3 3 0 0 1 5 3ZM7.5 5H12.5A0.5 0.5 0 0 1 13 5.5V8.5A0.5 0.5 0 0 1 12.5 9H7.5A0.5 0.5 0 0 1 7 8.5V5.5A0.5 0.5 0 0 1 7.5 5ZM7.5 11H12.5A0.5 0.5 0 0 1 13 11.5V14.5A0.5 0.5 0 0 1 12.5 15H7.5A0.5 0.5 0 0 1 7 14.5V11.5A0.5 0.5 0 0 1 7.5 11ZM4 5H5A0.5 0.5 0 0 1 5.5 5.5V6.5A0.5 0.5 0 0 1 5 7H4A0.5 0.5 0 0 1 3.5 6.5V5.5A0.5 0.5 0 0 1 4 5ZM4 9H5A0.5 0.5 0 0 1 5.5 9.5V10.5A0.5 0.5 0 0 1 5 11H4A0.5 0.5 0 0 1 3.5 10.5V9.5A0.5 0.5 0 0 1 4 9ZM4 13H5A0.5 0.5 0 0 1 5.5 13.5V14.5A0.5 0.5 0 0 1 5 15H4A0.5 0.5 0 0 1 3.5 14.5V13.5A0.5 0.5 0 0 1 4 13ZM15 5H16A0.5 0.5 0 0 1 16.5 5.5V6.5A0.5 0.5 0 0 1 16 7H15A0.5 0.5 0 0 1 14.5 6.5V5.5A0.5 0.5 0 0 1 15 5ZM15 9H16A0.5 0.5 0 0 1 16.5 9.5V10.5A0.5 0.5 0 0 1 16 11H15A0.5 0.5 0 0 1 14.5 10.5V9.5A0.5 0.5 0 0 1 15 9ZM15 13H16A0.5 0.5 0 0 1 16.5 13.5V14.5A0.5 0.5 0 0 1 16 15H15A0.5 0.5 0 0 1 14.5 14.5V13.5A0.5 0.5 0 0 1 15 13Z"/></svg>';
-        const safeTitle = Utils.escapeHtml(movieTitle);
         // Only the owner pins favorites; the button sits beside the link, not inside it.
         const pinButton = this.viewingOtherUser || !movieId || !this.insightsView ? '' : this.insightsView.pinButtonHTML({
             movieId: String(movieId),
@@ -1350,15 +1238,10 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         return `
             <div class="recent-rating-item">
             <a href="${Utils.escapeHtml(href)}" class="recent-rating-card" data-movie-id="${Utils.escapeHtml(movieId)}">
-                <div class="poster">
-                    ${posterUrl 
-                        ? `<img src="${Utils.escapeHtml(posterUrl)}" alt="${safeTitle}" loading="lazy" decoding="async">`
-                        : `<div class="poster-placeholder">${placeholderSvg}</div>`
-                    }
-                </div>
+                <div class="poster">${Utils.posterHtml(posterUrl, 40)}</div>
                 <div class="info">
                     <div class="title">${ProfilePageManager.highlightTitle(movieTitle, this.ratingQuery)}${Utils.escapeHtml(movieYear)}</div>
-                    <div class="meta">${Utils.escapeHtml(genres)} · ${Utils.escapeHtml(ratedPrefix)}${Utils.escapeHtml(ratingDate)}</div>
+                    <div class="meta">${Utils.escapeHtml(genres)} · ${Utils.escapeHtml(ratedAt)}</div>
                 </div>
                 <div class="rating">
                     ${globalThis.Icons?.STAR || ''}
@@ -1372,6 +1255,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
 
     displayRecentRatings(ratings) {
         if (!this.elements.recentRatingsList) return;
+        this.elements.recentRatingsList.removeAttribute('aria-busy');
 
         if (ratings.length === 0) {
             const emptyText = this.ratingMatches
@@ -1384,8 +1268,6 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             return;
         }
 
-        const ratedPrefix = i18n.get('profile.ui.rated_prefix');
-        
         // Deduplicate ratings array by movieId
         const uniqueRatings = [];
         const seenMovieIds = new Set();
@@ -1397,7 +1279,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
             }
         }
 
-        const ratingsHTML = uniqueRatings.map(rating => this.createRatingCardHTML(rating, ratedPrefix)).join('');
+        const ratingsHTML = uniqueRatings.map(rating => this.createRatingCardHTML(rating)).join('');
         this.elements.recentRatingsList.innerHTML = ratingsHTML;
         this.insightsView?.bindPinButtons(this.elements.recentRatingsList);
     }
@@ -1405,7 +1287,6 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
     appendRecentRatings(ratings) {
         if (!this.elements.recentRatingsList || ratings.length === 0) return;
 
-        const ratedPrefix = i18n.get('profile.ui.rated_prefix');
         const existingMovieIds = new Set(
             Array.from(this.elements.recentRatingsList.querySelectorAll('.recent-rating-card'))
                 .map(el => el.getAttribute('data-movie-id'))
@@ -1424,7 +1305,7 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         if (newUniqueRatings.length === 0) return;
 
         const tempContainer = document.createElement('div');
-        tempContainer.innerHTML = newUniqueRatings.map(rating => this.createRatingCardHTML(rating, ratedPrefix)).join('');
+        tempContainer.innerHTML = newUniqueRatings.map(rating => this.createRatingCardHTML(rating)).join('');
 
         const fragment = document.createDocumentFragment();
         const newCards = Array.from(tempContainer.children);
@@ -1485,7 +1366,8 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         this.achievementsView.show({
             uid: this.userProfile.uid || this.currentUser?.uid,
             isOwn: !this.viewingOtherUser,
-            profile: this.userProfile
+            profile: this.userProfile,
+            isKept: this.isKeptProfile
         });
     }
 
@@ -1496,56 +1378,69 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         chrome.storage.local.set({ navRankFrame: { uid, level } }).catch?.(() => {});
     }
 
-    /** Stores the chosen frame (null follows the current rank); the picker already updated the preview. */
-    async saveRankFrameLevel(level, { show = false } = {}) {
-        const uid = this.currentUser?.uid;
-        if (!uid || this.viewingOtherUser || !this.userProfile) return;
+    /**
+     * Who saves a change of the own profile. The kept profile is on the page before Firebase has confirmed the sign-in,
+     * so a change made on it waits for the answer.
+     */
+    async owner() {
+        const user = this.currentUser ?? await firebaseManager.getVisitor();
+        if (!user || user.uid !== this.userProfile?.uid) throw new Error('Only the owner may change a profile');
+        return user;
+    }
+
+    /** Writes fields of the own profile and keeps its copy in this browser; `kept` is what the copy gets with them. */
+    async writeOwnProfile(fields, kept = {}) {
+        const { uid } = await this.owner();
+        await firebaseManager.db.collection('users').doc(uid).update({ ...fields, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        if (!this.userProfile) return;
+        Object.assign(this.userProfile, kept);
+        await this.saveProfileCache(uid, this.userProfile, this.userProfile.stats);
+    }
+
+    /** Stores the chosen frame (null follows the current rank): paging through frames sends each of them, and the last one stays. */
+    async saveRankFrameLevel(level, { show = false, previous = null } = {}) {
+        if (this.viewingOtherUser || !this.userProfile) return;
         if (show && this.userProfile.showRankFrame === false) this.saveRankFrameVisibility(true);
+        if (!this.frameSave) this.storedFrame = previous;
         this.renderAchievements();
-        clearTimeout(this.frameSaveTimer);
-        // Paging through frames quickly writes once, for the last choice.
-        this.frameSaveTimer = setTimeout(async () => {
-            try {
-                await firebaseManager.db.collection('users').doc(uid).update({
-                    rankFrameLevel: level ?? firebase.firestore.FieldValue.delete(),
-                    updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-                await this.saveProfileCache(uid, this.userProfile, this.userProfile.stats);
-            } catch (error) {
-                console.error('ProfilePage: frame choice save failed', error);
-                if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('achievements.frame_save_failed'), 'error');
-            }
-        }, 500);
+        const save = this.frameSave = this.writeOwnProfile({ rankFrameLevel: level ?? firebase.firestore.FieldValue.delete() }).then(() => true, error => {
+            console.error('ProfilePage: frame choice save failed', error);
+            return false;
+        });
+        const isStored = await save;
+        if (isStored) this.storedFrame = level;
+        if (this.frameSave !== save) return;
+        this.frameSave = null;
+        if (isStored) return;
+        this.userProfile.rankFrameLevel = this.storedFrame;
+        this.renderAchievements();
+        this.achievementsView.render();
+        Utils.showToast(i18n.get('achievements.frame_save_failed'), 'error');
     }
 
     async saveRankFrameVisibility(show) {
-        const uid = this.currentUser?.uid;
-        if (!uid || this.viewingOtherUser || !this.userProfile) return;
+        if (this.viewingOtherUser || !this.userProfile) return;
         const previous = this.userProfile.showRankFrame;
         this.userProfile.showRankFrame = show;
         this.renderAchievements();
         try {
-            await firebaseManager.db.collection('users').doc(uid).update({
-                showRankFrame: show,
-                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            await this.saveProfileCache(uid, this.userProfile, this.userProfile.stats);
+            await this.writeOwnProfile({ showRankFrame: show });
         } catch (error) {
             console.error('ProfilePage: frame visibility save failed', error);
             this.userProfile.showRankFrame = previous;
             this.renderAchievements();
-            if (typeof Utils !== 'undefined') Utils.showToast(i18n.get('achievements.frame_save_failed'), 'error');
+            Utils.showToast(i18n.get('achievements.frame_save_failed'), 'error');
         }
     }
 
     /** Keeps the showcase and the profile cache in step with a fresh recompute. */
-    applyAchievements(stored, points, persist = false) {
+    applyAchievements(stored, points) {
         if (!this.userProfile) return;
         this.userProfile.achievements = stored;
         this.userProfile.achievementPoints = points;
         this.renderAchievements();
-        // What no recompute can find again must not be missing from the cached profile.
-        if (persist && this.currentUser?.uid) this.saveProfileCache(this.currentUser.uid, this.userProfile, this.userProfile.stats);
+        // The next opening draws the kept profile first: without the new count its frame would come late and move the header.
+        if (!this.viewingOtherUser && this.currentUser?.uid) this.saveProfileCache(this.currentUser.uid, this.userProfile, this.userProfile.stats);
         try { localStorage.setItem(`achievementsSyncedAt_${this.userProfile.uid}`, String(Date.now())); } catch { /* optional throttle */ }
     }
 
@@ -1566,8 +1461,10 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
         if (frame) {
             const visible = shownLevel !== 0 && showFrame;
             frame.hidden = !visible;
+            // The very first count of a viewer who has ratings ends a second after the opening: its frame has its place already.
+            const isAwaited = !this.viewingOtherUser && showFrame && !this.userProfile.achievements && this.userProfile.stats?.totalRatings > 0;
             // The ribbon hangs below the photo: keep it clear of the name.
-            frame.parentElement?.classList.toggle('has-rank-frame', visible);
+            frame.parentElement?.classList.toggle('has-rank-frame', visible || isAwaited);
             // A rank's frame carries that rank's name on its ticket; the cat's has its own lettering.
             const words = shownLevel > 0 ? i18n.get('achievements.rank_' + shownLevel) : true;
             // Keyed by the level and the words: an illustrated frame's markup differs on every call (its gradient
@@ -1663,20 +1560,6 @@ onClick(document.getElementById('headerEditBtn'), () => this.openEditModal());
     }
 
     /** Stores the pinned top-5 on the user's profile and refreshes the profile cache. */
-    async savePinnedMovies(pinnedMovies) {
-        const uid = this.currentUser?.uid;
-        if (!uid || this.viewingOtherUser || !this.userService) throw new Error('Pinned favorites belong to the signed-in user');
-        // One write: updateUserProfile() also reads the document before and after.
-        await firebaseManager.db.collection('users').doc(uid).update({
-            pinnedMovies,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        if (this.userProfile) {
-            this.userProfile.pinnedMovies = pinnedMovies;
-            await this.saveProfileCache(uid, this.userProfile, this.userProfile.stats);
-        }
-    }
-
     openEditModal() {
         if (!this.userProfile) return;
         
@@ -2200,7 +2083,7 @@ const photoURL = profile.photoURL || '';
         // A second Enter/click while the first save is still checking or uploading
         // would upload the images and write the profile twice.
         if (this.isLoading) return;
-        if (!this.currentUser || !this.userProfile || this.viewingOtherUser) return;
+        if (!this.userProfile || this.viewingOtherUser) return;
         this.clearErrors();
 
         const formData = {
@@ -2225,12 +2108,12 @@ const photoURL = profile.photoURL || '';
         }
 
         this.setLoading(true);
-        const uid = this.currentUser.uid;
         const previous = this.userProfile;
         const uploadedObjects = [];
         let profileSaved = false;
 
         try {
+            const { uid } = await this.owner();
             // 1. Checks without side effects come first, so a taken username or a
             // wrong current password never leaves a half-saved profile.
             if (formData.username !== (previous.username || '')) {

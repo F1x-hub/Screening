@@ -20,6 +20,7 @@ class HomeRenderer {
         this.navigationOptions = options;
         this.ratingEnricher = options.ratingEnricher || null;
         this.personalTierStates = new WeakMap();
+        this.drawn = new WeakMap(); // node -> its markup
         this.enteredGrids = new WeakSet();
         // The film each card was drawn from: what its menu saves with a new bookmark.
         this.cardFilms = new WeakMap();
@@ -27,29 +28,27 @@ class HomeRenderer {
     }
 
     /**
-     * The ⋮ menu of the cards: statuses and the heart. The cards are drawn without the
-     * viewer's bookmarks and mostly without a Kinopoisk ID, so both are read when a menu opens.
+     * The ⋮ menu of the cards. Most cards are drawn without a Kinopoisk ID: it is found when
+     * their menu opens.
      * Null on a page that does not load MovieCardActions.js; its cards have no menu.
      */
     getCardActions() {
         if (this.cardActions !== undefined) return this.cardActions;
         const Actions = typeof window !== 'undefined' ? window.MovieCardActions : null;
         this.cardActions = Actions ? new Actions({
-            syncOnOpen: true,
             getUser: () => window.firebaseManager?.getCurrentUser?.() || null,
-            confirmRemove: (movieId, bookmark) => {
-                const carriesData = String(bookmark?.notes || '').trim() !== '' || bookmark?.isFavorite === true;
-                return !carriesData || this.confirmBookmarkRemoval();
+            getItem: card => {
+                const film = this.cardFilms.get(card) || {};
+                return { ...film, title: film.name };
             },
-            resolveMovieId: async card => {
-                const resolved = await this.navigationOptions.resolveMovie?.(this.cardFilms.get(card) || {});
-                return resolved?.kinopoiskId || 0;
-            },
+            resolveMovie: (item, options) => this.navigationOptions.resolveMovie?.(item, options),
             getMovie: (movieId, card) => {
                 const film = this.cardFilms.get(card);
                 return film ? {
                     movieId: Number(movieId),
                     name: film.name,
+                    alternativeName: film.alternativeName,
+                    searchTitle: film.searchTitle,
                     posterUrl: film.posterUrl,
                     year: Number(film.year) || null,
                     genres: film.genres,
@@ -61,17 +60,6 @@ class HomeRenderer {
             }
         }) : null;
         return this.cardActions;
-    }
-
-    /** Asks before a bookmark goes away with its note or its heart. */
-    async confirmBookmarkRemoval() {
-        if (typeof ConfirmDialog === 'undefined' || !ConfirmDialog.confirm) return false;
-        return ConfirmDialog.confirm({
-            title: this.t('hero.watchlist_remove_title', 'Убрать из закладок?'),
-            message: this.t('hero.watchlist_remove_message', 'У этой закладки есть заметка или отметка «Избранное». Они удалятся вместе с ней.'),
-            confirmLabel: this.t('hero.watchlist_remove_confirm', 'Убрать'),
-            danger: true
-        });
     }
 
     /**
@@ -93,14 +81,10 @@ class HomeRenderer {
         return text;
     }
 
-    bindMovieCardNavigation(container, options = {}) {
-        if (container && !this.menuRoots.has(container)) {
-            this.menuRoots.add(container);
-            this.getCardActions()?.bind(container);
-        }
-        if (typeof Utils !== 'undefined' && Utils.bindMovieCardNavigation) {
-            Utils.bindMovieCardNavigation(container, { ...this.navigationOptions, ...options });
-        }
+    bindCardMenus(container) {
+        if (!container || this.menuRoots.has(container)) return;
+        this.menuRoots.add(container);
+        this.getCardActions()?.bind(container);
     }
 
     /** Animate only the first mounted, visible batch; later refreshes stay still. */
@@ -206,7 +190,7 @@ class HomeRenderer {
                 <div class="error-state empty-state--sm home-section-message" role="alert">
                     <span class="error-state-icon">${HOME_WARNING_ICON}</span>
                     <h3 class="error-state-title">${this.escapeHtml(this.t('discovery_error', 'Не удалось загрузить подборки'))}</h3>
-                    <button type="button" class="btn error-state-btn home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>
+                    <button type="button" class="btn error-state-btn home-section-retry" data-retry>${this.escapeHtml(this.t('retry', 'Повторить'))}</button>
                 </div>
             `;
             const retry = grid.querySelector('.home-section-retry');
@@ -264,7 +248,6 @@ class HomeRenderer {
         if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(stage, 'img.home-hero__image');
 
         this.showHero(stage, list, activeIndex);
-        this.bindMovieCardNavigation(stage);
         this.ratingEnricher?.observe?.(stage);
         return true;
     }
@@ -299,24 +282,18 @@ class HomeRenderer {
     }
 
     /**
-     * «год · жанр»: Home's TMDB cards carry genre numbers, named here in the interface
-     * language (the Russian names are Kinopoisk's, as on every other card).
+     * «год · жанр»: Home's TMDB cards carry genre numbers instead of names.
      * @param {Object} item
-     * @returns {string[]}
+     * @returns {string[]} in the language of the interface
      */
     genreNamesFor(item) {
-        if (Array.isArray(item?.genres) && item.genres.length) {
-            return item.genres.map(genre => (typeof genre === 'string' ? genre : genre?.name || genre?.genre || '')).filter(Boolean);
-        }
-        const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) || 'ru';
-        if (typeof RecommendationService === 'undefined' || !RecommendationService.genreNames) return [];
-        return RecommendationService.genreNames(item?.genreIds || item?.genre_ids || [], locale);
+        return Utils.genreNames(item?.genres?.length ? item.genres : TMDBService.genreNames(item?.genreIds || item?.genre_ids));
     }
 
     /**
-     * The attributes card navigation and rating enrichment read from a hero card.
+     * The attributes rating enrichment and the hero's buttons read from a hero card, and the film's address.
      * @param {Object} item
-     * @returns {{attributes: string, movieId: number|null, title: string}}
+     * @returns {{attributes: string, href: string, title: string}}
      */
     heroCardAttributes(item) {
         const movieId = (typeof Utils !== 'undefined' && Utils.extractKinopoiskId) ? Utils.extractKinopoiskId(item) : (item.kinopoiskId || item.movieId || null);
@@ -341,7 +318,11 @@ class HomeRenderer {
             `data-movie-year="${this.escapeHtml(item.year || '')}"`,
             `data-media-type="${this.escapeHtml(item.mediaType || item.type || 'movie')}"`
         ].filter(Boolean).join(' ');
-        return { attributes, movieId, title };
+        const href = Utils.filmUrl({
+            movieId, tmdbId, title, isTmdbOnly: item.isTmdbOnly, alternativeName: originalTitle,
+            searchTitle: item.searchTitle, year: item.year, mediaType: item.mediaType || item.type
+        });
+        return { attributes, href: href && ` href="${this.escapeHtml(href)}"`, title };
     }
 
     /**
@@ -353,9 +334,8 @@ class HomeRenderer {
      * @returns {string}
      */
     renderHeroCard(item, index = 0, total = 1) {
-        const { attributes, movieId, title } = this.heroCardAttributes(item);
+        const { attributes, href, title } = this.heroCardAttributes(item);
         const safeTitle = this.escapeHtml(title);
-        const linkUrl = movieId ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`) : '#';
         // Lists store w780 frames; the hero is about 1060px wide, so it asks for w1280.
         const backdrop = typeof item.backdrop === 'string' && item.backdrop ? item.backdrop.replace('/t/p/w780/', '/t/p/w1280/') : '';
         const poster = this.getFeaturedPosterUrl(item.posterUrl || item.posterPath || item.poster || '');
@@ -363,14 +343,7 @@ class HomeRenderer {
         const loading = index === 0 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
         const kpRating = Number(item.kpRating) || 0;
         const imdbRating = Number(item.imdbRating) || 0;
-        const badges = [
-            kpRating > 0
-                ? `<span class="featured-rating-badge featured-rating-badge--kp" title="${this.escapeHtml(this.t('rating_kp', 'Оценка Кинопоиска'))}"><span class="source-badge source-badge--kp">КП</span> ${kpRating.toFixed(1)}</span>`
-                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_kp_loading', 'Загрузка рейтинга КП'))}"><span class="source-badge">КП</span><i></i></span>`,
-            imdbRating > 0
-                ? `<span class="featured-rating-badge featured-rating-badge--imdb" title="${this.escapeHtml(this.t('rating_imdb', 'Оценка IMDb'))}"><span class="source-badge source-badge--imdb">IMDb</span> ${imdbRating.toFixed(1)}</span>`
-                : `<span class="featured-rating-badge featured-rating-badge--loading" aria-label="${this.escapeHtml(this.t('rating_imdb_loading', 'Загрузка рейтинга IMDb'))}"><span class="source-badge">IMDb</span><i></i></span>`
-        ].join('');
+        const badges = MovieCard.featuredRatingBadge('kp', kpRating, true) + MovieCard.featuredRatingBadge('imdb', imdbRating, true);
         const meta = [item.year, this.genreNamesFor(item).slice(0, 2).join(', ')].filter(Boolean).join(' · ');
         const overview = String(item.description || '').trim();
 
@@ -381,14 +354,14 @@ class HomeRenderer {
                 </div>
                 <div class="home-hero__body">
                     <p class="home-hero__eyebrow">${this.escapeHtml(this.heroEyebrow(index, total))}</p>
-                    <h2 class="home-hero__title"><a href="${linkUrl}" class="featured-title" data-action="view-details">${safeTitle}</a></h2>
+                    <h2 class="home-hero__title"><a${href} class="featured-title" data-action="view-details">${safeTitle}</a></h2>
                     <div class="featured-badge-overlay home-hero__ratings">${badges}</div>
                     ${meta ? `<p class="home-hero__meta">${this.escapeHtml(meta)}</p>` : ''}
                     ${overview ? `<p class="home-hero__overview">${this.escapeHtml(overview)}</p>` : ''}
                     <div class="home-hero__actions">
                         <button type="button" class="btn btn-primary on-media" data-hero-action="watch">${HOME_PLAY_ICON}<span>${this.escapeHtml(this.t('hero.watch', 'Смотреть'))}</span></button>
                         <button type="button" class="btn on-media" data-hero-action="watchlist" aria-pressed="false">${HOME_BOOKMARK_ICON}<span>${this.escapeHtml(this.t('hero.watchlist_add', 'Буду смотреть'))}</span></button>
-                        <a href="${linkUrl}" class="btn on-media" data-action="view-details">${this.escapeHtml(this.t('hero.details', 'Подробнее'))}</a>
+                        <a${href} class="btn on-media" data-action="view-details">${this.escapeHtml(this.t('hero.details', 'Подробнее'))}</a>
                     </div>
                 </div>
             </article>
@@ -416,13 +389,12 @@ class HomeRenderer {
      */
     renderTopItem(item, index) {
         const title = item.name || item.movieTitle || item.title || this.t('untitled', 'Без названия');
-        const poster = this.getCardPosterUrl(item.posterUrl || item.posterPath || item.poster || '').replace(/\/t\/p\/w\d+\//, '/t/p/w92/');
         const meta = [item.year, this.genreNamesFor(item)[0]].filter(Boolean).join(' · ');
         return `
             <li class="home-top__row">
                 <button type="button" class="home-top__item" data-hero-select="${index}" aria-pressed="false">
                     <span class="home-top__rank">${index + 1}</span>
-                    ${poster ? `<img class="home-top__thumb" src="${this.escapeHtml(poster)}" alt="" loading="lazy" decoding="async">` : '<span class="home-top__thumb"></span>'}
+                    ${Utils.posterHtml(item.posterUrl || item.posterPath || item.poster, 44, 'home-top__thumb')}
                     <span class="home-top__text">
                         <span class="home-top__name">${this.escapeHtml(title)}</span>
                         ${meta ? `<span class="home-top__meta">${this.escapeHtml(meta)}</span>` : ''}
@@ -475,30 +447,6 @@ class HomeRenderer {
         return new Map(Array.from(container.children)
             .filter(node => node.dataset?.discoverySignature)
             .map(node => [node.dataset.discoverySignature, node]));
-    }
-
-    /**
-     * Bookmarks and community documents keep whatever poster URL was saved:
-     * Kinopoisk `orig` (~220 KB) or TMDB `original` (~1 MB). Cards need ~300px.
-     * @param {string} url
-     * @returns {string}
-     */
-    getCardPosterUrl(url) {
-        if (typeof url !== 'string' || !url) return '';
-        let normalized = url.replace(
-            /^https?:\/\/[a-z0-9-]+\.svc\.cdn\.yandex\.net(\/get-kinopoisk-image\/)/i,
-            'https://avatars.mds.yandex.net$1'
-        );
-        if (normalized.includes('image.tmdb.org/t/p/original/')) {
-            normalized = normalized.replace('/t/p/original/', '/t/p/w342/');
-        }
-        if (/^https:\/\/avatars\.mds\.yandex\.net\/get-kinopoisk-image\//.test(normalized)) {
-            return normalized.replace(/\/(?:orig|x1000|600x900|1000x1500)$/, '/300x450');
-        }
-        if (typeof Utils !== 'undefined' && typeof Utils.resolveTmdbImageUrl === 'function') {
-            return Utils.resolveTmdbImageUrl(normalized);
-        }
-        return normalized;
     }
 
     /**
@@ -578,7 +526,7 @@ class HomeRenderer {
             title: watching ? this.t('continue_watching', 'Продолжить просмотр') : this.t('watchlist', 'Буду смотреть'),
             total,
             href: watching ? '../bookmarks/bookmarks.html?filter=watching' : '../bookmarks/bookmarks.html?filter=plan_to_watch',
-            linkText: watching ? this.t('see_all.watching', 'Все просмотры') : this.t('see_all.watchlist', 'Все закладки')
+            linkText: watching ? this.t('see_all.watching', 'Весь список') : this.t('see_all.watchlist', 'Все закладки')
         };
     }
 
@@ -633,7 +581,7 @@ class HomeRenderer {
                 <div class="empty-state empty-state--sm home-section-message">
                     <span class="empty-state-icon">${HOME_FILM_ICON}</span>
                     <h3 class="empty-state-title">${this.escapeHtml(this.t('no_data', 'Нет данных'))}</h3>
-                    ${onRetry ? `<button type="button" class="btn empty-state-btn home-section-retry">${this.escapeHtml(this.t('retry', 'Повторить'))}</button>` : ''}
+                    ${onRetry ? `<button type="button" class="btn empty-state-btn home-section-retry" data-retry>${this.escapeHtml(this.t('retry', 'Повторить'))}</button>` : ''}
                 </div>
             `;
             if (onRetry) container.querySelector('.home-section-retry')?.addEventListener('click', onRetry);
@@ -662,7 +610,7 @@ class HomeRenderer {
         this.enterVisibleGrid(container);
         this.applyAiringBadges(items, container);
 
-        this.bindMovieCardNavigation(container);
+        this.bindCardMenus(container);
         this.ratingEnricher?.observe?.(container);
     }
 
@@ -756,7 +704,7 @@ class HomeRenderer {
                 <div class="banner banner--danger" role="alert">
                     <span class="banner__icon">${HOME_WARNING_ICON}</span>
                     <p class="banner__body">${this.escapeHtml(errorText)}</p>
-                    <button type="button" class="btn btn-sm home-section-retry">${this.escapeHtml(retryText)}</button>
+                    <button type="button" class="btn btn-sm home-section-retry" data-retry>${this.escapeHtml(retryText)}</button>
                 </div>
             `;
             state = { mode: 'error', onRetry, textSignature, userId: personalData.userId };
@@ -856,7 +804,7 @@ class HomeRenderer {
         });
         gridsToObserve.forEach(grid => {
             this.enterVisibleGrid(grid);
-            this.bindMovieCardNavigation(grid);
+            this.bindCardMenus(grid);
             if (grid.isConnected) this.ratingEnricher?.observe?.(grid);
         });
     }
@@ -964,7 +912,7 @@ class HomeRenderer {
 
     /**
      * «Продолжить просмотр» cards are wide: the film's frame when this browser has it,
-     * otherwise the poster over a blurred copy of itself.
+     * otherwise, or when the frame does not load, the poster over a blurred copy of itself.
      * @param {HTMLElement} card
      * @param {Object} item
      */
@@ -973,8 +921,10 @@ class HomeRenderer {
         if (!frame) return;
         // The card is about 330px wide: TMDB's w780 covers it at any pixel density, and the
         // film page's w1280 or original copy is three to ten times the bytes.
-        const backdrop = String(item?.backdropUrl || item?.movie?.backdropUrl || '')
+        let art = frame.querySelector(':scope > .home-watch-art');
+        let backdrop = String(item?.backdropUrl || item?.movie?.backdropUrl || '')
             .replace(/(image\.tmdb\.org\/t\/p\/)(?:w1280|original)\//, '$1w780/');
+        if (backdrop === art?.dataset.failed) backdrop = '';
         const poster = frame.querySelector('.mc-poster')?.getAttribute('src') || '';
         const url = backdrop || poster;
         // classList writes the attribute even when nothing changes; an unchanged card stays untouched.
@@ -982,7 +932,6 @@ class HomeRenderer {
         if (frame.classList.contains('home-watch-frame--poster') === Boolean(backdrop)) {
             frame.classList.toggle('home-watch-frame--poster', !backdrop);
         }
-        let art = frame.querySelector(':scope > .home-watch-art');
         if (!url) {
             art?.remove();
             return;
@@ -993,6 +942,11 @@ class HomeRenderer {
             art.alt = '';
             art.decoding = 'async';
             art.loading = 'lazy';
+            art.addEventListener('error', () => {
+                if (frame.classList.contains('home-watch-frame--poster')) return;
+                art.dataset.failed = art.getAttribute('src');
+                this.patchWatchArtwork(card, {});
+            });
             frame.prepend(art);
         }
         if (art.getAttribute('src') !== url) art.src = url;
@@ -1049,8 +1003,19 @@ class HomeRenderer {
     formatScore(value) {
         const number = Number(value);
         if (!Number.isFinite(number) || number <= 0) return String(value ?? '—');
-        const locale = (typeof window !== 'undefined' && window.i18n?.currentLocale) === 'en' ? 'en-US' : 'ru-RU';
-        return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(number);
+        return Utils.formatDecimal(number);
+    }
+
+    /**
+     * Replaces a block's content only when its markup changed: fresh data equal to the kept keeps the
+     * pictures and the focus.
+     * @returns {boolean} whether it was replaced
+     */
+    setMarkup(node, markup) {
+        if (this.drawn.get(node) === markup) return false;
+        this.drawn.set(node, markup);
+        node.innerHTML = markup;
+        return true;
     }
 
     /**
@@ -1061,12 +1026,10 @@ class HomeRenderer {
     getStatsLineMarkup(stats) {
         const part = (label, value) => `<span class="home-stats-line__part">${this.escapeHtml(label)} <strong>${this.escapeHtml(value)}</strong></span>`;
         return `
-            <div class="home-stats-line" role="group" aria-label="${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}">
-                ${part(this.t('dashboard.total_ratings', 'Оценок всего'), stats.totalRatings)}
-                ${part(this.t('dashboard.average_rating', 'Средний балл'), this.formatScore(stats.averageRating))}
-                ${part(this.t('dashboard.watching', 'В процессе'), stats.watchingCount)}
-                <a class="section-header__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
-            </div>
+            ${part(this.t('dashboard.total_ratings', 'Оценок всего'), stats.totalRatings)}
+            ${part(this.t('dashboard.average_rating', 'Средний балл'), this.formatScore(stats.averageRating))}
+            ${part(this.t('dashboard.watching', 'В процессе'), stats.watchingCount)}
+            <a class="section-header__link" href="../profile/profile.html">${this.escapeHtml(this.t('dashboard.profile', 'Профиль'))}${HOME_ARROW_ICON}</a>
         `;
     }
 
@@ -1080,20 +1043,19 @@ class HomeRenderer {
         const data = this.getMovieCardData(doc);
         const movie = data.movie;
         const movieId = data.movieId;
-        const title = movie.name || this.t('untitled', 'Без названия');
-        const poster = this.getCardPosterUrl(movie.posterUrl).replace(/\/t\/p\/w\d+\//, '/t/p/w92/');
+        const title = Utils.filmTitles(movie).title || this.t('untitled', 'Без названия');
         const average = Number(data.averageRating) || 0;
         const votes = Number(data.ratingsCount) || 0;
         const meta = [
             average > 0 ? `★ ${this.formatScore(average)}` : '',
             votes > 0 ? this.plural('dashboard.votes', votes, { one: '{n} оценка', few: '{n} оценки', many: '{n} оценок', other: '{n} оценки' }) : ''
         ].filter(Boolean).join(' · ');
-        const href = movieId ? chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${encodeURIComponent(movieId)}`) : '#';
+        const href = Utils.filmUrl({ movieId });
         return `
             <li>
-                <a class="home-list__item" href="${href}" data-action="view-details" data-movie-id="${this.escapeHtml(movieId || '')}" data-movie-title="${this.escapeHtml(title)}" data-movie-year="${this.escapeHtml(movie.year || '')}" data-media-type="${this.escapeHtml(movie.mediaType || 'movie')}">
+                <a class="home-list__item"${href ? ` href="${href}"` : ''}>
                     <span class="home-list__rank">${index + 1}</span>
-                    ${poster ? `<img class="home-list__thumb" src="${this.escapeHtml(poster)}" alt="" loading="lazy" decoding="async">` : '<span class="home-list__thumb"></span>'}
+                    ${Utils.posterHtml(movie.posterUrl, 36, 'home-list__thumb')}
                     <span class="home-list__text">
                         <span class="home-list__title">${this.escapeHtml(title)}</span>
                         ${movie.year ? `<span class="home-list__meta">${this.escapeHtml(movie.year)}</span>` : ''}
@@ -1104,14 +1066,8 @@ class HomeRenderer {
         `;
     }
 
-    /**
-     * The dashboard frame. The placeholder and the loaded dashboard share it,
-     * so replacing one with the other keeps the layout.
-     * @param {Object} stats
-     * @param {string} [communityMarkup]
-     * @returns {string}
-     */
-    getDashboardMarkup(stats, communityMarkup = '') {
+    /** The dashboard's frame; its list and its numbers are drawn each on its own. */
+    getDashboardMarkup() {
         return `
             <div class="section-header">
                 <h2 id="community-title">${this.escapeHtml(this.t('dashboard.community', 'Выбор сообщества'))}</h2>
@@ -1121,74 +1077,53 @@ class HomeRenderer {
                 </a>
             </div>
             <p class="home-panel__note">${this.escapeHtml(this.t('dashboard.community_note', 'Лучшее по оценкам пользователей'))}</p>
-            <ol class="home-list" id="home-community-grid">${communityMarkup}</ol>
-            ${stats ? this.getStatsLineMarkup(stats) : ''}
+            <ol class="home-list" id="home-community-grid"></ol>
+            <div class="home-stats-line" role="group" aria-label="${this.escapeHtml(this.t('dashboard.activity', 'Ваша активность'))}"></div>
         `;
     }
 
     /**
-     * Holds the dashboard's height while its data loads. Without this the
-     * section takes no space until then, so a shorter personal tier above it
-     * pulls the sections below into view just before the dashboard pushes them
-     * back out.
-     * @param {HTMLElement} container
+     * The community list: rows that hold its height while it loads, its films, or why there are none.
+     * @param {Object[]|null} films - null while they are not known
+     * @param {boolean} hasFailed
+     * @returns {string}
      */
-    renderDashboardSkeleton(container) {
-        if (!container) return;
-        // A dash, as for a failed read: loading must not claim a zero total.
-        const pending = '—';
-        container.innerHTML = this.getDashboardMarkup({
-            totalRatings: pending,
-            averageRating: pending,
-            watchingCount: pending
-        });
-        const list = container.querySelector('#home-community-grid');
-        list.setAttribute('aria-busy', 'true');
-        list.innerHTML = Array.from({ length: HOME_COMMUNITY_SKELETON_COUNT }, () => (
-            '<li class="home-list__skeleton" aria-hidden="true"><span class="home-skeleton-block home-list__thumb"></span><span class="home-skeleton-line"></span></li>'
-        )).join('');
-        container.setAttribute('aria-busy', 'true');
-        container.hidden = false;
-    }
-
-    /**
-     * Ends a placeholder whose request failed. A dashboard that already loaded
-     * stays on screen.
-     * @param {HTMLElement} container
-     */
-    clearDashboardSkeleton(container) {
-        if (container?.hasAttribute('aria-busy')) this.renderDashboard({ isAuthenticated: false }, container);
-    }
-
-    /**
-     * Render Dashboard Block (User statistics + Community Top)
-     * @param {Object} dashboardData
-     * @param {HTMLElement} container
-     */
-    renderDashboard(dashboardData = {}, container) {
-        if (!container) return;
-        container.removeAttribute('aria-busy');
-
-        if (!dashboardData.isAuthenticated) {
-            container.hidden = true;
-            container.innerHTML = '';
-            return;
+    getCommunityMarkup(films, hasFailed) {
+        if (films?.length) return films.slice(0, HOME_COMMUNITY_SKELETON_COUNT).map((film, index) => this.renderCommunityRow(film, index)).join('');
+        if (films) return `<li class="home-community-empty">${this.escapeHtml(this.t('dashboard.community_empty', 'Пока нет оцененных фильмов'))}</li>`;
+        if (hasFailed) {
+            return `
+                <li class="home-community-empty">
+                    <span>${this.escapeHtml(this.t('dashboard.community_error', 'Не удалось загрузить выбор сообщества'))}</span>
+                    <button type="button" class="btn btn-sm" data-retry>${this.escapeHtml(this.t('retry', 'Повторить'))}</button>
+                </li>
+            `;
         }
+        return '<li class="home-list__skeleton" aria-hidden="true"><span class="home-skeleton-block home-list__thumb"></span><span class="home-skeleton-line"></span></li>'
+            .repeat(HOME_COMMUNITY_SKELETON_COUNT);
+    }
 
-        const stats = dashboardData.stats || {
-            totalRatings: 0,
-            averageRating: '—',
-            watchingCount: 0
-        };
-
-        const communityDocs = (dashboardData.communityTop || []).slice(0, HOME_COMMUNITY_SKELETON_COUNT);
-        container.innerHTML = this.getDashboardMarkup(stats, communityDocs.length === 0
-            ? `<li class="home-community-empty">${this.escapeHtml(this.t('dashboard.community_empty', 'Пока нет оцененных фильмов'))}</li>`
-            : communityDocs.map((doc, index) => this.renderCommunityRow(doc, index)).join(''));
-
-        const communityList = container.querySelector('#home-community-grid');
-        if (communityList && communityDocs.length > 0) this.bindMovieCardNavigation(communityList);
-        container.hidden = false;
+    /**
+     * The community's picks and the line of the person's own numbers; a guest has neither. It may be drawn
+     * again with every answer: what did not change stays as it is.
+     * @param {Object} data
+     * @param {boolean} data.isAuthenticated
+     * @param {Object} data.stats - `HomeDataController.getOwnNumbers()`
+     * @param {Object[]|null} data.communityTop - null while it is not known
+     * @param {boolean} [data.communityFailed]
+     * @param {HTMLElement} container
+     * @param {Function} [onRetry]
+     */
+    renderDashboard({ isAuthenticated, stats, communityTop, communityFailed = false }, container, onRetry = null) {
+        container.hidden = !isAuthenticated;
+        if (!isAuthenticated) return;
+        this.setMarkup(container, this.getDashboardMarkup());
+        const list = container.querySelector('#home-community-grid');
+        if (this.setMarkup(list, this.getCommunityMarkup(communityTop, communityFailed))) {
+            list.setAttribute('aria-busy', String(!communityTop && !communityFailed));
+            list.querySelector('[data-retry]')?.addEventListener('click', () => onRetry?.());
+        }
+        this.setMarkup(container.querySelector('.home-stats-line'), this.getStatsLineMarkup(stats));
     }
 
     /**
@@ -1208,10 +1143,6 @@ class HomeRenderer {
             variant: 'search',
             ratingBadges: 'single',
             showThreeDotMenu: Boolean(this.getCardActions()),
-            showFavorite: true,
-            showWatching: true,
-            showWatched: true,
-            showWatchlist: true,
             showAverageRating: true,
             showUserRating: false,
             showDescription: false,
@@ -1260,11 +1191,12 @@ class HomeRenderer {
                 tmdbId: movieObj.tmdbId || null,
                 imdbId: movieObj.imdbId || item.imdbId || '',
                 isTmdbOnly: !bookmarkMovieId && !!movieObj.isTmdbOnly,
-                name: movieObj.name || movieObj.movieTitle || movieObj.title || '',
-                alternativeName: movieObj.alternativeName || movieObj.originalTitle || movieObj.originalName || movieObj.original_title || movieObj.original_name || movieObj.movieTitleEn || '',
+                name: movieObj.movieTitleRu || movieObj.name || movieObj.movieTitle || movieObj.title || '',
+                movieTitle: movieObj.movieTitle || '',
+                alternativeName: movieObj.alternativeName || movieObj.movieTitleOriginal || movieObj.originalTitle || movieObj.originalName || movieObj.original_title || movieObj.original_name || movieObj.movieTitleEn || '',
                 englishTitle: movieObj.englishTitle || movieObj.nameEn || movieObj.englishName || movieObj.movieTitleEn || movieObj.originalTitle || movieObj.original_title || movieObj.original_name || movieObj.alternativeName || '',
                 searchTitle: movieObj.searchTitle || '',
-                posterUrl: this.getCardPosterUrl(movieObj.posterUrl || movieObj.posterPath || movieObj.poster || ''),
+                posterUrl: movieObj.posterUrl || movieObj.posterPath || movieObj.poster || '',
                 year: movieObj.year || movieObj.releaseYear || '',
                 releaseDate: movieObj.releaseDate || movieObj.release_date || '',
                 mediaType: movieObj.mediaType || movieObj.type || 'movie',

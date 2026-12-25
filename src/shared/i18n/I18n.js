@@ -1,3 +1,5 @@
+import { countryName } from '../data/countries.js';
+import { intl } from '../utils/intl.js';
 import { locales } from './locales.js';
 
 // chrome.storage answers only after a page could already have painted, so the saved
@@ -21,6 +23,15 @@ function writeLanguageCopy(language) {
     }
 }
 
+const DAY_MS = 86400000;
+
+/** A date out of a Firestore Timestamp, its kept copy ({seconds}), a text or a number; null for anything else. */
+function toDate(value) {
+    if (!value) return null;
+    const date = value.toDate ? value.toDate() : new Date(value.seconds ? value.seconds * 1000 : value);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
 class I18n {
     constructor() {
         this.currentLocale = 'en'; // Default
@@ -29,7 +40,7 @@ class I18n {
         this.languageCopyWatched = false;
     }
 
-    /** The language to paint with, for a page that cannot wait for init(). */
+    /** The language of the last visit: init() needs an answer of chrome.storage, and a page paints before it. */
     restoreLanguage() {
         const copy = readLanguageCopy();
         this.currentLocale = this.locales[copy] ? copy : this.detectBrowserLocale();
@@ -78,24 +89,29 @@ class I18n {
         return this.locales[base] ? base : 'en';
     }
 
-    get(key) {
-        const keys = key.split('.');
-        let value = this.locales[this.currentLocale];
-        
-        for (const k of keys) {
-            value = value?.[k];
-        }
-        
-        // Fallback to English if key missing in current locale
-        if (!value && this.currentLocale !== 'en') {
-             let fallback = this.locales['en'];
-             for (const k of keys) {
-                fallback = fallback?.[k];
-            }
-            return fallback || key;
-        }
+    /** @param {Record<string, string | number>} [values] - for the {names} in the text */
+    get(key, values) {
+        // English stands in for a text the current language lacks.
+        const text = this.read(this.currentLocale, key) || this.read('en', key) || key;
+        return values ? text.replace(/\{(\w+)\}/g, (name, field) => values[field] ?? name) : text;
+    }
 
-        return value || key;
+    read(locale, key) {
+        return key.split('.').reduce((value, part) => value?.[part], this.locales[locale]);
+    }
+
+    /**
+     * «93 результата»: the text of `key` in the form its number asks for, {count} written in.
+     * @param {string} key - an object of forms: one, few, many, other
+     * @param {number} count
+     * @param {boolean} [compact] - «12,3 тыс. оценок» instead of «12 345 оценок»
+     */
+    plural(key, count, compact = false) {
+        const isShort = compact && count >= 1000;
+        // «12,3 тыс.» takes the form of a thousand, whatever the last digit of the number is.
+        const form = intl('PluralRules', this.currentLocale).select(isShort ? 1000 : count);
+        const options = isShort ? { notation: 'compact', maximumFractionDigits: 1 } : {};
+        return this.get(`${key}.${form}`).replace('{count}', intl('NumberFormat', this.localeTag, options).format(count));
     }
 
     async setLanguage(lang, { persist = true } = {}) {
@@ -123,68 +139,92 @@ class I18n {
         return () => this.localeListeners.delete(listener);
     }
 
-    translatePage() {
-        if (typeof document !== 'undefined' && document.documentElement) {
+    /**
+     * Runs more than once on every page, so it writes only what differs. `data-i18n` names the
+     * text; `[title,aria-label]key` puts it into those attributes instead of the element.
+     * @param {ParentNode} [root] - markup added later is translated alone: elsewhere the page may
+     *   already show another text than the one its markup names
+     */
+    translatePage(root = document) {
+        if (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang !== this.currentLocale) {
             document.documentElement.lang = this.currentLocale;
         }
-        const elements = document.querySelectorAll('[data-i18n]');
+        const elements = root.querySelectorAll('[data-i18n]');
         elements.forEach(element => {
-            let key = element.getAttribute('data-i18n');
-            let targetAttr = null;
+            const [, attributes, key] = /^(?:\[(.*?)\])?(.*)/.exec(element.getAttribute('data-i18n'));
 
-            if (key.startsWith('[')) {
-                const match = key.match(/^\[(.*?)\](.*)/);
-                if (match) {
-                    targetAttr = match[1];
-                    key = match[2];
-                }
-            }
+            // A page names its tab after the film or the person it shows: that title is not ours.
+            if (element.tagName === 'TITLE' && !Object.keys(this.locales).some(locale => this.read(locale, key) === element.textContent)) return;
 
             const translation = this.get(key);
-            
-            if (targetAttr) {
-                element.setAttribute(targetAttr, translation);
+
+            if (attributes) {
+                for (const name of attributes.split(',')) {
+                    if (element.getAttribute(name) !== translation) element.setAttribute(name, translation);
+                }
             } else if (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA') {
                 if (element.hasAttribute('placeholder')) {
                     element.placeholder = translation;
                 } else {
                     element.value = translation;
                 }
-            } else if (element.tagName === 'OPTION') {
-                element.textContent = translation;
-            } else {
+            } else if (element.textContent !== translation) {
                 element.textContent = translation;
             }
         });
     }
 
-    formatRelativeTime(timestamp) {
-        if (!timestamp) return '';
-        
-        const date = timestamp.toDate ? timestamp.toDate() : (timestamp.seconds ? new Date(timestamp.seconds * 1000) : new Date(timestamp));
-        const now = new Date();
-        const diffInSeconds = Math.floor((now - date) / 1000);
+    get localeTag() {
+        return this.currentLocale === 'ru' ? 'ru-RU' : 'en-US';
+    }
 
-        const isRu = this.currentLocale === 'ru';
-        
-        if (diffInSeconds < 60) {
-            return isRu ? 'Только что' : 'Just now';
-        } else if (diffInSeconds < 3600) {
-            const minutes = Math.floor(diffInSeconds / 60);
-            if (isRu) return `${minutes} мин. назад`;
-            return `${minutes} minute${minutes > 1 ? 's' : ''} ago`;
-        } else if (diffInSeconds < 86400) {
-            const hours = Math.floor(diffInSeconds / 3600);
-            if (isRu) return `${hours} ч. назад`;
-            return `${hours} hour${hours > 1 ? 's' : ''} ago`;
-        } else {
-            return date.toLocaleDateString(isRu ? 'ru-RU' : 'en-US');
-        }
+    /** «США» for US; nothing for what is not a code. */
+    countryName(code) {
+        return /^[A-Z]{2}$/.test(code || '') ? countryName(code, this.currentLocale) : '';
+    }
+
+    /**
+     * A day in words: «13 декабря 2026», “December 13, 2026”.
+     * @param {Date|{seconds: number}|string|number} value
+     * @param {{year?: 'always'|'other'|'never', month?: 'long'|'short'}} [options] - year 'other': only when it is not this one
+     */
+    formatDate(value, { year = 'always', month = 'long' } = {}) {
+        const date = toDate(value);
+        if (!date) return '';
+        // A day without a time is midnight in UTC: west of Greenwich it would become the day before.
+        const isDay = /^\d{4}-\d\d-\d\d(T00:00(:00(\.0+)?)?Z)?$/.test(value);
+        const number = isDay ? date.getUTCFullYear() : date.getFullYear();
+        const withYear = year === 'always' || (year === 'other' && number !== new Date().getFullYear());
+        return intl('DateTimeFormat', this.localeTag, {
+            day: 'numeric', month, ...(withYear && { year: 'numeric' }), ...(isDay && { timeZone: 'UTC' })
+        }).format(date).replace(/\s*г\.$/, '');
+    }
+
+    /** How long ago: «только что», «5 мин назад», «3 ч назад», «вчера», «4 дня назад»; after a week the day itself. */
+    formatRelativeTime(value) {
+        const date = toDate(value);
+        if (!date) return '';
+        const now = new Date();
+        const minutes = Math.floor((now - date) / 60000);
+        if (minutes < 1) return this.get('time.now');
+        if (minutes < 60) return this.get('time.minutes_ago').replace('{n}', minutes);
+        if (minutes < 24 * 60) return this.get('time.hours_ago').replace('{n}', Math.floor(minutes / 60));
+        const midnight = day => new Date(day.getFullYear(), day.getMonth(), day.getDate());
+        const days = Math.round((midnight(now) - midnight(date)) / DAY_MS);
+        if (days < 7) return intl('RelativeTimeFormat', this.localeTag, { numeric: 'auto' }).format(-days, 'day');
+        return this.formatDate(date, { year: 'other' });
     }
 }
 
 export const i18n = new I18n();
 export { I18n };
+
+// The markup carries the Russian texts. Anyone else reads their own as soon as this module
+// runs, not after the page's first answer from storage.
+if (typeof document !== 'undefined') {
+    i18n.restoreLanguage();
+    i18n.translatePage();
+}
 
 // Expose to window for non-module scripts
 if (typeof window !== 'undefined') {

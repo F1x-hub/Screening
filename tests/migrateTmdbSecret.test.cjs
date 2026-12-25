@@ -26,16 +26,16 @@ class FakeCollection {
   doc(id) { return new FakeDoc(this, id); }
   where(field, operator, value) {
     assert.equal(operator, "==");
-    return {
-      limit: () => ({
-        get: async () => {
-          const docs = [...this.docs.entries()]
-            .filter(([, data]) => data[field] === value)
-            .map(([id, data]) => ({ id, data: () => data }));
-          return { empty: docs.length === 0, docs };
-        },
-      }),
+    const query = {
+      limit: () => query,
+      get: async () => {
+        const docs = [...this.docs.entries()]
+          .filter(([, data]) => data[field] === value)
+          .map(([id, data]) => ({ id, data: () => data }));
+        return { empty: docs.length === 0, docs };
+      },
     };
+    return query;
   }
   async get() {
     const docs = [...this.docs.entries()].map(([id, data]) => ({ id, data: () => data }));
@@ -74,7 +74,6 @@ assert.throws(() => createMigrationReport(""), /TMDB_API_TOKEN is not configured
       return { secretName, versionName };
     },
     async accessCredential({ versionName }) { return values.get(versionName); },
-    async disableVersion() {},
     async destroyVersion() {},
     async deleteSecret() {},
   };

@@ -53,8 +53,26 @@
   that plays; during the grace an automatic run shows «Источник не отвечает. Пробуем «X»…»
   (`busy`, no buttons) instead of the error card. Chrome loads no media for a hidden page that
   has played nothing, so the lifecycle timeouts do not run while the page is hidden.
+- A frame's `load` does not prove that its site opened: Chrome's own error page fires it too. Where the
+  manifest runs the player's scripts (`carriesPlayerScripts`, or the balancer's new domain)
+  `watchIframe` gets `greets`: `ready` is the first `PLAYER_*` message (`PLAYER_FRAME_HELLO` ends the
+  cleaner's synchronous body, before `load`), and a `load` followed by 1 s of silence is
+  `provider-unreachable`. `_replaceSilentFrame` then goes to the parser's next address or fails the
+  source; only on a domain the manifest does not name it first asks for access, or registers the
+  scripts again and mounts once more. Other frames (Veoveo) keep their `load`.
+- A source that lacks the asked episode or season never plays another one under its name. The parser
+  draws `showMissingEpisode` (`unavailable`, reason `episode-unavailable`) and answers `false`; the page
+  remembers it until `restartWatchSearch` (`noteEpisodeMissing`), counts no failed start and switches
+  nothing, so the first or the picked source keeps its card. An automatic run passes such a source by and
+  says so, its end tells «no episode anywhere» from «nothing started», and «Попробовать другой источник»
+  skips it. An episode list that does not load is `showLoadFailure`, an ordinary failed start.
+- The availability check (`probeSourceAvailability`) is remembered by film and by what the film is looked
+  for with (`sourceQuery`: titles, year, type, TMDB number). Other data ask again: parsers answer the
+  same questions from memory, found sources stay in the list, and whoever waits gets the later verdict.
 - Watch start: `resolveWatchSource` starts as soon as no pending source could outrank the best one
-  found, at most 2.5 s after the first source is found and 10 s in all. With the availability
+  found, at most 2.5 s after the first source is found and 10 s in all; each answer wakes it
+  (`onSourceAnswer`). The window opens before the position is read, and closing it ends the press
+  (`watchActivationPending`): nothing starts behind the page, and «Смотреть» works again at once. With the availability
   check already running, a cold `handleWatchClick` does not also wait for
   `startProgressiveSourceDiscovery().firstSources` (it fills the list in the background), and
   `probeOne` asks both titles at once. No source ends in `showNoWatchSource`, never in a
@@ -111,7 +129,9 @@
   reach a provider's `search()`. Seasonvar preloads go through `cachedSearch()` and its bounded
   caches, so overlapping work makes one physical request; it resolves the page of the selected
   season (`effectiveSeasonUrl`) and publishes `SEASONVAR_PLAYBACK_STATE` instead of the cleaner
-  reading its DOM. KinoGo must not substitute a trailer for a missing film.
+  reading its DOM. Its list has no years, so other words after a title mean another show, unless they are
+  the name of one of the show's seasons (`seasonNames` of `bestMatchOptions()`, a part of the cache key).
+  KinoGo must not substitute a trailer for a missing film.
 - Search outcomes (`cachedSearch`): `null` from `search()` is "no such title" and is cached
   3 min (`PARSER_SEARCH_MISS_TTL_MS`, not while `accessRequired`); a thrown error is a broken
   provider, never cached, and written to `PlayerMetrics` as `searchFail` with a reason
@@ -122,7 +142,7 @@
   health counts `searchFail` as a failed attempt. Every Movie Details caller passes the same
   search options (`mediaType`, `kinopoiskId`, `seasonNumber`, `altName`; `searchBestMatch` where
   a parser has it) so they share one entry.
-- Parsers with `persistentSearchTTL` (Ex-FS, AnimeGo, Seasonvar, HDRezka: 12 h) keep found pages
+- Parsers with `persistentSearchTTL` (Ex-FS, AnimeGo, Seasonvar: 12 h) keep found pages
   in `chrome.storage.local` `parserSearchCacheV1:<id>` (newest 150, keyed by the search cache
   key), only plain labels and the page address (`toStoredSearchResult`: no token, signature or
   expiry parameters); a stored result is used only before `clearCache()` on that page, and a
@@ -142,9 +162,7 @@
   failed domain, asks the same path of at most five `.ws` domains, hosts the sites printed
   (`noteHost`, `learned`) first; the first VenomPlayer page for its own host becomes current.
   A failed domain is never taken back from the script, nothing is rewritten onto it, and while the
-  current one is failed a printed address on another known domain is kept and adopted. Every
-  balancer frame greets the page (`PLAYER_FRAME_HELLO`); silence remounts it once, then the next
-  source takes over.
+  current one is failed a printed address on another known domain is kept and adopted.
 - Sources asked by Kinopoisk ID: `KpBalancerParser` registers `collaps` (the same Venom balancer,
   `/embed/kp/<id>`, no token), `alloha` and `veoveo`; `KpBalancerAdapter` serves all three. The ID
   reaches a parser as `options.kinopoiskId` from every Movie Details search, their search cache is
@@ -162,11 +180,13 @@
   at most once a day, and takes only hosts the manifest already covers. That aggregator's network
   (kinopoisk.cx, troutcdn, linkpp) blocks an address for about half an hour after one request
   that does not look like a browser's: never reach it from a test, a script or a server.
-- Provider players never adapt: `provider-ad-guard.js` makes Venom start at its highest quality,
+- Provider players never adapt by themselves: `provider-ad-guard.js` makes Venom start at its highest quality,
   seeds Allplay's saved one, puts Cinemar's PlayerJS (page `Hls`, hooked on `attachMedia` above
   the preview bridge's accessor) on its highest level, disables WebRTC, and lowers a step on
-  stalls (its `watchStalls`, the same ladder as `HlsPlaybackFactory.watchStalls`; Venom's film
-  counts also inside the cleaner's `.native-player-wrapper`, outside Venom's container). At the
+  stalls (its `watchStalls` and `qualityLadder`, the rules of `HlsPlaybackFactory`, up again too when the
+  measured speed holds the better one; an unknown bitrate or speed is never climbed to, and a
+  `loadstart` begins the counts anew; Venom's film counts also inside the cleaner's
+  `.native-player-wrapper`, outside Venom's container). At the
   lowest or a chosen quality a lasting stall dispatches `movie-extension-playback-stalled` on the
   document; `player-cleaner` answers it with `PLAYER_PLAYBACK_FAILED` (`playback-stalled`, once
   per start), and the page continues on the next source. A quality the viewer pressed (Venom's own key, `movieExtension_qualityChosen` for

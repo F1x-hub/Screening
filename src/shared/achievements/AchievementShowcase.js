@@ -43,7 +43,7 @@ export function renderShowcase(container, stored, { isOwn, uid, i18n }) {
             const name = t(`items.${textKey(def)}.name`, { year: yearLabel(def) });
             // The name may wrap or shorten; the tier keeps a line of its own. The badge is decorative.
             const level = def.oneOff ? '' : `<span class="profile-achievements__tier">${escape(t('tier_of', { n: ROMAN[tier - 1], m: ROMAN[def.tiers.length - 1] }))}</span>`;
-            return `<a class="profile-achievements__item" href="${href}">${renderBadge(def, tier, { label: false })}<span class="profile-achievements__name">${escape(name)}</span>${level}</a>`;
+            return `<a class="profile-achievements__item" data-press="lively" href="${href}">${renderBadge(def, tier, { label: false })}<span class="profile-achievements__name">${escape(name)}</span>${level}</a>`;
         }).join('')}</div>` : `<p class="taste-empty">${escape(t(isOwn ? 'showcase_empty_own' : 'showcase_empty_other'))}</p>`}`;
     // Every badge drawing numbers its clip paths anew.
     setMarkup(container, html, html.replace(/\bach\d+/g, 'ach'));

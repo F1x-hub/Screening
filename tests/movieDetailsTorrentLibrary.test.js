@@ -13,28 +13,25 @@ const movieDetailsSource = readMovieDetailsSource();
 // Torrent workspace methods are installed onto MovieDetailsManager from TorrentSourcePanel.js.
 const torrentPanelSource = fs.readFileSync(path.join(root, 'src/pages/movie-details/TorrentSourcePanel.js'), 'utf8');
 const source = `${movieDetailsSource}\n${torrentPanelSource}`;
-assert.match(source, /ensureTorrentPlaybackStatusMarkup/);
-assert.match(source, /data-status-available/);
-assert.match(source, /Доступно для просмотра/);
-assert.match(source, /durationchange/);
 assert.match(source, /AbortController/);
 assert.match(source, /torrentDownloadAbortController/);
 assert.match(source, /torrentProgressAbortController/);
 const html = fs.readFileSync(path.join(root, 'src/pages/movie-details/movie-details.html'), 'utf8');
 const htmlDom = new JSDOM(html);
 const panel = htmlDom.window.document.querySelector('#torrentSourcePanel');
-const playbackStatus = htmlDom.window.document.querySelector('#torrentPlaybackStatus');
-assert.equal(htmlDom.window.document.querySelectorAll('#torrentPlaybackStatus').length, 1);
-assert.equal(playbackStatus?.parentElement, panel);
-assert.equal(panel?.querySelectorAll('.torrent-playback-status').length, 1);
 assert.ok(panel?.querySelector('#torrentSourcesPane'));
-const executableSource = `${torrentPanelSource}
+// The film page hands repaintRows() to its method groups, which are classic scripts.
+const repaintSource = fs.readFileSync(path.join(root, 'src/shared/utils/repaint.js'), 'utf8').replace(/^export /gm, '');
+const executableSource = `${repaintSource}
+${torrentPanelSource}
 ${readMovieDetailsFiles()
     .map(file => file.source.replace(/^import .*?;\r?\n/gm, ''))
     .join('\n')}
 this.__MovieDetailsManager = MovieDetailsManager;`;
 const context = vm.createContext({
     console,
+    Utils: require('../src/shared/utils/Utils.js'),
+    i18n: require('./helpers/i18n.cjs').loadI18n('ru'),
     document: { addEventListener() {} },
     window: {},
     URLSearchParams,
@@ -44,6 +41,7 @@ const context = vm.createContext({
     clearTimeout,
     AbortController
 });
+vm.runInContext(fs.readFileSync(path.join(root, 'src/shared/services/player/PlayerLocale.js'), 'utf8'), context);
 vm.runInContext(executableSource, context, { filename: 'movie-details.js' });
 
 const manager = Object.create(context.__MovieDetailsManager.prototype);
@@ -62,16 +60,6 @@ restoredTorrent.elements = { videoContainer: { querySelector: () => ({ paused: f
 assert.equal(restoredTorrent.togglePlayPause('http://127.0.0.1:3000/session'), true);
 assert.equal(pausedTorrentVideo, true, 'pausing preserves the mounted torrent video');
 
-const blockedTorrent = Object.create(context.__MovieDetailsManager.prototype);
-blockedTorrent.mediaPlayerReady = false;
-let blockedPickerOpened = false;
-blockedTorrent.openTorrentPicker = async () => { blockedPickerOpened = true; return true; };
-assert.equal(
-    await blockedTorrent.changeVideoSource('mediaplayer:torrent'),
-    false,
-    'torrent source cannot open before MediaPlayer readiness'
-);
-assert.equal(blockedPickerOpened, false);
 manager.torrentQualityFilter = 'all';
 manager.torrentLanguageFilter = 'all';
 manager.torrentSort = 'recommended';
@@ -210,7 +198,6 @@ assert.deepEqual(
 const renderDom = new JSDOM(`
     <section id="torrentSourcePanel">
         <div id="torrentSourceStatus"></div>
-        <section id="torrentPlaybackStatus" hidden></section>
         <section id="torrentDownloadLibrary" hidden>
             <div id="torrentDownloadList" role="list"></div>
         </section>
@@ -229,6 +216,9 @@ const renderDom = new JSDOM(`
     </section>
 `);
 context.document = renderDom.window.document;
+context.Node = renderDom.window.Node;
+// jsdom has no moveBefore; it differs from insertBefore only in what a browser keeps.
+renderDom.window.Element.prototype.moveBefore = renderDom.window.Node.prototype.insertBefore;
 manager.elements = {
     torrentSourcePanel: renderDom.window.document.querySelector('#torrentSourcePanel'),
     torrentSourcesPane: renderDom.window.document.querySelector('#torrentSourcesPane'),
@@ -239,7 +229,6 @@ manager.elements = {
     torrentSourceControls: renderDom.window.document.querySelector('#torrentSourceControls'),
     torrentSourceLanguageFilter: renderDom.window.document.querySelector('#torrentSourceLanguageFilter'),
     torrentSourceStatus: renderDom.window.document.querySelector('#torrentSourceStatus'),
-    torrentPlaybackStatus: renderDom.window.document.querySelector('#torrentPlaybackStatus'),
     torrentDownloadLibrary: renderDom.window.document.querySelector('#torrentDownloadLibrary'),
     torrentDownloadList: renderDom.window.document.querySelector('#torrentDownloadList')
 };
@@ -268,6 +257,14 @@ manager.renderTorrentSources(manager.torrentSources);
     assert.ok(list.querySelector('.torrent-pick--best .torrent-pick__watch[data-source-id]'), 'each card starts its release');
     assert.equal(list.querySelector('[data-torrent-view="all"]').textContent, 'Все раздачи (21) ›');
 }
+// «Экономно» is offered only while no other card takes less space.
+{
+    const release = (sourceId, quality, gigabytes, seeders) => ({ sourceId, title: `${sourceId} ${quality}`, seeders, sizeBytes: gigabytes * 1024 ** 3 });
+    const kinds = sources => Array.from(manager.getTorrentPicks(sources), pick => `${pick.kind} ${pick.source.sourceId}`);
+    const two = [release('sharp', '2160p', 20, 900), release('light', '1080p', 2, 400)];
+    assert.deepEqual(kinds([...two, release('middle', '1080p', 3, 90)]), ['fast light', 'best sharp']);
+    assert.deepEqual(kinds([...two, release('tiny', '1080p', 1, 90)]), ['fast light', 'best sharp', 'small tiny']);
+}
 manager.setTorrentPanelView('all');
 assert.equal(manager.elements.torrentSourcePanel.dataset.view, 'all');
 assert.equal(manager.elements.torrentSourcePanel.dataset.hasPicks, 'true', '«Назад» leads back to the cards');
@@ -286,6 +283,22 @@ assert.match(headlineCard.querySelector('.torrent-source-card__meta').textConten
 assert.equal(headlineCard.querySelector('.torrent-source-card__seeds').textContent, '10');
 assert.equal(headlineCard.title, headlineCard.querySelector('.torrent-source-card__title').textContent, 'the full release name stays reachable');
 assert.equal(headlineCard.querySelector('.torrent-source-card__badge')?.textContent, 'Рекомендуем');
+assert.equal(headlineCard.querySelector('.torrent-source-card__square').textContent, '1080', 'the square names the picture without its letter');
+{
+    // A search draws the list several times a second: the release under the pointer must stay the same button.
+    const list = manager.elements.torrentSourceList;
+    const pressed = list.querySelector('[data-source-id="source-3"]');
+    pressed.focus();
+    manager.renderTorrentSources([
+        { sourceId: 'late', title: 'Late 2160p', quality: '2160p', provider: 'test', seeders: 40, sizeBytes: 9_000 },
+        ...manager.torrentSources
+    ]);
+    assert.equal(list.children.length, 22);
+    assert.equal(list.querySelector('[data-source-id]').dataset.sourceId, 'late', 'a better release still comes first');
+    assert.equal(list.querySelector('[data-source-id="source-3"]'), pressed);
+    assert.equal(renderDom.window.document.activeElement, pressed);
+    manager.renderTorrentSources(manager.torrentSources);
+}
 assert.deepEqual(
     { ...manager.getTorrentSourceHeadline({ qualityDetails: { score: 1, resolution: 2160, label: '2160p · BDRip · HEVC' } }) },
     { lead: '4K', detail: 'BDRip · HEVC' }
@@ -396,8 +409,6 @@ assert.match(staleDownloadCard?.querySelector('.torrent-download-card__meta')?.t
 assert.doesNotMatch(staleDownloadCard?.querySelector('.torrent-download-card__meta')?.textContent || '', /\/s/);
 manager.torrentServiceHealth = 'healthy';
 manager.torrentPlaybackSession = { sessionId: 'session-1' };
-manager.torrentHasPlaybackSnapshot = true;
-manager.torrentPlaybackAvailableDurationSeconds = 999;
 manager.renderTorrentPlaybackStatus({
     state: 'downloading',
     progress: 0.4,
@@ -407,11 +418,60 @@ manager.renderTorrentPlaybackStatus({
     playback: { state: 'failed', message: 'Поток временно недоступен.' }
 });
 assert.equal(manager.getTorrentWorkspaceState(manager.latestTorrentPlaybackProgress), 'playback-error');
-assert.equal(manager.elements.torrentPlaybackStatus.hidden, true);
 assert.equal(manager.elements.torrentDownloadList.querySelectorAll('.torrent-download-card').length, 1);
 const playbackSummary = manager.elements.torrentDownloadList.querySelector('.torrent-download-card__playback');
 assert.match(playbackSummary.textContent, /просмотр/i);
 assert.match(playbackSummary.textContent, /загрузка продолжается/i);
+
+// Progress comes every 2.5 seconds; the buttons of a copy stay the same elements meanwhile.
+{
+    const list = manager.elements.torrentDownloadList;
+    const button = action => list.querySelector(`[data-download-action="${action}"]`);
+    const active = renderDom.window.document;
+    manager.torrentActiveContext = null;
+    manager.torrentPlaybackSession = null;
+    manager.torrentRequestId = 1;
+    manager.torrentDownloadRequestToken = 0;
+    manager.torrentDownloadRequestActive = false;
+    manager.isTorrentRequestCurrent = () => true;
+    manager.updateTorrentDownloadRecord({ id: 'download-1', status: 'downloading', progress: 0.4, downloadedBytes: 1_600, totalBytes: 4_000 });
+    const [pause, remove] = [button('pause'), button('delete')];
+    pause.focus();
+    manager.updateTorrentDownloadRecord({ id: 'download-1', progress: 0.5, downloadedBytes: 2_000 });
+    assert.match(list.querySelector('.torrent-download-card__meta').textContent, /2,0 КБ из/);
+    assert.equal(button('pause'), pause);
+    assert.equal(active.activeElement, pause);
+
+    // A pause: shown as being done, a second press sends nothing, and a list asked for earlier is not believed.
+    let answerPause;
+    let answerList;
+    const sent = [];
+    const lists = [new Promise(resolve => { answerList = resolve; }), Promise.resolve([])];
+    manager.mediaPlayerService = {
+        pauseDownload: id => { sent.push(id); return new Promise(resolve => { answerPause = resolve; }); },
+        listDownloads: () => lists.shift()
+    };
+    const older = manager.refreshTorrentDownloads(manager.selectedMovie, 1);
+    const pausing = manager.pauseSavedTorrent('download-1');
+    assert.equal(pause.getAttribute('aria-busy'), 'true');
+    assert.equal(await manager.pauseSavedTorrent('download-1'), false);
+    assert.deepEqual(sent, ['download-1']);
+    const paused = { ...manager.torrentDownloads[0], status: 'paused' };
+    lists[0] = Promise.resolve([paused]);
+    answerPause(paused);
+    assert.equal(await pausing, true);
+    answerList([{ ...paused, status: 'downloading' }]);
+    assert.equal(await older, false);
+    assert.equal(manager.torrentDownloads[0].status, 'paused');
+    assert.equal(button('resume'), pause, '«Пауза» becomes «Продолжить» in its place, with the focus');
+    assert.equal(list.querySelector('.torrent-download-card__meta').textContent, '2,0 КБ из 3,9 КБ', 'nothing is said of speed and time left');
+    assert.equal(active.activeElement, pause);
+    assert.equal(pause.hasAttribute('aria-busy'), false);
+    assert.equal(button('delete'), remove);
+    assert.equal(lists.length, 0, 'the list is asked for again after the change');
+    delete manager.isTorrentRequestCurrent;
+    delete manager.mediaPlayerService;
+}
 
 assert.equal(manager.getTorrentWorkspaceState({ state: 'error', playback: { state: 'complete' } }), 'error');
 assert.equal(manager.getTorrentWorkspaceState({ state: 'downloading', playback: { state: 'failed' } }), 'playback-error');
@@ -609,12 +669,14 @@ assert.equal(monitorRequestAborted, true);
     deleting.getMatchingTorrentDownloads = () => [];
     deleting.setTorrentSourceStatus = () => {};
     deleting.revokeTorrentPlaybackSession = async () => { calls.push('revoke'); deleting.torrentPlaybackSession = null; };
+    deleting.unmountActivePlayer = () => { calls.push('unmount'); };
+    deleting.getPlayerSurface = () => ({ clear: () => { calls.push('clear'); } });
     deleting.mediaPlayerService = { deleteDownload: async id => { calls.push(`delete:${id}`); } };
     assert.equal(await deleting.deleteSavedTorrent('other'), true);
     assert.deepEqual(Array.from(calls), ['delete:other'], 'another download leaves the player alone');
     calls.length = 0;
     assert.equal(await deleting.deleteSavedTorrent('playing'), true);
-    assert.deepEqual(Array.from(calls), ['revoke', 'delete:playing'], 'the player closes before its file is removed');
+    assert.deepEqual(Array.from(calls), ['revoke', 'unmount', 'clear', 'delete:playing'], 'the player closes before its file is removed');
 }
 
 const emptyResultStatus = async searchState => {
@@ -623,6 +685,7 @@ const emptyResultStatus = async searchState => {
     statusManager.mediaPlayerService = { listDownloads: async () => [] };
     statusManager.selectedMovie = monitoredMovie;
     statusManager.torrentRequestId = 1;
+    statusManager.torrentDownloadRequestToken = 0;
     statusManager.torrentSources = [];
     statusManager.torrentSearchJobId = null;
     statusManager.torrentSearchState = searchState;

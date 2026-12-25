@@ -20,10 +20,11 @@ function harness() {
     const video = window.document.querySelector('video');
     Object.defineProperty(video, 'duration', { value: 120 }); video.currentTime = 40;
     let plays = 0;
+    const rates = [];
     video.play = () => { plays++; return Promise.resolve(); }; video.pause = () => {};
-    hooks.bindPlayerAccessibility({ container: window.document.getElementById('root'), getVideo: () => video, scope, slider: window.document.getElementById('slider') });
+    hooks.bindPlayerAccessibility({ container: window.document.getElementById('root'), getVideo: () => video, scope, slider: window.document.getElementById('slider'), changeRate: direction => rates.push(direction) });
     const key = (value, target = window.document.body) => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
-    return { dom, window, video, scope, key, actions, plays: () => plays };
+    return { dom, window, video, scope, key, actions, rates, plays: () => plays };
 }
 test('one shortcut authority uses exact deltas and respects editable/menu focus', () => {
     const h = harness();
@@ -33,7 +34,7 @@ test('one shortcut authority uses exact deltas and respects editable/menu focus'
     assert.equal(h.video.currentTime, 35);
     h.key('k'); assert.equal(h.plays(), 1);
     h.key('m'); assert.equal(h.video.muted, true);
-    h.key('>'); assert.equal(h.video.playbackRate, 1.25);
+    h.key('>'); h.key('<'); assert.deepEqual(h.rates, [1, -1]);
     h.scope.dispose(); h.key('l'); assert.equal(h.video.currentTime, 35);
     h.dom.window.close();
 });

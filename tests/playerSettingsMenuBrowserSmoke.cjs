@@ -69,7 +69,7 @@ async function main() {
                 await page.screenshot({ path: path.join(out, `diagnostics-${theme}-${width}.png`) });
                 await menu.getByRole('menuitem', { name: 'Диагностика', exact: true }).click();
                 await page.locator('.player-diagnostics-dialog[open]').waitFor();
-                assert.equal(await menu.isVisible(), false);
+                await menu.waitFor({ state: 'hidden' });
                 await page.locator('[data-action="close"]').click();
                 assert.equal(await page.locator('.player-settings-button').evaluate(node => node === document.activeElement), true);
                 await page.evaluate(() => {

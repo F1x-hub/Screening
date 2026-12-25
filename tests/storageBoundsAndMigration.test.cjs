@@ -113,6 +113,99 @@ async function run() {
         assert.equal(mockLS.getItem('kp_movie_99'), null, 'new movies are not written to synchronous localStorage');
         assert.equal(mockLS.getItem('movieExtensionLanguage'), 'ru', 'non-cache localStorage keys preserved');
 
+        // Cards of a list: only the fields a card shows, in one read; a film without a title in the
+        // database is taken from this browser. Nothing is added to the film cache.
+        globalThis.KINOPOISK_CONFIG = { CACHE_DURATION: 86400000 };
+        const films = createMockChromeStorage({ local_movie_cache_2: { name: 'Из памяти', lastUpdated: new Date().toISOString() } });
+        globalThis.chrome = { storage: { local: films } };
+        const asked = [];
+        const read = new Map([['1', { name: 'Дюна', year: 2021 }], ['2', { ratingsCount: 3 }], ['3', null]]);
+        const lists = new MovieCacheService({ db: null, async readFields(...args) { asked.push(args); return read; } });
+        const cards = await lists.getFilmCards([1, '2', 3, 1], ['avgRating']);
+        assert.deepEqual([Object.keys(cards), cards[1], cards[2].name], [['1', '2'], { name: 'Дюна', year: 2021 }, 'Из памяти']);
+        assert.deepEqual(asked, [['movies', ['1', '2', '3'], [...MovieCacheService.CARD_FIELDS, 'avgRating']]]);
+        assert.equal(films.store.local_movie_cache_1, undefined);
+        lists.firebaseManager = { async readFields() { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
+        await assert.rejects(lists.getFilmCards([1]), { code: 'unavailable' }, 'no answer is not «no such films»');
+
+        // The films of a whole rating history: a compact copy serves for a month, the community's figures for
+        // 12 hours, and every part read is kept.
+        {
+            const DAY = 24 * 60 * 60 * 1000;
+            const person = (id, enProfession) => ({ id, name: `Имя ${id}`, enName: '', photo: `https://x/${id}.jpg`, profession: 'роль', enProfession });
+            const film = (id, more = {}) => ({ name: `Фильм ${id}`, year: 2000 + id, ratingsSum: 8, ratingsCount: 1, ...more });
+            const shared = {
+                1: film(1, { persons: [person(90, 'director'), ...Array.from({ length: 12 }, (_, index) => person(index + 1, 'ACTOR')), person(91, 'writer'), null] }),
+                2: film(2), 3: film(3, { ratingsSum: 27, ratingsCount: 3 }), 4: { ratingsSum: 8, ratingsCount: 1 }, 6: film(6)
+            };
+            const kept = (id, days, more) => ({ fetchedAt: Date.now() - days * DAY, movie: { ...film(id), name: `Копия ${id}` }, ...more });
+            const local = createMockChromeStorage({
+                slim_movie_2: kept(2, 31),
+                slim_movie_3: kept(3, 29),
+                slim_movie_6: kept(6, 29, { communityAt: Date.now() - 1000 }),
+                local_movie_cache_5: { name: 'Из памяти', lastUpdated: new Date().toISOString() }
+            });
+            globalThis.chrome = { storage: { local } };
+            const reads = [];
+            const library = new MovieCacheService({
+                db: null,
+                async readFields(collection, ids, fields) {
+                    if (ids.length) reads.push([ids.join(), fields.includes('persons')]);
+                    return new Map(ids.map(id => [id, shared[id] ? Object.fromEntries(Object.entries(shared[id]).filter(([name]) => fields.includes(name))) : null]));
+                }
+            });
+            const found = await library.getLibraryFilms([1, 2, 3, 4, 5, 6, '1'], { withCommunity: true });
+            assert.deepEqual(reads, [['1,2,4,5', true], ['3', false]]);
+            assert.deepEqual(Object.values(found).map(({ id, name }) => [id, name]), [
+                ['1', 'Фильм 1'], ['2', 'Фильм 2'], ['3', 'Копия 3'], [undefined, 'Из памяти'], ['6', 'Копия 6']
+            ], 'a film without a title is left out');
+            assert.deepEqual([found[3].ratingsSum, found[3].ratingsCount, found[6].ratingsCount], [27, 3, 1]);
+            const { persons } = found[1];
+            assert.deepEqual([persons.length, persons[0].name, persons[10].name, persons[11]], [13, 'Имя 90', 'Имя 10', { id: 11, enProfession: 'actor' }]);
+            await new Promise(resolve => setTimeout(resolve));
+            assert.deepEqual(local.store.slim_movie_index_v1.toSorted(), ['slim_movie_1', 'slim_movie_2', 'slim_movie_3']);
+            assert.equal(local.store.slim_movie_4, undefined, 'a film without a title is not kept as if it were known');
+
+            reads.length = 0;
+            await library.getLibraryFilms([1, 2, 3], { withCommunity: true });
+            assert.deepEqual(reads, [], 'the next visit asks for nothing');
+            local.store.slim_movie_2.fetchedAt = 0;
+            assert.deepEqual(Object.keys(await library.getLibraryFilms([1, 2, 7], { onlyKept: true })), ['1', '2']);
+            assert.deepEqual(reads, [], 'what this browser keeps, whatever its age');
+            library.firebaseManager = { async readFields() { throw Object.assign(new Error('offline'), { code: 'unavailable' }); } };
+            local.store.slim_movie_2.fetchedAt = 0;
+            const warn = console.warn;
+            console.warn = () => {};
+            assert.deepEqual(Object.keys(await library.getLibraryFilms([1, 2, 7])), ['1', '2'], 'a silent database leaves the old copies');
+            console.warn = warn;
+            globalThis.chrome = { storage: { local: films } };
+        }
+
+        // A rated film stays in this browser when the shared database refuses it or does not answer.
+        globalThis.firebase = { firestore: { FieldValue: { serverTimestamp: () => 'now' } } };
+        const refused = Object.assign(new Error('refused'), { code: 'permission-denied' });
+        const shared = (get, set) => ({ collection: () => ({ doc: () => ({ get, set }) }) });
+        const rated = async () => ({ exists: true, data: () => ({ hasCommunityRating: true, posterUrl: 'https://x/p.jpg' }) });
+        const warn = console.warn;
+        console.warn = () => {};
+        await new MovieCacheService({ db: shared(rated, async () => { throw refused; }) }).cacheMovie({ kinopoiskId: 7, name: 'Оценённый' });
+        await new MovieCacheService({ db: shared(async () => { throw refused; }, () => assert.fail('nothing is known of the shared copy')) }).cacheMovie({ kinopoiskId: 8, name: 'Без базы' }, true);
+        console.warn = warn;
+        assert.deepEqual([films.store.local_movie_cache_7.name, films.store.local_movie_cache_7.posterUrl], ['Оценённый', 'https://x/p.jpg']);
+        assert.equal(films.store.local_movie_cache_8.name, 'Без базы');
+
+        // A film rated from a list comes without its cast and must not replace a full copy.
+        const open = shared(rated, async () => {});
+        const full = { name: 'Полный', persons: [{ name: 'Актёр' }], lastRatingsParsedAt: 5, votes: { kp: 900 } };
+        films.store.local_movie_cache_9 = full;
+        await new MovieCacheService({ db: open }).cacheMovie({ kinopoiskId: 9, name: 'С карточки' }, true);
+        assert.deepEqual(films.store.local_movie_cache_9, full);
+        await new MovieCacheService({ db: open }).cacheMovie({ kinopoiskId: 9, name: 'Свежий', persons: [{ name: 'Актёр' }] }, true);
+        const { name, lastRatingsParsedAt, votes } = films.store.local_movie_cache_9;
+        assert.deepEqual([name, lastRatingsParsedAt, votes], ['Свежий', 5, { kp: 900 }], 'a full film replaces it, the parsed scores stay');
+        delete globalThis.firebase;
+        delete globalThis.KINOPOISK_CONFIG;
+
         // 3. IdMappingService.pruneMappingCache protects manual/verified entries while capping automatic ones
         const rawMap = {
             'movie:1': { kpId: 10, source: 'manual_verified_override', updatedAt: 1 },

@@ -94,3 +94,118 @@ test('an in-place episode change in an open player resets the position too', asy
     await controller.flushProgress({ force: true });
     assert.deepEqual([last().episode, last().timestamp], ['5 серия', 0]);
 });
+
+const FILM = { kinopoiskId: 301, title: 'Матрица', mediaType: 'movie' };
+
+/** A native video the controller follows itself (a torrent, AnimeGo, DreamCast). */
+function followedVideo({ duration = 1500 } = {}) {
+    const { controller, saves, last } = harness();
+    const video = Object.assign(new EventTarget(), { currentTime: 0, duration, paused: false, isConnected: true });
+    const adapter = {
+        id: 'local', label: 'Local', canHandle: () => true, getProgressConfidence: () => 'RELIABLE',
+        supportsTimestampResume: () => true, supportsEnded: () => true
+    };
+    controller.registerAdapter(adapter);
+    const at = time => { video.currentTime = time; video.dispatchEvent(new Event('timeupdate')); };
+    const load = () => video.dispatchEvent(new Event('loadedmetadata'));
+    return { controller, saves, last, video, at, load };
+}
+
+test('a video followed here stays reliable beside the cleaner\'s own reports about it', () => {
+    const { controller, saves, video, at } = followedVideo();
+    controller.setSelection({ ...SERIES, episodeNumber: 2, providerId: 'local', source: 'RESUME' });
+    assert.equal(controller.attachExternalVideo(video, { providerId: 'local' }), true);
+    at(700);
+    controller.handleProgressUpdate({ season: '1 сезон', episode: '2 серия', timestamp: 700, movieId: 412344 });
+    assert.equal(controller.getRuntimeState().progressConfidence, 'RELIABLE');
+    at(1400);
+    assert.equal(saves.at(-1).completed, true, 'the report took the certainty away, and the episode was never marked watched');
+    video.isConnected = false;
+    controller.handleProgressUpdate({ season: '1 сезон', episode: '2 серия', timestamp: 90, movieId: 412344 });
+    assert.equal(saves.at(-1).timestamp, 90, 'a video that has left the page has no say');
+});
+
+test('a film opened at a saved place keeps it until the source gets there', () => {
+    const { controller, saves, last } = harness();
+    controller.setSelection({ ...FILM, initialTimestamp: 2400, providerId: 'kinogo' });
+    controller.handleProgressUpdate({ timestamp: 8, movieId: 301 });
+    controller.flushProgress({ force: true });
+    assert.equal(saves.length, 0, 'the seconds before the jump replaced 40 minutes');
+    assert.equal(controller.getSelection().initialTimestamp, 2400);
+    controller.handleProgressUpdate({ timestamp: 2395, movieId: 301 });
+    assert.equal(last().timestamp, 2395);
+    controller.handleProgressUpdate({ timestamp: 5, movieId: 301 });
+    assert.equal(last().timestamp, 5, 'from there on every place is the viewer\'s, the beginning too');
+});
+
+test('a source that never goes to the saved place is believed after 20 seconds', () => {
+    const { controller, last } = harness();
+    controller.setSelection({ ...FILM, initialTimestamp: 2400, providerId: 'exfs' });
+    controller.handleProgressUpdate({ timestamp: 21, movieId: 301 });
+    assert.equal(last().timestamp, 21);
+    assert.equal(controller.getSelection().initialTimestamp, 21);
+});
+
+test('another source goes on from where the viewer is, a film\'s too', () => {
+    const { controller, saves } = harness();
+    controller.setSelection({ ...FILM, initialTimestamp: 600, providerId: 'kinogo' });
+    controller.handleProgressUpdate({ timestamp: 3120.8, movieId: 301 });
+    controller.updateSelection({ providerId: 'exfs', source: 'PROVIDER_SWITCH' });
+    assert.equal(controller.getSelection().initialTimestamp, 3120);
+    controller.handleProgressUpdate({ timestamp: 2, movieId: 301 });
+    assert.equal(controller.getSelection().initialTimestamp, 3120, 'the new source has not got there yet');
+    assert.ok(saves.every(save => save.timestamp > 600));
+});
+
+test('closing keeps the place, and writes nothing for a film that has not begun', () => {
+    const { controller, saves } = harness();
+    controller.setSelection({ ...FILM, providerId: 'kinogo' });
+    controller.updateRuntimeState({ progressConfidence: 'PARTIAL', mediaIdentity: { kinopoiskId: 301, seasonNumber: null, episodeNumber: null } });
+    controller.close();
+    assert.equal(saves.length, 0, 'a 0 took the place of the position in the account');
+
+    controller.setSelection({ ...FILM, providerId: 'kinogo' });
+    controller.setActiveProvider('kinogo');
+    controller.handleProgressUpdate({ timestamp: 1500, movieId: 301 });
+    controller.close();
+    assert.equal(controller.getSelection().initialTimestamp, 1500);
+    assert.equal(controller.getActiveProvider(), null, 'nothing plays after it: the next choice opens a player anew');
+});
+
+test('a report\'s length is kept with what it was measured on', () => {
+    const { controller, last } = harness();
+    controller.setSelection({ ...SERIES, episodeNumber: 1, source: 'HERO_WATCH', providerId: null });
+    controller.handleProgressUpdate({ season: 1, episode: 1, timestamp: 100, duration: 2600, movieId: 412344 });
+    assert.equal(last().duration, 2600);
+    controller.handleProgressUpdate({ season: 1, episode: 1, timestamp: 130, movieId: 412344 });
+    assert.equal(last().duration, 2600, 'the same episode');
+    controller.handleProgressUpdate({ season: 1, episode: 2, timestamp: 30, movieId: 412344 });
+    assert.equal(last().episode, '2 серия');
+    assert.equal(last().duration, undefined, 'the next one has not said its own');
+});
+
+test('a video attached again half-way goes on from its place', () => {
+    const { controller, video, at, load } = followedVideo();
+    controller.setSelection({ ...SERIES, episodeNumber: 2, providerId: 'local', source: 'RESUME', initialTimestamp: 300 });
+    controller.attachExternalVideo(video, { providerId: 'local' });
+    load();
+    assert.equal(video.currentTime, 300);
+    at(900);
+    controller.attachExternalVideo(video, { providerId: 'local' });
+    video.currentTime = 0; // another dub loads its own file
+    load();
+    assert.equal(video.currentTime, 900, 'it went back to where the player was opened');
+});
+
+test('playing on after the end stops the countdown', () => {
+    const { controller, video } = followedVideo();
+    controller.setSelection({ ...SERIES, episodeNumber: 2, providerId: 'local', source: 'RESUME' });
+    controller.attachExternalVideo(video, { providerId: 'local' });
+    let cancelled = 0;
+    controller.subscribeCancelAutoNext(() => { cancelled += 1; });
+    video.dispatchEvent(new Event('play'));
+    assert.equal(cancelled, 0);
+    video.dispatchEvent(new Event('ended'));
+    video.dispatchEvent(new Event('play'));
+    assert.equal(cancelled, 1);
+});

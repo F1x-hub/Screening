@@ -8,6 +8,7 @@ const DOCUMENT_ID = '__name__';
 global.firebase = { firestore: { FieldPath: { documentId: () => DOCUMENT_ID } } };
 
 const RatingService = require('../src/shared/services/RatingService');
+const lightReads = require('./helpers/lightReads.cjs');
 const MovieCacheService = require('../src/shared/services/MovieCacheService');
 
 // Minimal in-memory Firestore: supports where('==' | 'in') chains and get().
@@ -19,24 +20,23 @@ function createFakeDb(collections) {
         if (op === 'in') return value.includes(actual);
         throw new Error(`Unsupported operator ${op}`);
     };
-    const makeQuery = (name, filters, orders = []) => ({
-        where: (field, op, value) => makeQuery(name, [...filters, [field, op, value]], orders),
-        orderBy: (field, direction) => makeQuery(name, filters, [...orders, [field, direction]]),
-        limit: () => makeQuery(name, filters, orders),
-        startAfter: () => makeQuery(name, filters, orders),
+    const makeQuery = (name, filters, orders = [], limit = undefined) => ({
+        where: (field, op, value) => makeQuery(name, [...filters, [field, op, value]], orders, limit),
+        orderBy: (field, direction) => makeQuery(name, filters, [...orders, [field, direction]], limit),
+        limit: count => makeQuery(name, filters, orders, count),
+        startAfter: () => makeQuery(name, filters, orders, limit),
         get: async () => {
             queries.push({ name, filters, orders });
             const docs = (collections[name] || [])
                 .filter(doc => filters.every(filter => matches(doc, filter)))
+                // Like Firestore, an orderBy field excludes documents that lack it
+                .filter(doc => orders.every(([field]) => field === DOCUMENT_ID || doc.data[field] != null))
                 .map(doc => ({ id: doc.id, data: () => ({ ...doc.data }) }));
             return { docs, forEach: callback => docs.forEach(callback) };
         },
         onSnapshot: (next) => {
-            queries.push({ name, filters, orders, live: true });
-            const docs = (collections[name] || [])
-                .filter(doc => filters.every(filter => matches(doc, filter)))
-                .map(doc => ({ id: doc.id, data: () => ({ ...doc.data }) }));
-            next({ docs });
+            queries.push({ name, filters, orders, limit, live: true, changed: () => next({}) });
+            next({});
             return () => { queries.push({ unsubscribed: true }); };
         }
     });
@@ -53,7 +53,7 @@ function createFakeDb(collections) {
             { id: 'legacy-x', data: { userId: 'user-a', movieId: 2, rating: 1, createdAt: '2025-01-05T00:00:00.000Z' } }
         ]
     });
-    const ratingService = new RatingService({ db: ratingsDb });
+    const ratingService = new RatingService(lightReads(ratingsDb));
     const movieIds = Array.from({ length: 8 }, (_, index) => index + 1);
     const { averages, ratersByMovie } = await ratingService.getMovieRatingsBatch(movieIds, 50);
 
@@ -64,10 +64,7 @@ function createFakeDb(collections) {
     assert.deepEqual(ratersByMovie.get(1).map(r => r.userId), ['user-b', 'user-a'], 'Raters are newest first');
     assert.deepEqual(ratersByMovie.get(3), []);
 
-    const fetchedAverages = await ratingService.fetchAverageRatingsFromFirestore(movieIds);
-    assert.deepEqual(fetchedAverages[1], averages[1], 'Average helper keeps its previous contract');
-
-    // 2. The legacy missing-timestamp scan reads the whole collection only when its cache is stale.
+    // 2. The scan of all rated films reads the whole collection only when its cache is stale.
     const storage = {};
     global.chrome = {
         storage: {
@@ -80,17 +77,19 @@ function createFakeDb(collections) {
 
     const moviesDb = createFakeDb({
         movies: [
-            { id: '10', data: { hasCommunityRating: true, lastRatingUpdatedAt: '2026-01-01' } },
-            { id: '11', data: { hasCommunityRating: true } },
+            { id: '10', data: { hasCommunityRating: true, lastRatingUpdatedAt: '2026-01-01', year: 1999, genres: ['драма', { name: 'комедия' }] } },
+            { id: '11', data: { hasCommunityRating: true, year: '1999', genres: [{ genre: 'драма' }] } },
             { id: '12', data: { hasCommunityRating: true, lastRatingUpdatedAt: null } }
         ]
     });
-    const movieCacheService = new MovieCacheService({ db: moviesDb });
+    const movieCacheService = new MovieCacheService(lightReads(moviesDb));
 
     const firstScan = await movieCacheService.getMissingSortFieldMovies();
     assert.deepEqual(firstScan.map(movie => movie.id).sort(), ['11', '12']);
     assert.deepEqual(moviesDb.queries[0].filters, [['hasCommunityRating', '==', true]], 'Stale cache triggers the full scan');
-    assert.deepEqual(storage[MovieCacheService.MISSING_SORT_FIELD_CACHE_KEY].ids.sort(), ['11', '12']);
+    assert.equal(moviesDb.queries[1].filters[0][0], DOCUMENT_ID, 'The scan reads a few fields, then the films it found');
+    const { scannedAt, ...found } = storage[MovieCacheService.RATED_SCAN_KEY];
+    assert.deepEqual(found, { ids: ['11', '12'], years: ['1999'], genres: ['драма', 'комедия'], total: 3 }, 'What the filters offer comes from the same scan');
 
     moviesDb.queries.length = 0;
     const cachedScan = await movieCacheService.getMissingSortFieldMovies();
@@ -98,19 +97,21 @@ function createFakeDb(collections) {
     assert.equal(moviesDb.queries.length, 1);
     assert.equal(moviesDb.queries[0].filters[0][0], DOCUMENT_ID, 'Fresh cache re-reads only the known IDs');
 
-    storage[MovieCacheService.MISSING_SORT_FIELD_CACHE_KEY] = { ids: [], scannedAt: Date.now() };
+    storage[MovieCacheService.RATED_SCAN_KEY] = { ...found, ids: [], scannedAt };
     moviesDb.queries.length = 0;
     assert.deepEqual(await movieCacheService.getMissingSortFieldMovies(), []);
     assert.equal(moviesDb.queries.length, 0, 'A fresh empty scan result needs no Firestore read');
 
-    storage[MovieCacheService.MISSING_SORT_FIELD_CACHE_KEY] = {
-        ids: [],
-        scannedAt: Date.now() - MovieCacheService.MISSING_SORT_FIELD_SCAN_TTL - 1
-    };
-    moviesDb.queries.length = 0;
-    await movieCacheService.getMissingSortFieldMovies();
-    assert.equal(moviesDb.queries.length, 1, 'An expired scan result is refreshed');
-    assert.deepEqual(moviesDb.queries[0].filters, [['hasCommunityRating', '==', true]]);
+    // An expired one is refreshed in the background, and so is one kept before it had the years.
+    for (const kept of [{ ...found, ids: [], scannedAt: Date.now() - MovieCacheService.RATED_SCAN_LIFETIME - 1 }, { ids: [], scannedAt: Date.now() }]) {
+        storage[MovieCacheService.RATED_SCAN_KEY] = kept;
+        moviesDb.queries.length = 0;
+        const { years } = await movieCacheService.getRatedScan();
+        assert.deepEqual(years, kept.years || [], 'It is used at once');
+        assert.equal(moviesDb.queries.length, 1);
+        assert.deepEqual(moviesDb.queries[0].filters, [['hasCommunityRating', '==', true]]);
+        await movieCacheService.ratedScanPromise;
+    }
 
     // 2b. The ratings page 'avg' sort key orders by the real avgRating field.
     moviesDb.queries.length = 0;
@@ -118,17 +119,24 @@ function createFakeDb(collections) {
     assert.deepEqual(moviesDb.queries[0].orders[0], ['avgRating', 'asc'], "'avg' maps to avgRating, not a missing 'avg' field");
 
     // 2c. The live listener uses the indexed first-page query (hasCommunityRating +
-    // lastRatingUpdatedAt desc + documentId desc) and returns an unsubscribe.
+    // lastRatingUpdatedAt desc + documentId desc) for the newest film alone: a listener gets
+    // documents whole. The list comes from a light read after every change.
     moviesDb.queries.length = 0;
-    let liveMovies = null;
-    const unsubscribe = movieCacheService.watchNewestRatedMovies({ limit: 8, onChange: movies => { liveMovies = movies; } });
+    const liveMovies = [];
+    const unsubscribe = movieCacheService.watchNewestRatedMovies({ limit: 8, onChange: movies => { liveMovies.push(movies); } });
     const liveQuery = moviesDb.queries[0];
     assert.equal(liveQuery.live, true);
+    assert.equal(liveQuery.limit, 1);
     assert.deepEqual(liveQuery.filters, [['hasCommunityRating', '==', true]]);
     assert.deepEqual(liveQuery.orders, [['lastRatingUpdatedAt', 'desc'], [DOCUMENT_ID, 'desc']]);
-    assert.equal(liveMovies.length, 3, 'Snapshot documents reach the page callback');
+    liveQuery.changed();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(liveMovies.map(movies => movies.length), [3], 'Two changes in a row give the page the last state once');
+    liveQuery.changed();
     unsubscribe();
-    assert.equal(moviesDb.queries.at(-1).unsubscribed, true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(liveMovies.length, 1, 'Nothing comes after the page has left');
+    assert.ok(moviesDb.queries.some(query => query.unsubscribed));
 
     // 3. Ratings page source contract: batched, parallel enrichment and accumulated profiles.
     const ratingsJs = fs.readFileSync(path.join(projectRoot, 'src/pages/ratings/ratings.js'), 'utf8');
@@ -137,24 +145,19 @@ function createFakeDb(collections) {
     assert.match(ratingsJs, /await Promise\.all\(\[\s*this\.mergeProviderRatingsForPage/, 'Page enrichment runs in parallel');
     const loadUserProfilesBody = ratingsJs.slice(
         ratingsJs.indexOf('async loadUserProfiles('),
-        ratingsJs.indexOf('async fetchBookmarksMap(')
+        ratingsJs.indexOf('getCachedProfilesFor(', ratingsJs.indexOf('async loadUserProfiles('))
     );
     assert.doesNotMatch(loadUserProfilesBody, /userProfilesMap\.clear\(\)/, 'Profiles accumulate across pages');
     assert.match(ratingsJs, /profiles: this\.getCachedProfilesFor\(ratings\)/, 'Page cache stores rater profiles');
     assert.match(ratingsJs, /this\.restoreCachedProfiles\(cache\.profiles\)/, 'Cached render restores rater profiles');
 
-    // 4. Sorting: keys are parsed by their last '-', only date/avg sort on the server.
+    // 4. Sorting: keys are parsed by their last '-' (which of them the server sorts: ratingsPageState).
     assert.doesNotMatch(ratingsJs, /filters\.sort[^;\n]*\.split\('-'\)/, "'avg-rating-desc' must not be split on every '-'");
-    assert.match(ratingsJs, /field === 'date' \|\| field === 'avg'/, 'Only date and avg are server-side sorts');
-    assert.match(ratingsJs, /loadAllForClientSort\(\)/, 'Client-only sorts load every page before sorting');
     assert.match(ratingsJs, /case 'rating':[\s\S]{0,200}getMyRating\(a\)/, '"My rating" sorts by the signed-in user rating');
 
-    // 5. One click handler for card actions; card navigation stays with Utils.
+    // 5. One click handler for card actions; films and people are links.
     assert.doesNotMatch(ratingsJs, /moviesGrid\?\.addEventListener\('mousedown'/, 'Card actions must not also fire on mousedown');
     assert.doesNotMatch(ratingsJs, /search\.html\?movieId/, 'Cards must not navigate to the legacy search route');
-    assert.match(ratingsJs, /stopImmediatePropagation\(\)/, 'Handled card clicks stop the card navigation listener');
-    assert.match(ratingsJs, /this\.setupGridEventListeners\(\);[\s\S]*Utils\.bindMovieCardNavigation\(this\.elements\.moviesGrid\)/,
-        'Action listener is registered before card navigation, which binds to the real grid element');
 
     // Card rows align: no empty bottom block competes with the ratings row's
     // margin-top:auto (it pushed rated-by-me cards' ratings up a row).

@@ -105,8 +105,10 @@ class SeasonvarAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Bas
 
         // If target season is already active in structured state, update video stream in-place
         if (currentState.activeSeasonNumber === targetSeason && currentState.episodes?.length) {
+            // An item without a number is known by its place; one with another number is another episode.
+            const byPlace = currentState.episodes[targetEpisode - 1];
             const ep = currentState.episodes.find(e => e.episodeNumber === targetEpisode)
-                || currentState.episodes[targetEpisode - 1];
+                || (byPlace?.episodeNumber == null ? byPlace : null);
             if (ep?.url) {
                 const video = this.activeContainer.querySelector('video');
                 if (video) {

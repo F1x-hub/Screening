@@ -101,6 +101,24 @@ function stageDurationMs(startedAt) {
     return Math.round((kinopoiskTraceNow() - startedAt) * 10) / 10;
 }
 
+/** What `promise` gives, undefined when it is still silent after `ms`. */
+function answerWithin(promise, ms) {
+    let timer;
+    return Promise.race([promise, new Promise(resolve => { timer = setTimeout(resolve, ms); })])
+        .finally(() => clearTimeout(timer));
+}
+
+/** The first of the answers that holds something, null when none does. */
+function firstFound(answers) {
+    return Promise.any(answers.map(async answer => await answer || Promise.reject(null))).catch(() => null);
+}
+
+/** A signal that gives up after `ms`, or as soon as the caller's own one does. */
+function signalWithin(ms, signal) {
+    const deadline = AbortSignal.timeout(ms);
+    return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
 async function responseIndicatesDailyLimit(response) {
     if (!response || ![402, 403, 503].includes(Number(response.status))) return false;
 
@@ -148,6 +166,17 @@ function getKinopoiskProxyErrorCode(response) {
 }
 
 class KinopoiskService {
+    /** How long the search suggestions are waited for (they need 0.2-0.7 s) before others are asked beside them. */
+    static SUGGEST_HEAD_START_MS = 1500;
+    /** How long Kinopoisk's search page is asked alone before the API is asked beside it. */
+    static PAGE_HEAD_START_MS = 1200;
+    /** How long the API may be silent before a search or a list of films counts as failed. */
+    static API_WAIT_MS = 9000;
+    /** What is used of a found film: by its card and bookmark, the quiz and the check of an identity. */
+    static FOUND_FILM_FIELDS = ['id', 'externalId', 'name', 'alternativeName', 'enName', 'type', 'isSeries', 'year', 'premiere',
+        'genres', 'countries', 'poster', 'description', 'shortDescription', 'rating', 'votes', 'ageRating', 'movieLength',
+        'seriesLength', 'seasonsInfo'];
+
     constructor(tmdbService = null) {
         this.baseUrl = KINOPOISK_CONFIG.BASE_URL;
         this.apiKey = KINOPOISK_CONFIG.API_KEY;
@@ -260,135 +289,6 @@ class KinopoiskService {
         return response;
     }
 
-    /**
-    /**
-     * Parse raw HTML from kinopoisk.ru search result page.
-     * Extracts ordered (type, id) list without using DOM/DOMParser (service worker safe).
-     * @param {string} html - Raw HTML
-     * @param {number} limit - Maximum number of items (default: 30)
-     * @returns {{ success: boolean, reason?: string, items: Array<{ type: string, id: number }> }}
-     */
-    parseSearchResultsHtml(html, limit = 30) {
-        if (!html || typeof html !== 'string') {
-            return { success: false, reason: 'EMPTY_HTML', items: [] };
-        }
-
-        // Detect Captcha / SmartCaptcha / SSO challenge / Anti-bot pages
-        const isChallenge = /sso\.(?:kinopoisk|passport\.yandex)\.ru|showcaptcha|smartcaptcha|captcha-wrapper/i.test(html) ||
-                            (/<script[^>]*>[\s\S]*?it\.host[\s\S]*?_emitProbe/i.test(html));
-        if (isChallenge) {
-            return { success: false, reason: 'CAPTCHA_OR_SSO_CHALLENGE', items: [] };
-        }
-
-        // a. Restrict parsing scope to sections with data-testid="search-top-result" and data-testid="search-films"
-        // Excludes data-testid="search-persons" and data-testid="search-movie-lists"
-        const sectionRegex = /<section\b[^>]*data-test(?:-)?id=["'](?:search-top-result|search-films)["'][^>]*>([\s\S]*?)<\/section>/gi;
-        let sectionMatch;
-        let combinedSectionsHtml = '';
-        let sectionCount = 0;
-
-        while ((sectionMatch = sectionRegex.exec(html)) !== null) {
-            combinedSectionsHtml += sectionMatch[1] + '\n';
-            sectionCount++;
-        }
-
-        // If no matching sections were found
-        if (sectionCount === 0) {
-            // If the document is large (> 1000 characters), this indicates unexpected layout or soft blocking
-            if (html.length > 1000) {
-                return { success: false, reason: 'LAYOUT_CHANGED_OR_UNEXPECTED_HTML', items: [] };
-            }
-            return { success: true, items: [] };
-        }
-
-        // b & c. Inside the allowed sections, match data-test-id="next-link" anchors with /(film|series)/(ID)/
-        // Handle both attribute orders (data-test-id before href and href before data-test-id)
-        const anchorRegex = /<a\b(?=[^>]*\bdata-test(?:-)?id=["']next-link["'])[^>]*\bhref=["']?\/(film|series)\/(\d+)\/["']?[^>]*>/gi;
-        const items = [];
-        const seenKeys = new Set();
-        let aMatch;
-
-        while ((aMatch = anchorRegex.exec(combinedSectionsHtml)) !== null) {
-            const type = aMatch[1].toLowerCase(); // 'film' or 'series'
-            const id = parseInt(aMatch[2], 10);
-            if (!id || isNaN(id)) continue;
-
-            const dedupeKey = `${id}`;
-            if (!seenKeys.has(dedupeKey)) {
-                seenKeys.add(dedupeKey);
-                const linkStart = combinedSectionsHtml.lastIndexOf('<a', aMatch.index);
-                const linkEnd = combinedSectionsHtml.indexOf('</a>', aMatch.index);
-                const anchorHtml = linkStart >= 0 && linkEnd > aMatch.index
-                    ? combinedSectionsHtml.slice(linkStart, linkEnd)
-                    : '';
-                const metadata = this._extractSearchResultMetadata(anchorHtml);
-                const itemMarker = 'data-test-id="movie-list-item"';
-                const itemMarkerIndex = combinedSectionsHtml.lastIndexOf(itemMarker, aMatch.index);
-                const itemStart = itemMarkerIndex >= 0
-                    ? combinedSectionsHtml.lastIndexOf('<div', itemMarkerIndex)
-                    : -1;
-                const nextItemMarker = combinedSectionsHtml.indexOf(itemMarker, aMatch.index + 1);
-                const itemHtml = itemStart >= 0
-                    ? combinedSectionsHtml.slice(itemStart, nextItemMarker >= 0 ? nextItemMarker : combinedSectionsHtml.length)
-                    : combinedSectionsHtml.slice(Math.max(0, aMatch.index - 500), aMatch.index + 5000);
-                const ratingMetadata = this._extractSearchResultRatingMetadata(itemHtml);
-                items.push({ type, id, ...metadata, ...ratingMetadata });
-                if (items.length >= limit) {
-                    break;
-                }
-            }
-        }
-
-        return { success: true, items };
-    }
-
-    _extractSearchResultMetadata(anchorHtml) {
-        if (!anchorHtml) return {};
-
-        const titleMatch = anchorHtml.match(/<[^>]*class=["'][^"']*mainTitle[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-        const originalMatch = anchorHtml.match(/<[^>]*class=["'][^"']*secondaryTitle[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-        const text = this._stripSearchHtml(anchorHtml);
-        const yearMatch = text.match(/\b((?:18|19|20)\d{2})\b/);
-        const title = titleMatch ? this._stripSearchHtml(titleMatch[1]) : '';
-        const originalTitle = originalMatch ? this._stripSearchHtml(originalMatch[1]) : '';
-
-        if (!title && !originalTitle) return {};
-
-        return {
-            ...(title ? { title } : {}),
-            ...(originalTitle ? { originalTitle } : {}),
-            ...(yearMatch ? { year: Number(yearMatch[1]) } : {})
-        };
-    }
-
-    _extractSearchResultRatingMetadata(itemHtml) {
-        if (!itemHtml) return {};
-
-        const text = this._stripSearchHtml(itemHtml);
-        const ratingMatch = text.match(/Рейтинг\s+Кинопоиска\s*([0-9]+(?:[.,][0-9]+)?)/i)
-            || itemHtml.match(/class=["'][^"']*kinopoiskValue(?:Positive|Neutral|Negative)[^"']*["'][^>]*>\s*([0-9]+(?:[.,][0-9]+)?)/i);
-        const votesMatch = itemHtml.match(/class=["'][^"']*kinopoiskCount[^"']*["'][^>]*>\s*([\d\s\u00A0]+)/i)
-            || text.match(/([\d\s\u00A0]+)\s*оцен/i);
-        const kpRating = ratingMatch ? Number.parseFloat(ratingMatch[1].replace(',', '.')) : 0;
-        const kpVotes = votesMatch ? Number.parseInt(votesMatch[1].replace(/\D/g, ''), 10) : 0;
-
-        return {
-            ...(Number.isFinite(kpRating) && kpRating > 0 ? { kpRating } : {}),
-            ...(Number.isInteger(kpVotes) && kpVotes > 0 ? { kpVotes } : {})
-        };
-    }
-
-    _stripSearchHtml(value) {
-        return String(value || '')
-            .replace(/<[^>]*>/g, ' ')
-            .replace(/&nbsp;/gi, ' ')
-            .replace(/&amp;/gi, '&')
-            .replace(/&quot;/gi, '"')
-            .replace(/&#39;/gi, "'")
-            .replace(/\s+/g, ' ')
-            .trim();
-    }
-
     getGraphqlService() {
         if (this.graphqlService === undefined) {
             this.graphqlService = typeof KinopoiskGraphqlService === 'function' ? new KinopoiskGraphqlService() : null;
@@ -396,14 +296,16 @@ class KinopoiskService {
         return this.graphqlService;
     }
 
-    /** GraphQL title search; null when unavailable or failed (callers fall back). */
+    /**
+     * GraphQL title search: [] when Kinopoisk knows no such title, null when it did not answer
+     * (callers fall back).
+     */
     async searchViaGraphql(query, options = {}) {
         const service = this.getGraphqlService();
         if (!service || options.skipGraphql === true) return null;
         try {
             // The suggest endpoint returns up to 50 titles per request.
-            const items = await service.searchMovies(query, { limit: Math.min(options.limit || 10, 50) });
-            return items.length > 0 ? items : null;
+            return await service.searchMovies(query, { limit: Math.min(options.limit || 10, 50) });
         } catch (error) {
             console.warn('[KinopoiskGraphql] search failed, using the hidden page:', error.message);
             return null;
@@ -435,9 +337,13 @@ class KinopoiskService {
         // Fast path: the site's own GraphQL search suggestions answer in one JSON
         // request; the hidden search page stays the fallback.
         const graphqlItems = await this.searchViaGraphql(cleanQuery, options);
-        if (graphqlItems) {
+        if (graphqlItems?.length) {
             const items = graphqlItems.slice(0, options.limit || 30);
             return options.returnDiagnostics === true ? { items, failureReason: null, metrics: { source: 'graphql' } } : items;
+        }
+        // Whoever asked has gone meanwhile (a card that left the screen): no hidden page for them.
+        if (options.isWanted?.() === false) {
+            return options.returnDiagnostics === true ? { items: null, failureReason: 'REQUEST_CANCELLED', metrics: null } : null;
         }
 
         if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
@@ -623,96 +529,9 @@ class KinopoiskService {
     }
 
     /**
-     * Scrape search results from kinopoisk.ru/new-search/
-     * @param {string} query - Raw search query
-     * @param {Object} options - { limit, timeoutMs, signal }
-     * @returns {Promise<Array<{ type: string, id: number }>|null>} - List of (type, id) or null on failure
-     */
-    async scrapeSearchResults(query, options = {}) {
-        const cleanQuery = this.normalizeQuery(query);
-        if (!cleanQuery) return [];
-
-        const timeoutMs = options.timeoutMs || 4500;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        if (options.signal) {
-            options.signal.addEventListener('abort', () => controller.abort(), { once: true });
-        }
-
-        const trace = createKinopoiskSearchTrace(options.traceId, cleanQuery, options.traceStartedAt);
-        const stageStartedAt = kinopoiskTraceNow();
-
-        try {
-            const scrapeUrl = `https://www.kinopoisk.ru/new-search/?text=${encodeURIComponent(cleanQuery)}`;
-            console.log(`KinopoiskService: Scraping search results from ${scrapeUrl}`);
-            trace.mark('fetch-scraper:start', { timeoutMs, scrapeUrl });
-
-            const response = await fetch(scrapeUrl, {
-                method: 'GET',
-                signal: controller.signal,
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-                    'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7'
-                }
-            });
-            trace.mark('fetch-scraper:response', {
-                stageDurationMs: stageDurationMs(stageStartedAt),
-                status: response.status,
-                ok: response.ok
-            });
-
-            if (!response.ok) {
-                console.warn(`KinopoiskService: Scraper failed with HTTP status ${response.status} ${response.statusText}`);
-                trace.mark('fetch-scraper:failed', {
-                    stageDurationMs: stageDurationMs(stageStartedAt),
-                    reason: `HTTP_${response.status}`
-                });
-                return null;
-            }
-
-            const html = await response.text();
-            trace.mark('fetch-scraper:body-read', {
-                stageDurationMs: stageDurationMs(stageStartedAt),
-                htmlBytes: html.length
-            });
-            const parseResult = this.parseSearchResultsHtml(html, options.limit || 30);
-            trace.mark('fetch-scraper:parsed', {
-                stageDurationMs: stageDurationMs(stageStartedAt),
-                success: parseResult.success === true,
-                reason: parseResult.reason || null,
-                itemCount: parseResult.items?.length || 0
-            });
-
-            if (!parseResult.success) {
-                console.warn(`KinopoiskService: Scraper parse failed (reason: ${parseResult.reason})`);
-                return null;
-            }
-
-            console.log(`KinopoiskService: Successfully scraped ${parseResult.items.length} items from Kinopoisk`);
-            trace.mark('fetch-scraper:success', {
-                stageDurationMs: stageDurationMs(stageStartedAt),
-                itemCount: parseResult.items.length
-            });
-            return parseResult.items;
-        } catch (error) {
-            console.warn(`KinopoiskService: Scraper error (${error.name || 'Error'}: ${error.message})`);
-            trace.mark('fetch-scraper:error', {
-                stageDurationMs: stageDurationMs(stageStartedAt),
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error)
-            });
-            return null;
-        } finally {
-            clearTimeout(timeoutId);
-        }
-    }
-
-    /**
-     * Build renderable search candidates from the parser output without waiting
-     * for the slower API entity-resolution request.
-     * @param {Array<{ type: string, id: number, title?: string, originalTitle?: string, year?: number, kpRating?: number, kpVotes?: number }>} items
+     * Films out of what the search itself says of them, without the slower API request: `isPartial`,
+     * with no genres, IMDb score, countries and description.
+     * @param {Array<{ type: string, id: number, title?: string, originalTitle?: string, year?: number, posterUrl?: string, kpRating?: number, kpVotes?: number }>} items
      * @returns {Array<Object>}
      */
     createScrapedSearchCandidates(items = []) {
@@ -727,7 +546,7 @@ class KinopoiskService {
                     kinopoiskId: id,
                     name,
                     alternativeName: item.originalTitle || '',
-                    posterUrl: '',
+                    posterUrl: item.posterUrl || '',
                     year: Number(item.year) || 0,
                     kpRating: Number(item.kpRating) || 0,
                     imdbRating: 0,
@@ -738,18 +557,17 @@ class KinopoiskService {
                     duration: 0,
                     isSeries,
                     type: isSeries ? 'tv-series' : 'movie',
-                    searchCandidate: true,
-                    searchEntityResolutionPending: true
+                    isPartial: true
                 };
             })
             .filter(Boolean);
     }
 
     /**
-     * Batch fetch movies by Kinopoisk IDs from the API, preserving the input IDs order.
-     * @param {Array<{ type: string, id: number }>} items - Array of { type, id }
+     * The whole films of what a search found, in one API request and in the order of the items.
+     * @param {Array<{ type: string, id: number, title?: string }>} items
      * @param {Object} options - Options { signal }
-     * @returns {Promise<Array<Object>>} - Array of normalized movie objects
+     * @returns {Promise<Array<Object>>} - Normalized films without those the API does not know; [] when it failed
      */
     async getMoviesByIdsBatch(items, options = {}) {
         if (!items || items.length === 0) return [];
@@ -767,11 +585,12 @@ class KinopoiskService {
                 limit: Math.min(ids.length, 100).toString(),
                 page: '1'
             });
+            KinopoiskService.FOUND_FILM_FIELDS.forEach(field => params.append('selectFields', field));
             ids.forEach(id => params.append('id', id.toString()));
 
             const response = await this._fetchWithRotation(`${url}?${params}`, {
                 method: 'GET',
-                signal: options.signal
+                signal: signalWithin(KinopoiskService.API_WAIT_MS, options.signal)
             });
             trace.mark('batch-by-ids:response', {
                 stageDurationMs: stageDurationMs(stageStartedAt),
@@ -794,26 +613,13 @@ class KinopoiskService {
                 stageDurationMs: stageDurationMs(stageStartedAt),
                 apiDocCount: docs.length
             });
-            const movieMap = new Map();
-
-            for (const doc of docs) {
-                const normalized = this.normalizeMovieData(doc);
-                if (normalized && normalized.kinopoiskId) {
-                    movieMap.set(Number(normalized.kinopoiskId), normalized);
-                }
-            }
-
-            // Reconstruct array strictly following scraped items order
-            const orderedMovies = [];
-            for (const item of items) {
-                const movie = movieMap.get(Number(item.id));
-                if (movie) {
-                    if (item.type === 'series') {
-                        movie.isSeries = true;
-                    }
-                    orderedMovies.push(movie);
-                }
-            }
+            const docsById = new Map(docs.map(doc => [Number(doc.id), doc]));
+            const orderedMovies = items.filter(item => docsById.has(Number(item.id))).map(item => {
+                // The API has films without any title; the search has shown one.
+                const movie = this.normalizeMovieData({ title: item.title, ...docsById.get(Number(item.id)) });
+                if (item.type === 'series') movie.isSeries = true;
+                return movie;
+            });
 
             trace.mark('batch-by-ids:success', {
                 stageDurationMs: stageDurationMs(stageStartedAt),
@@ -823,7 +629,7 @@ class KinopoiskService {
             });
             return orderedMovies;
         } catch (error) {
-            console.error('KinopoiskService: Error in getMoviesByIdsBatch:', error);
+            if (error?.name !== 'AbortError') console.error('KinopoiskService: Error in getMoviesByIdsBatch:', error);
             trace.mark('batch-by-ids:error', {
                 stageDurationMs: stageDurationMs(stageStartedAt),
                 errorName: error?.name || 'Error',
@@ -918,293 +724,107 @@ class KinopoiskService {
     }
 
     /**
-     * Search for movies by query
+     * Search for movies by query. The first page without filters is Kinopoisk's own search and keeps
+     * its order; other pages and filters by year, genre or country are the API's.
      * @param {string} query - Search query
      * @param {number} page - Page number (default: 1)
      * @param {number} limit - Results per page (default: 20)
      * @param {Object} filters - Optional filters object {yearFrom, yearTo, genresInclude, genresExclude, countriesInclude, countriesExclude}
-     * @returns {Promise<Object>} - Search results
+     *   and options: signal; skipScraper: the API only; skipGraphql; skipOffscreen: no hidden page;
+     *   candidateLimit; cardsOnly: a title, year, poster and score are enough, so Kinopoisk's own
+     *   answer is given as it is and costs no API request; cardsFirst: that answer at once and the
+     *   whole films in `wholeFilms`, a promise ([] when they did not come)
+     * @returns {Promise<Object>} - Search results. Throws when nobody answered or the API's quota is over.
      */
     async searchMovies(query, page = 1, limit = this.defaultLimit, filters = null) {
-        // Clean and normalize the query
         const cleanQuery = this.normalizeQuery(query);
-        const trace = createKinopoiskSearchTrace(
-            filters?.searchTraceId,
-            cleanQuery,
-            filters?.searchTraceStartedAt
-        );
-        const searchStartedAt = trace.startedAt;
-        const finishSearchTrace = (outcome, details = {}) => trace.mark('search:complete', {
-            outcome,
-            totalMs: stageDurationMs(searchStartedAt),
-            ...details
-        });
-        console.log(`KinopoiskService: Searching for "${query}" (normalized: "${cleanQuery}")`);
+        const trace = createKinopoiskSearchTrace('', cleanQuery);
+        const search = { query, cleanQuery, page, limit, filters, trace };
+        const isDefaultSearch = page === 1 && !filters?.yearFrom && !filters?.genresInclude?.length && !filters?.countriesInclude?.length;
+        trace.mark('search:start', { page, limit, isDefaultSearch, skipScraper: filters?.skipScraper === true });
+        if (!isDefaultSearch || filters?.skipScraper) return this.searchByApi(search);
 
-        // Attempt 3-Tier Hybrid Search on page 1 when no metadata filters are set
-        const isDefaultSearch = page === 1 && (!filters || (!filters.yearFrom && (!filters.genresInclude || filters.genresInclude.length === 0) && (!filters.countriesInclude || filters.countriesInclude.length === 0)));
-        trace.mark('search:start', {
-            page,
-            limit,
-            isDefaultSearch,
-            skipScraper: filters?.skipScraper === true,
-            skipOffscreen: filters?.skipOffscreen === true,
-            skipFetchScraper: filters?.skipFetchScraper === true
-        });
-
-        if (isDefaultSearch && !filters?.skipScraper) {
-            let scrapedItems = null;
-            let scrapeSource = 'kinopoisk-offscreen-scrape';
-
-            // Tier 0: Kinopoisk's own GraphQL search over the network (one JSON
-            // request, no page parsing). Independent of skipOffscreen, so callers
-            // that avoid hidden pages still search without spending API quota.
-            if (filters?.skipGraphql !== true) {
-                const stageStartedAt = kinopoiskTraceNow();
-                trace.mark('tier-0-graphql:start');
-                const graphqlItems = await this.searchViaGraphql(cleanQuery, { limit: Math.max(limit, 30) });
-                trace.mark('tier-0-graphql:end', {
-                    stageDurationMs: stageDurationMs(stageStartedAt),
-                    itemCount: graphqlItems?.length || 0,
-                    success: Boolean(graphqlItems)
-                });
-                if (graphqlItems) {
-                    scrapedItems = graphqlItems;
-                    scrapeSource = 'kinopoisk-graphql';
-                }
-            }
-
-            // Tier 1: Real Browser Context Scraping (Offscreen Document + iframe + Content Script)
-            if (!scrapedItems && !filters?.skipOffscreen) {
-                const stageStartedAt = kinopoiskTraceNow();
-                trace.mark('tier-1-offscreen:start');
-                try {
-                    scrapedItems = await this.scrapeSearchResultsOffscreen(query, {
-                        limit: Math.max(limit, 30),
-                        // Tier 0 already asked GraphQL (or the caller opted out); go straight to the hidden page.
-                        skipGraphql: true,
-                        signal: filters?.signal,
-                        traceId: trace.traceId,
-                        traceStartedAt: trace.startedAt
-                    });
-                    trace.mark('tier-1-offscreen:end', {
-                        stageDurationMs: stageDurationMs(stageStartedAt),
-                        itemCount: Array.isArray(scrapedItems) ? scrapedItems.length : 0,
-                        success: Array.isArray(scrapedItems) && scrapedItems.length > 0
-                    });
-                } catch (offscreenErr) {
-                    trace.mark('tier-1-offscreen:error', {
-                        stageDurationMs: stageDurationMs(stageStartedAt),
-                        errorName: offscreenErr?.name || 'Error',
-                        errorMessage: offscreenErr?.message || String(offscreenErr)
-                    });
-                    console.warn('KinopoiskService: Tier 1 offscreen scraper failed:', offscreenErr);
-                }
-            }
-
-            // Tier 2: DOM-independent Regex Fetch Scraping (reserve fallback)
-            if (!scrapedItems || scrapedItems.length === 0) {
-                if (!filters?.skipFetchScraper) {
-                    const stageStartedAt = kinopoiskTraceNow();
-                    trace.mark('tier-2-fetch-scraper:start');
-                    try {
-                        scrapedItems = await this.scrapeSearchResults(query, {
-                            limit: Math.max(limit, 30),
-                            signal: filters?.signal,
-                            traceId: trace.traceId,
-                            traceStartedAt: trace.startedAt
-                        });
-                        trace.mark('tier-2-fetch-scraper:end', {
-                            stageDurationMs: stageDurationMs(stageStartedAt),
-                            itemCount: Array.isArray(scrapedItems) ? scrapedItems.length : 0,
-                            success: Array.isArray(scrapedItems) && scrapedItems.length > 0
-                        });
-                        if (scrapedItems && scrapedItems.length > 0) {
-                            scrapeSource = 'kinopoisk-scrape';
-                        }
-                    } catch (fetchScraperErr) {
-                        trace.mark('tier-2-fetch-scraper:error', {
-                            stageDurationMs: stageDurationMs(stageStartedAt),
-                            errorName: fetchScraperErr?.name || 'Error',
-                            errorMessage: fetchScraperErr?.message || String(fetchScraperErr)
-                        });
-                        console.warn('KinopoiskService: Tier 2 regex fetch scraper failed:', fetchScraperErr);
-                    }
-                }
-            }
-
-            // If scraping produced candidates, resolve full entities in exact order.
-            if (scrapedItems && scrapedItems.length > 0) {
-                const stageStartedAt = kinopoiskTraceNow();
-                trace.mark('batch-entity-resolution:start', {
-                    scrapedItemCount: scrapedItems.length,
-                    scrapeSource
-                });
-                const batchPromise = this.getMoviesByIdsBatch(scrapedItems, {
-                    signal: filters?.signal,
-                    traceId: trace.traceId,
-                    traceStartedAt: trace.startedAt
-                });
-                const tracedBatchPromise = batchPromise.then(candidateMovies => {
-                    trace.mark('batch-entity-resolution:end', {
-                        stageDurationMs: stageDurationMs(stageStartedAt),
-                        candidateMovieCount: candidateMovies?.length || 0
-                    });
-                    return candidateMovies || [];
-                }).catch(batchErr => {
-                    trace.mark('batch-entity-resolution:error', {
-                        stageDurationMs: stageDurationMs(stageStartedAt),
-                        errorName: batchErr?.name || 'Error',
-                        errorMessage: batchErr?.message || String(batchErr)
-                    });
-                    console.warn('KinopoiskService: Batch entity resolution failed:', batchErr);
-                    return [];
-                });
-
-                if (filters?.deferEntityResolution === true) {
-                    const scrapedCandidates = this.createScrapedSearchCandidates(scrapedItems);
-                    trace.mark('search:complete', {
-                        outcome: 'scrape-fast-path',
-                        totalMs: stageDurationMs(searchStartedAt),
-                        scrapeSource,
-                        scrapedItemCount: scrapedCandidates.length,
-                        entityResolution: 'deferred'
-                    });
-                    return {
-                        docs: scrapedCandidates,
-                        total: scrapedCandidates.length,
-                        totalScraped: scrapedCandidates.length,
-                        page: 1,
-                        limit,
-                        pages: Math.ceil(scrapedCandidates.length / limit) || 1,
-                        searchSource: scrapeSource,
-                        entityResolutionDeferred: true,
-                        entityResolutionPromise: tracedBatchPromise
-                    };
-                }
-
-                try {
-                    const candidateMovies = await tracedBatchPromise;
-                    if (candidateMovies.length > 0) {
-                        console.log(`KinopoiskService: Hybrid search succeeded with ${candidateMovies.length} movies via ${scrapeSource}`);
-                        finishSearchTrace('hybrid-success', {
-                            scrapeSource,
-                            candidateMovieCount: candidateMovies.length
-                        });
-                        return {
-                            docs: candidateMovies,
-                            total: candidateMovies.length,
-                            totalScraped: candidateMovies.length,
-                            page: 1,
-                            limit,
-                            pages: Math.ceil(candidateMovies.length / limit) || 1,
-                            searchSource: scrapeSource
-                        };
-                    }
-                } catch (batchErr) {
-                    trace.mark('batch-entity-resolution:error', {
-                        stageDurationMs: stageDurationMs(stageStartedAt),
-                        errorName: batchErr?.name || 'Error',
-                        errorMessage: batchErr?.message || String(batchErr)
-                    });
-                    console.warn('KinopoiskService: Batch entity resolution failed:', batchErr);
-                }
-            }
+        const suggested = this.searchViaGraphql(cleanQuery, { limit: Math.max(limit, 30), skipGraphql: filters?.skipGraphql })
+            .then(items => ({ items, found: items?.length ? { items, source: 'kinopoisk-graphql' } : null }));
+        const early = await answerWithin(suggested, KinopoiskService.SUGGEST_HEAD_START_MS);
+        trace.mark('graphql:end', { silent: !early, itemCount: early?.items?.length ?? null });
+        let found = early?.found;
+        if (!found) {
+            const first = await this.searchPageAndApi(search, {
+                suggested: suggested.then(answer => answer.found),
+                // Suggestions that failed at once may do so all day: the page then spares the quota.
+                isPageFirst: early?.items === null
+            });
+            if (first.answer) return first.answer;
+            found = first.found;
         }
+        return await this.resolveFound(found, search) || this.searchByApi(search);
+    }
 
-        // Tier 3: Baseline API Search fallback (/v1.4/movie/search)
-        const apiStageStartedAt = kinopoiskTraceNow();
-        trace.mark('tier-3-api:start', { page, limit });
+    /**
+     * Kinopoisk's suggestions gave nothing: they failed, are still silent or know no such title. Its
+     * hidden search page keeps the site's order and the API answers sooner, so both are asked, the
+     * page alone for a moment when `isPageFirst`. The first to find something wins, the late
+     * suggestions among them; when the API has answered, its word is enough, and when it failed,
+     * the others are waited for. Without a network the page would only be waited for in vain.
+     * @returns {Promise<{ found?: { items: Array<Object>, source: string }, answer?: Object }>}
+     */
+    async searchPageAndApi(search, { suggested, isPageFirst }) {
+        const { query, limit, filters, trace } = search;
+        filters?.signal?.throwIfAborted();
+        const page = filters?.skipOffscreen || navigator.onLine === false ? null : this.scrapeSearchResultsOffscreen(query, {
+            limit: Math.max(limit, 30),
+            skipGraphql: true,
+            traceId: trace.traceId,
+            traceStartedAt: trace.startedAt
+        }).then(items => (items?.length ? { items, source: 'kinopoisk-offscreen-scrape' } : null));
+        const site = firstFound([suggested, page]).then(found => found && { found });
+        const early = page && isPageFirst ? await answerWithin(site, KinopoiskService.PAGE_HEAD_START_MS) : null;
+        if (early) return early;
+        const api = this.searchByApi(search).then(answer => ({ answer }), error => ({ error }));
+        const first = await Promise.race([api, site.then(found => found || api)]);
+        if (!first.error) return first;
+        const late = filters?.signal?.aborted ? null : await site;
+        if (late) return late;
+        throw first.error;
+    }
+
+    /** The films of what the search found, in its order; null when they must be whole and did not come. */
+    async resolveFound({ items, source }, { limit, filters, trace }) {
+        const answer = (docs, rest) => ({
+            docs, total: docs.length, page: 1, limit, pages: Math.ceil(docs.length / limit) || 1, searchSource: source, ...rest
+        });
+        // Only the suggestions tell the poster of every film that has one.
+        const hasCards = source === 'kinopoisk-graphql';
+        if (hasCards && filters?.cardsOnly) return answer(this.createScrapedSearchCandidates(items));
+        const wholeFilms = this.getMoviesByIdsBatch(items, { signal: filters?.signal, traceId: trace.traceId, traceStartedAt: trace.startedAt });
+        if (hasCards && filters?.cardsFirst) return answer(this.createScrapedSearchCandidates(items), { wholeFilms });
+        const docs = await wholeFilms;
+        return docs.length > 0 ? answer(docs) : null;
+    }
+
+    /** The API's own search: one request of the quota, sorted by relevance here. */
+    async searchByApi({ query, cleanQuery, page, limit, filters, trace }) {
+        const startedAt = kinopoiskTraceNow();
         try {
-            const searchEndpointUrl = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.SEARCH}`;
-
-            const candidateLimit = filters?.candidateLimit
-                ? Math.max(limit, Number(filters.candidateLimit) || limit)
-                : limit;
-
-            const searchParams = new URLSearchParams({
+            const params = new URLSearchParams({
                 query: cleanQuery,
-                page: page.toString(),
-                limit: candidateLimit.toString()
+                page: String(page),
+                limit: String(Math.max(limit, Number(filters?.candidateLimit) || 0))
             });
-
-            if (filters && filters.yearFrom) {
-                // An open upper bound keeps announced films of the next years.
-                const yearRange = `${filters.yearFrom}-${filters.yearTo || new Date().getFullYear() + 5}`;
-                searchParams.append('year', yearRange);
-            }
-
-            const fullUrl = `${searchEndpointUrl}?${searchParams}`;
-            console.log(`KinopoiskService: Request URL (API search fallback): ${fullUrl}`);
-
-            const response = await this._fetchWithRotation(fullUrl, {
+            // An open upper bound keeps announced films of the next years.
+            if (filters?.yearFrom) params.append('year', `${filters.yearFrom}-${filters.yearTo || new Date().getFullYear() + 5}`);
+            const response = await this._fetchWithRotation(`${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.SEARCH}?${params}`, {
                 method: 'GET',
-                signal: filters?.signal
+                signal: signalWithin(KinopoiskService.API_WAIT_MS, filters?.signal)
             });
-            trace.mark('tier-3-api:response', {
-                stageDurationMs: stageDurationMs(apiStageStartedAt),
-                status: response.status,
-                ok: response.ok
-            });
-
-            if (!response.ok) {
-                if (response.status === 403 || response.status === 402) {
-                    const errorData = await response.json();
-                    if (errorData.message && errorData.message.includes('суточный лимит')) {
-                        if (typeof Utils !== 'undefined' && Utils.showToast) {
-                            Utils.showToast('Вы израсходовали ваш суточный лимит запросов. Обновите тариф или попробуйте завтра.', 'error', 5000);
-                        }
-                        throw new Error('DAILY_LIMIT_REACHED');
-                    }
-                }
-                if (response.status === 500 && this.hasCyrillic(query)) {
-                    const alternativeStartedAt = kinopoiskTraceNow();
-                    const altResult = await this.searchMoviesAlternative(query, page, limit);
-                    trace.mark('tier-3-api:alternative-complete', {
-                        stageDurationMs: stageDurationMs(alternativeStartedAt),
-                        docCount: altResult?.docs?.length || 0
-                    });
-                    finishSearchTrace('api-alternative-success', {
-                        docCount: altResult?.docs?.length || 0
-                    });
-                    return {
-                        ...altResult,
-                        searchSource: 'api-fallback'
-                    };
-                }
-                throw new Error(`HTTP error! status: ${response.status}`);
-            }
-
-            const data = await response.json();
-            trace.mark('tier-3-api:body-read', {
-                stageDurationMs: stageDurationMs(apiStageStartedAt),
-                apiDocCount: data?.docs?.length || 0
-            });
-            const normalized = this.normalizeSearchResults(data, query);
-            trace.mark('tier-3-api:normalized', {
-                stageDurationMs: stageDurationMs(apiStageStartedAt),
-                docCount: normalized?.docs?.length || 0
-            });
-            finishSearchTrace('api-success', {
-                docCount: normalized?.docs?.length || 0
-            });
-            return {
-                ...normalized,
-                searchSource: 'api-fallback'
-            };
+            trace.mark('api:response', { stageDurationMs: stageDurationMs(startedAt), status: response.status });
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            return { ...this.normalizeSearchResults(await response.json(), query), searchSource: 'api-fallback' };
         } catch (error) {
+            trace.mark('api:error', { stageDurationMs: stageDurationMs(startedAt), errorName: error?.name || 'Error' });
+            if (error?.name === 'AbortError' || isQuotaExhaustedError(error)) throw error;
             console.error('Error searching movies:', error);
-            trace.mark('tier-3-api:error', {
-                stageDurationMs: stageDurationMs(apiStageStartedAt),
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error)
-            });
-            if (isQuotaExhaustedError(error) || error.message === 'DAILY_LIMIT_REACHED') {
-                finishSearchTrace('quota-fallback', { docCount: 0 });
-                if (filters?.throwOnLimit) throw error;
-                return { docs: [], total: 0, page: 1, limit: limit, pages: 0, searchSource: 'api-fallback' };
-            }
-            finishSearchTrace(error?.name === 'AbortError' ? 'aborted' : 'failed');
             throw new Error(`Failed to search movies: ${error.message}`, { cause: error });
         }
     }
@@ -1243,7 +863,6 @@ class KinopoiskService {
             });
 
             const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: Featured discovery URL: ${fullUrl}`);
 
             const response = await this._fetchWithRotation(fullUrl, { method: 'GET', signal: options.signal });
 
@@ -1299,7 +918,6 @@ class KinopoiskService {
             }
 
             const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: Popular movies (${type}) URL: ${fullUrl}`);
 
             const response = await this._fetchWithRotation(fullUrl, { method: 'GET', signal });
 
@@ -1353,7 +971,6 @@ class KinopoiskService {
             showGenres.forEach(g => params.append('genres.name', g));
 
             const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: TV shows request URL: ${fullUrl}`);
 
             const response = await this._fetchWithRotation(fullUrl, { method: 'GET', signal });
             if (response.ok) {
@@ -1368,22 +985,7 @@ class KinopoiskService {
             console.warn('KinopoiskService: Error fetching TV shows, falling back to Anime:', showError);
         }
 
-        // Tier 1 anime fallback: Try TMDB fresh anime
-        if (!allTime && this.tmdbService && typeof this.tmdbService.isConfigured === 'function' && this.tmdbService.isConfigured()) {
-            try {
-                const tmdbAnime = await this.tmdbService.getFreshAnime(page, signal);
-                if (Array.isArray(tmdbAnime) && tmdbAnime.length > 0) {
-                    const resolvedAnime = await this._resolveTmdbList(tmdbAnime, limit, signal);
-                    if (resolvedAnime.length >= 4) {
-                        return resolvedAnime;
-                    }
-                }
-            } catch (tmdbAnimeErr) {
-                console.warn('KinopoiskService: TMDB anime fallback failed:', tmdbAnimeErr.message);
-            }
-        }
-
-        // Tier 2 anime fallback: Top anime from Kinopoisk
+        // Anime fallback: top anime from Kinopoisk
         try {
             const url = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.MOVIE}`;
             const params = new URLSearchParams({
@@ -1403,7 +1005,6 @@ class KinopoiskService {
             }
 
             const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: Anime fallback request URL: ${fullUrl}`);
 
             const response = await this._fetchWithRotation(fullUrl, { method: 'GET', signal });
             if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
@@ -1477,16 +1078,7 @@ class KinopoiskService {
             }
 
             const data = await response.json();
-            console.log('Full movie API response:', data); // Debug log
-            
             let movieData = this.normalizeMovieData(data);
-            console.log('[DIAG] Freshly normalized KP data (pre-check):', JSON.stringify({
-                descriptionRaw: movieData?.description,
-                descriptionLength: movieData?.description?.length,
-                genresLength: movieData?.genres?.length,
-                personsLength: movieData?.persons?.length,
-                hasDetailedInfo: Utils.hasDetailedMovieInfo(movieData)
-            }, null, 2));
 
             if (!Utils.hasDetailedMovieInfo(movieData)) {
                 // Prefer any cached KP object as the stable merge base. It can
@@ -1514,17 +1106,8 @@ class KinopoiskService {
     async enrichIncompleteMovieWithTmdb(kpMovie) {
         const imdbId = await this.getReliableImdbId(kpMovie);
         const configured = this.tmdbService?.isConfigured();
-        console.log('[DIAG] enrichIncompleteMovieWithTmdb entry:', JSON.stringify({
-            called: true,
-            imdbId: imdbId || null,
-            externalIdRaw: kpMovie?.externalId,
-            tmdbConfigured: configured
-        }, null, 2));
         if (!imdbId || !configured) {
             if (!imdbId) await this.tmdbFallbackQueueService?.reportMissingImdb(kpMovie);
-            console.warn('[DIAG] enrichIncompleteMovieWithTmdb: early return', {
-                reason: !imdbId ? 'no imdbId' : 'tmdb not configured'
-            });
             return kpMovie;
         }
 
@@ -1833,7 +1416,7 @@ class KinopoiskService {
             return {
                 provider: 'YouTube',
                 key: match[1],
-                name: String(trailer.name || '').trim() || 'Трейлер',
+                name: String(trailer.name || '').trim(),
                 type: 'Trailer',
                 official: false,
                 language: 'ru',
@@ -1982,58 +1565,6 @@ class KinopoiskService {
     }
     
     /**
-     * Format currency value with proper separators
-     * @param {Object|number} value - Budget/fees object or number
-     * @returns {string} - Formatted currency string
-     */
-    formatCurrency(value) {
-        if (!value) return '';
-        
-        const amount = typeof value === 'object' ? value.value : value;
-        const currency = typeof value === 'object' ? value.currency : 'USD';
-        
-        if (!amount) return '';
-        
-        // Format with spaces as thousand separators
-        const formatted = amount.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-        
-        // Add currency symbol
-        const symbols = {
-            'USD': '$',
-            'RUB': '₽',
-            'EUR': '€'
-        };
-        
-        const symbol = symbols[currency] || currency;
-        
-        return `${symbol}${formatted}`;
-    }
-    
-    /**
-     * Format date to readable format
-     * @param {string} dateStr - ISO date string
-     * @returns {string} - Formatted date
-     */
-    formatDate(dateStr) {
-        if (!dateStr) return '';
-        
-        try {
-            const date = new Date(dateStr);
-            const day = date.getDate();
-            const months = [
-                'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
-                'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'
-            ];
-            const month = months[date.getMonth()];
-            const year = date.getFullYear();
-            
-            return `${day} ${month} ${year}`;
-        } catch {
-            return dateStr;
-        }
-    }
-
-    /**
      * Check if the authenticated API proxy is configured.
      * @returns {boolean} - True when a proxy endpoint is available
      */
@@ -2078,189 +1609,12 @@ class KinopoiskService {
     }
 
     /**
-     * Alternative search method for problematic queries
-     * @param {string} query - Original query
-     * @param {number} page - Page number
-     * @param {number} limit - Results limit
-     * @returns {Promise<Object>} - Search results
-     */
-    async searchMoviesAlternative(query, page = 1, limit = this.defaultLimit) {
-        const alternatives = [
-            // Try without sortField and sortType
-            {
-                query: this.normalizeQuery(query),
-                page: page.toString(),
-                limit: limit.toString()
-            },
-            // Try with different sort parameters
-            {
-                query: this.normalizeQuery(query),
-                page: page.toString(),
-                limit: limit.toString(),
-                sortField: 'year',
-                sortType: '-1'
-            }
-        ];
-
-        // Add Cyrillic-specific alternatives
-        if (this.hasCyrillic(query)) {
-            const cyrillicAlternatives = this.getCyrillicAlternatives(query);
-            cyrillicAlternatives.forEach(altQuery => {
-                alternatives.push({
-                    query: altQuery,
-                    page: page.toString(),
-                    limit: limit.toString()
-                });
-            });
-        }
-
-        for (let i = 0; i < alternatives.length; i++) {
-            try {
-                console.log(`KinopoiskService: Trying alternative ${i + 1}:`, alternatives[i]);
-                
-                // Add delay between requests to avoid throttling
-                if (i > 0) {
-                    console.log(`KinopoiskService: Waiting 1 second to avoid throttling...`);
-                    await new Promise(resolve => setTimeout(resolve, 1000));
-                }
-                
-                const url = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.SEARCH}`;
-                const params = new URLSearchParams(alternatives[i]);
-                
-                const response = await this._fetchWithRotation(`${url}?${params}`, {
-                    method: 'GET'
-                });
-
-                if (response.ok) {
-                    const data = await response.json();
-                    console.log(`KinopoiskService: Alternative ${i + 1} succeeded`);
-                    return this.normalizeSearchResults(data, query);
-                }
-                
-                console.log(`KinopoiskService: Alternative ${i + 1} failed with status:`, response.status);
-                
-                // If we get 429 (Too Many Requests), wait longer
-                if (response.status === 429) {
-                    console.log('KinopoiskService: Rate limited, waiting 3 seconds...');
-                    await new Promise(resolve => setTimeout(resolve, 3000));
-                }
-                
-            } catch (error) {
-                console.log(`KinopoiskService: Alternative ${i + 1} error:`, error.message);
-                
-                // If throttled, wait before next attempt
-                if (error.message.includes('throttled') || error.message.includes('Failed to fetch')) {
-                    console.log('KinopoiskService: Request throttled, waiting 2 seconds...');
-                    await new Promise(resolve => setTimeout(resolve, 2000));
-                }
-            }
-        }
-
-        // If all alternatives fail, return empty results
-        console.log('KinopoiskService: All alternatives failed, returning empty results');
-        return {
-            docs: [],
-            total: 0,
-            limit: limit,
-            page: page,
-            pages: 0
-        };
-    }
-
-    /**
-     * Simple transliteration for Cyrillic to Latin
-     * @param {string} str - Cyrillic string
-     * @returns {string} - Transliterated string
-     */
-    transliterate(str) {
-        const translitMap = {
-            'а': 'a', 'б': 'b', 'в': 'v', 'г': 'g', 'д': 'd', 'е': 'e', 'ё': 'e',
-            'ж': 'zh', 'з': 'z', 'и': 'i', 'й': 'y', 'к': 'k', 'л': 'l', 'м': 'm',
-            'н': 'n', 'о': 'o', 'п': 'p', 'р': 'r', 'с': 's', 'т': 't', 'у': 'u',
-            'ф': 'f', 'х': 'h', 'ц': 'c', 'ч': 'ch', 'ш': 'sh', 'щ': 'sch',
-            'ъ': '', 'ы': 'y', 'ь': '', 'э': 'e', 'ю': 'yu', 'я': 'ya',
-            ' ': ' '
-        };
-
-        return str.toLowerCase().split('').map(char => 
-            translitMap[char] || char
-        ).join('');
-    }
-
-    /**
-     * Get alternative search queries for Cyrillic text
-     * @param {string} query - Original Cyrillic query
-     * @returns {Array<string>} - Array of alternative queries
-     */
-    getCyrillicAlternatives(query) {
-        const alternatives = [];
-        const lowerQuery = query.toLowerCase().trim();
-
-        // Common movie title translations
-        const movieTranslations = {
-            'человек паук': ['spider man', 'spiderman'],
-            'железный человек': ['iron man'],
-            'темный рыцарь': ['dark knight'],
-            'матрица': ['matrix'],
-            'терминатор': ['terminator'],
-            'бэтмен': ['batman'],
-            'супермен': ['superman'],
-            'мстители': ['avengers'],
-            'звездные войны': ['star wars'],
-            'звёздные войны': ['star wars'],
-            'властелин колец': ['lord of the rings'],
-            'гарри поттер': ['harry potter'],
-            'джеймс бонд': ['james bond'],
-            'форсаж': ['fast and furious', 'fast furious'],
-            'пираты карибского моря': ['pirates of the caribbean'],
-            'трансформеры': ['transformers'],
-            'люди икс': ['x-men', 'xmen'],
-            'фантастические твари': ['fantastic beasts'],
-            'миссия невыполнима': ['mission impossible'],
-            'крепкий орешек': ['die hard'],
-            'назад в будущее': ['back to the future'],
-            'индиана джонс': ['indiana jones'],
-            'джуманджи': ['jumanji'],
-            'кинг конг': ['king kong'],
-            'годзилла': ['godzilla']
-        };
-
-        // Check for direct translations
-        if (movieTranslations[lowerQuery]) {
-            alternatives.push(...movieTranslations[lowerQuery]);
-        }
-
-        // Try transliteration
-        const transliterated = this.transliterate(query);
-        if (transliterated !== query) {
-            alternatives.push(transliterated);
-        }
-
-        // Try partial matches for compound queries
-        const words = lowerQuery.split(' ');
-        if (words.length > 1) {
-            for (const word of words) {
-                if (movieTranslations[word]) {
-                    // Try combining translated word with transliterated others
-                    const translatedWords = words.map(w => 
-                        movieTranslations[w] ? movieTranslations[w][0] : this.transliterate(w)
-                    );
-                    alternatives.push(translatedWords.join(' '));
-                }
-            }
-        }
-
-        // Remove duplicates and return
-        return [...new Set(alternatives)];
-    }
-    /**
      * Get a random movie based on filters
      * @param {Object} filters - Filters: { countries, genres, yearFrom, yearTo, ratingFrom, ratingTo }
      * @returns {Promise<Object>} - Random movie data
      */
     async getRandomMovie(filters = {}) {
         try {
-            console.log('KinopoiskService: Getting random movie with filters:', filters);
             
             const url = `${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.RANDOM}`;
             const params = new URLSearchParams();
@@ -2333,16 +1687,13 @@ class KinopoiskService {
             params.append('notNullFields', 'poster.url');
 
             const fullUrl = `${url}?${params}`;
-            console.log(`KinopoiskService: Random Request URL: ${fullUrl}`);
 
             const response = await this._fetchWithRotation(fullUrl, {
                 method: 'GET'
             });
 
             if (!response.ok) {
-                if (response.status === 403 || response.status === 402) {
-                     throw new Error('DAILY_LIMIT_REACHED');
-                }
+                if (response.status === 403 || response.status === 402) throw new QuotaExhaustedError();
                 throw new Error(`HTTP error! status: ${response.status}`);
             }
 
@@ -2351,7 +1702,6 @@ class KinopoiskService {
             // But sometimes it might return docs if used differently. 
             // In v1.4/movie/random it returns a single movie object.
             
-            console.log('KinopoiskService: Random movie response:', data);
             
             if (!data || (!data.id && !data.kinopoiskId)) {
                 return null;
@@ -2361,34 +1711,28 @@ class KinopoiskService {
 
         } catch (error) {
             console.error('Error getting random movie:', error);
-             if (error.message === 'DAILY_LIMIT_REACHED') {
-                 if (typeof Utils !== 'undefined' && Utils.showToast) {
-                    Utils.showToast('Вы израсходовали ваш суточный лимит запросов.', 'error');
-                }
-            }
             throw error;
         }
     }
 
     /**
-     * The card fields of up to 250 films in one request: a person's filmography comes
-     * from the API without posters, years, types and votes. Failures throw, so the
-     * caller can tell them from films without a poster.
+     * The card fields of up to 250 films in one request: a person's filmography comes from the API
+     * without posters, years, types and votes, and a collection keeps the numbers of its films alone.
+     * Failures throw, so the caller can tell them from films without a poster.
      * @param {Array<number|string>} kinopoiskIds
      * @param {Object} [options={}] - Options { signal, timeoutMs }
-     * @returns {Promise<Array<{kinopoiskId: number, posterUrl: string|null, year: number|null, mediaType: 'movie'|'tv'|null, ratingKp: number|null, votesKp: number|null}>>}
+     * @returns {Promise<Array<{kinopoiskId: number, name: string, alternativeName: string, genres: string[], movieLength: number|null, posterUrl: string|null, year: number|null, mediaType: 'movie'|'tv'|null, ratingKp: number|null, votesKp: number|null}>>}
      */
     async getFilmCardsByIds(kinopoiskIds, options = {}) {
         const ids = [...new Set((kinopoiskIds || []).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))].slice(0, 250);
         if (ids.length === 0) return [];
 
         const params = new URLSearchParams({ limit: String(ids.length), page: '1' });
-        ['id', 'poster', 'year', 'type', 'isSeries', 'rating', 'votes'].forEach(field => params.append('selectFields', field));
+        ['id', 'name', 'alternativeName', 'enName', 'genres', 'movieLength', 'poster', 'year', 'type', 'isSeries', 'rating', 'votes'].forEach(field => params.append('selectFields', field));
         ids.forEach(id => params.append('id', String(id)));
-        const deadline = AbortSignal.timeout(options.timeoutMs ?? 9000);
         const response = await this._fetchWithRotation(`${this.baseUrl}${KINOPOISK_CONFIG.ENDPOINTS.MOVIE}?${params}`, {
             method: 'GET',
-            signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline
+            signal: signalWithin(options.timeoutMs ?? KinopoiskService.API_WAIT_MS, options.signal)
         });
         if (!response.ok) {
             const error = new Error(`Kinopoisk film cards request failed: HTTP ${response.status}`);
@@ -2410,6 +1754,10 @@ class KinopoiskService {
             const series = isSeries ?? typed;
             return {
                 kinopoiskId: Number(doc?.id),
+                name: doc?.name || doc?.alternativeName || doc?.enName || '',
+                alternativeName: doc?.alternativeName || doc?.enName || '',
+                genres: (doc?.genres || []).map(genre => genre?.name).filter(Boolean),
+                movieLength: Number(doc?.movieLength) || null,
                 posterUrl: /^https?:\/\/\S+$/.test(posterUrl) && !posterUrl.endsWith('null') ? posterUrl : null,
                 year: Number.isInteger(year) && year > 1850 && year < 2200 ? year : null,
                 mediaType: series === null ? null : (series ? 'tv' : 'movie'),

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 
 globalThis.chrome = { storage: { sync: { get: async () => ({}) } } };
+globalThis.Utils = { removeAfterExit: node => node.remove() };
 const { HubPrompt, hubPromptReason } = await import('../src/shared/components/HubPrompt.js');
 const { locales } = await import('../src/shared/i18n/locales.js');
 

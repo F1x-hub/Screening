@@ -6,7 +6,6 @@ global.KINOPOISK_CONFIG = {
     DEFAULT_LIMIT: 20
 };
 
-const KinopoiskService = require('../src/shared/services/KinopoiskService.js');
 const KinopoiskPersonHtmlService = require('../src/shared/services/KinopoiskPersonHtmlService.js');
 const HomeMovieNavigationService = require('../src/pages/home/HomeMovieNavigationService.js');
 
@@ -26,13 +25,6 @@ const searchHtml = `
         </div>
     </section>
 `;
-
-const service = new KinopoiskService();
-const parsed = service.parseSearchResultsHtml(searchHtml, 10);
-assert.equal(parsed.success, true);
-assert.equal(parsed.items[0].id, 123456);
-assert.equal(parsed.items[0].kpRating, 7.4);
-assert.equal(parsed.items[0].kpVotes, 62592);
 
 const htmlSearchService = new KinopoiskPersonHtmlService({ fetchImpl: null });
 const resolved = htmlSearchService.parseMovieSearchHtml(searchHtml, ['Тестовый фильм'], 2022);

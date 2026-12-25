@@ -68,12 +68,12 @@ class PersonDetailsPageController {
 
         // Elements
         this.mainContainer = document.getElementById('personDetailsMain');
-        this.loadingState = document.getElementById('loadingState');
-        this.errorState = document.getElementById('errorState');
-        this.errorTitle = document.getElementById('errorTitle');
-        this.errorMessage = document.getElementById('errorMessage');
-        this.errorBackBtn = document.getElementById('errorBackBtn');
         this.personContainer = document.getElementById('personDetailsContainer');
+        this.page = Utils.createPageStateManager({
+            loader: document.getElementById('loadingState'),
+            contentContainer: this.personContainer,
+            onRetry: () => this.loadPerson(new URLSearchParams(window.location.search).get('personKey'))
+        });
 
         // State
         this.currentPerson = null;
@@ -103,9 +103,20 @@ class PersonDetailsPageController {
         // Character names in Russian in the Russian interface (CharacterNameTranslator).
         this.characterTranslation = null;
 
-        this.isBioExpanded = false;
         this.isFactsExpanded = false;
         this.isAliasesExpanded = false;
+        // What «Back» from a film returns to; the first render takes it.
+        this.left = Utils.keepPlace(() => ({
+            role: this.activeRole,
+            media: this.activeMediaFilter,
+            rows: this.filmographyRows,
+            bio: Boolean(this.personContainer.querySelector('.fold.is-open')),
+            facts: this.isFactsExpanded,
+            aliases: this.isAliasesExpanded
+        }));
+
+        // The title each card was drawn from: what its menu saves with a new bookmark.
+        this.cardItems = new WeakMap();
 
         // Awards come from the person's Kinopoisk awards page after the page is shown.
         this.awardsService = null;
@@ -139,8 +150,8 @@ class PersonDetailsPageController {
             const urlParams = new URLSearchParams(window.location.search);
             const personKey = urlParams.get('personKey');
 
-            if (!personKey || typeof personKey !== 'string' || personKey.trim().length === 0) {
-                this.renderError('INVALID_KEY', this.i18n.get('person_details.invalid_link'));
+            if (!personKey?.trim()) {
+                this.showError(createAppError('INVALID_PERSON_KEY', { retryable: false }));
                 return;
             }
 
@@ -149,7 +160,7 @@ class PersonDetailsPageController {
             globalThis.quotaTracker?.logSummary(`Person details: ${normalizedPersonKey}`);
         } catch (err) {
             console.error('PersonDetailsPageController init error:', err);
-            this.renderError('UNKNOWN', this.i18n.get('person_details.error_text'), err);
+            this.showError(err);
         }
     }
 
@@ -163,7 +174,7 @@ class PersonDetailsPageController {
         this.personRequestController = request;
         this.personAwards = null;
         this.awardsRequestedFor = null;
-        this.showLoading();
+        this.page.showLoader();
 
         try {
             if (!this.personDetailsService) {
@@ -179,9 +190,11 @@ class PersonDetailsPageController {
             this.currentPerson = person;
 
             this.renderPerson(person);
-            this.showContent();
+            this.page.showContent();
             // The page renders hidden: its real number of columns fills whole rows at once.
+            Utils.fitFolds(this.personContainer);
             this.syncFilmographyGrid(person);
+            if (this.filmographyRows > PersonDetailsPageController.FILMOGRAPHY_ROWS) this.loadShownFilmDetails();
             void this.loadPersonAwards(person, request);
             // Start only after the base page is mounted; updates preserve the page and carousel track.
             this.personDetailsService.enrichPersonDetails?.(person, {
@@ -197,126 +210,27 @@ class PersonDetailsPageController {
         } catch (err) {
             if (request.signal.aborted || this.personRequestController !== request) return;
             console.error('Failed to load person details:', err);
-            if (err.code === 'INVALID_PERSON_KEY') {
-                this.renderError('INVALID_KEY', this.i18n.get('person_details.invalid_link'), err);
-            } else if (err.code === 'PERSON_NOT_FOUND' || err.status === 404) {
-                this.renderError('NOT_FOUND', this.i18n.get('person_details.not_found'), err);
-            } else {
-                this.renderError('PROVIDER_ERROR', this.i18n.get('person_details.provider_error'), err);
-            }
+            this.showError(err);
         }
     }
 
-    /**
-     * State Machine: Show loading skeleton.
-     */
-    showLoading() {
-        if (this.loadingState) this.loadingState.style.display = 'flex';
-        if (this.errorState) this.errorState.style.display = 'none';
-        if (this.personContainer) this.personContainer.style.display = 'none';
-    }
-
-    /**
-     * State Machine: Show ready content.
-     */
-    showContent() {
-        if (this.loadingState) this.loadingState.style.display = 'none';
-        if (this.errorState) this.errorState.style.display = 'none';
-        if (this.personContainer) this.personContainer.style.display = 'flex';
-        if (typeof Utils !== 'undefined') Utils.revealContent?.(this.personContainer);
-    }
-
-    /**
-     * State Machine: Show user-friendly error state.
-     * @param {string} type
-     * @param {string} message
-     */
-    renderError(type, message, cause = null) {
-        if (this.loadingState) this.loadingState.style.display = 'none';
-        if (this.personContainer) this.personContainer.style.display = 'none';
-
-        const errorCode = {
-            INVALID_KEY: 'INVALID_PERSON_KEY',
-            NOT_FOUND: 'PERSON_NOT_FOUND',
-            PROVIDER_ERROR: 'PERSON_PROVIDER_ERROR'
-        }[type] || 'GENERIC_LOAD_ERROR';
-        const normalizedCause = cause && window.errorNormalizer?.normalize?.(cause, {
-            operation: 'person-details-load',
-            category: 'person'
-        });
-        const error = normalizedCause && normalizedCause.code !== 'GENERIC_LOAD_ERROR'
-            ? normalizedCause
-            : createAppError(errorCode, {
-                category: 'person',
-                retryable: errorCode === 'PERSON_PROVIDER_ERROR',
-                userMessage: message,
-                cause
-            });
-        if (window.errorDialog?.show) {
-            window.errorDialog.show(error, {
-                context: { operation: 'person-details-load', category: 'person' },
-                onRetry: () => this.loadPerson(new URLSearchParams(window.location.search).get('personKey')),
-                onBack: () => this.goBackFromError()
-            });
-            if (this.errorState) this.errorState.style.display = 'none';
-            return;
-        }
-
-        if (this.errorState) {
-            this.errorState.style.display = 'flex';
-            if (this.errorMessage) {
-                this.errorMessage.textContent = message || this.i18n.get('person_details.error_text');
-            }
-            if (this.errorTitle) {
-                if (type === 'NOT_FOUND' || type === 'INVALID_KEY') {
-                    this.errorTitle.textContent = this.i18n.get('person_details.error_title');
-                } else {
-                    this.errorTitle.textContent = this.i18n.get('person_details.error_title');
-                }
-            }
-        }
-    }
-
-    goBackFromError() {
-        if (window.history.length > 1) {
-            window.history.back();
-        } else {
-            window.location.href = '../home/home.html';
-        }
+    /** The card in place of the page: a wrong link and an unknown person are final, the rest can be asked again. */
+    showError(error) {
+        const context = { operation: 'person-details-load', category: 'person' };
+        const final = error.code === 'INVALID_PERSON_KEY' ? error.code
+            : error.code === 'PERSON_NOT_FOUND' || error.status === 404 ? 'PERSON_NOT_FOUND' : null;
+        const known = final ? createAppError(final, { retryable: false, cause: error })
+            : window.errorNormalizer.normalize(error, context);
+        this.page.showError(known.code === 'GENERIC_LOAD_ERROR' ? createAppError('PERSON_PROVIDER_ERROR', { cause: error }) : known, { context });
     }
 
     /**
      * Bind delegated UI event listeners.
      */
     bindGlobalEvents() {
-        if (this.errorBackBtn) {
-            this.errorBackBtn.addEventListener('click', () => {
-                if (window.history.length > 1) {
-                    window.history.back();
-                } else {
-                    window.location.href = '../home/home.html';
-                }
-            });
-        }
-
         if (this.personContainer) {
-            this.personContainer.addEventListener('click', (e) => {
-                const target = e.target?.closest?.('.movie-card-component, [data-action="view-details"]');
-                if (!target) return;
-
-                const actionTarget = e.target?.closest?.('[data-action="view-details"]');
-                console.log('[PersonDetails] Movie card click captured', {
-                    phase: 'capture',
-                    targetTag: e.target?.tagName || null,
-                    cardTag: target.tagName || null,
-                    action: actionTarget?.getAttribute('data-action') || null,
-                    movieId: actionTarget?.getAttribute('data-movie-id')
-                        || target.getAttribute('data-movie-id')
-                        || null,
-                    href: actionTarget?.getAttribute('href') || null,
-                    defaultPrevented: e.defaultPrevented
-                });
-            }, true);
+            // The ⋮ menu of the title cards. The cards themselves are plain links.
+            this.createCardActions()?.bind(this.personContainer);
 
             this.personContainer.addEventListener('click', (e) => {
                 const btn = e.target.closest('button, [data-action]');
@@ -325,40 +239,10 @@ class PersonDetailsPageController {
                 const action = btn.getAttribute('data-action');
                 if (!action) return;
 
-                if (action === 'view-details') {
-                    const href = btn.getAttribute('href');
-                    const card = btn.closest('.movie-card-component');
-                    const movieId = btn.getAttribute('data-movie-id')
-                        || card?.getAttribute('data-movie-id')
-                        || '';
-                    console.log('[PersonDetails] Movie card navigation requested', {
-                        targetTag: btn.tagName || null,
-                        movieId: movieId || null,
-                        href: href || null,
-                        cardTag: card?.tagName || null,
-                        defaultPrevented: e.defaultPrevented
-                    });
-                    if ((!href || href === '#') && !movieId) return;
-
-                    e.preventDefault();
-                    if (movieId && typeof Utils !== 'undefined' && typeof Utils.openMoviePage === 'function') {
-                        console.log('[PersonDetails] Opening movie via Utils.openMoviePage', { movieId });
-                        Utils.openMoviePage(movieId, false);
-                    } else if (href && href !== '#') {
-                        console.log('[PersonDetails] Opening movie via href fallback', { href });
-                        window.location.href = href;
-                    } else {
-                        console.warn('[PersonDetails] Movie card has no usable navigation target', {
-                            movieId: movieId || null,
-                            href: href || null
-                        });
-                    }
-                } else if (action === 'toggle-bio') {
-                    this.toggleBiography();
-                } else if (action === 'toggle-facts') {
+                if (action === 'toggle-facts') {
                     this.toggleFacts();
-                } else if (action === 'toggle-aliases') {
-                    this.toggleAliases();
+                } else if (action === 'show-aliases') {
+                    this.showAliases();
                 } else if (action === 'filter-filmography') {
                     const filter = btn.getAttribute('data-filter') || 'all';
                     this.setMediaFilter(filter);
@@ -399,6 +283,24 @@ class PersonDetailsPageController {
         }
     }
 
+    /** The ⋮ menu of the title cards. */
+    createCardActions() {
+        if (typeof MovieCardActions === 'undefined') return null;
+        return new MovieCardActions({
+            getUser: () => window.firebaseManager?.getCurrentUser?.() || null,
+            getMovie: (movieId, card) => {
+                const item = this.cardItems.get(card);
+                return item ? {
+                    name: item.name || item.originalName || '',
+                    alternativeName: item.originalName || '',
+                    posterUrl: this.personPosterUrl(item),
+                    year: Number(item.year) || null,
+                    type: this.creditMediaType(item) === 'tv' ? 'tv-series' : 'movie'
+                } : null;
+            }
+        });
+    }
+
     /**
      * Render entire person details DOM structure.
      * @param {Object} person - PersonDetailsDTO
@@ -410,15 +312,16 @@ class PersonDetailsPageController {
         const primaryName = person.name || person.originalName || 'Person';
         document.title = `${primaryName} — ${(typeof i18n !== 'undefined' && i18n.get?.('app.name')) || 'Сеанс'}`;
 
-        // A new person starts on their main role, all media and the first rows.
+        // A new person starts on their main role, all media and the first rows; «Back» on what was open.
+        const left = this.left || {};
+        this.left = null;
         this.filmographySortControl?.destroy?.();
         this.filmographySortControl = null;
-        this.activeRole = null;
-        this.activeMediaFilter = 'all';
-        this.filmographyRows = PersonDetailsPageController.FILMOGRAPHY_ROWS;
+        this.activeRole = left.role || null;
+        this.activeMediaFilter = left.media || 'all';
+        this.filmographyRows = left.rows || PersonDetailsPageController.FILMOGRAPHY_ROWS;
 
-        const heroHtml = this.renderHero(person);
-        const bioHtml = this.renderBiography(person);
+        const heroHtml = this.renderHero(person, left.bio);
         const factsHtml = this.renderFacts(person);
         const knownForHtml = this.renderKnownFor(person);
         const awardsHtml = this.renderAwardsSection(this.personAwards);
@@ -428,7 +331,6 @@ class PersonDetailsPageController {
         // and the trivia last.
         this.personContainer.innerHTML = `
             ${heroHtml}
-            ${bioHtml}
             ${knownForHtml}
             ${awardsHtml}
             ${filmographyHtml}
@@ -441,6 +343,8 @@ class PersonDetailsPageController {
         this.refreshPlaceholderPosters(person);
         this.mountMovieCards(person);
         this.bindFilmographyControls();
+        if (left.facts) this.toggleFacts();
+        if (left.aliases) this.showAliases();
         if (typeof Utils !== 'undefined') Utils.bindImageReveal?.(this.personContainer, '.person-hero__portrait');
     }
 
@@ -463,9 +367,10 @@ class PersonDetailsPageController {
     /**
      * Render Hero Section.
      * @param {Object} person
+     * @param {boolean} [isBioOpen]
      * @returns {string}
      */
-    renderHero(person) {
+    renderHero(person, isBioOpen) {
         const isEnglish = this.i18n.currentLocale === 'en';
         const primaryName = isEnglish && person.originalName ? person.originalName : (person.name || person.originalName || 'Unknown');
         const secondaryName = person.originalName && person.originalName.trim().toLowerCase() !== primaryName.trim().toLowerCase()
@@ -474,7 +379,7 @@ class PersonDetailsPageController {
 
         // Professions (max 4, unique)
         const rawProfessions = Array.isArray(person.professions) ? person.professions : [];
-        const professions = Array.from(new Set(rawProfessions.map(p => typeof p === 'string' ? p.trim() : '').filter(Boolean))).slice(0, 4);
+        const professions = Array.from(new Set(rawProfessions.map(p => typeof p === 'string' ? this.professionLabel(p.trim()) : '').filter(Boolean))).slice(0, 4);
 
         // Age calculation
         const age = this.calculatePersonAge(person.birthday, person.deathday);
@@ -496,7 +401,7 @@ class PersonDetailsPageController {
         if (person.birthplace) facts.push([this.i18n.get('person_details.birthplace'), person.birthplace]);
 
         return `
-            <header class="page-header person-hero" aria-label="${this.escapeHtml(primaryName)}">
+            <header class="page-header person-hero${person.photoUrl ? '' : ' person-hero--no-photo'}" aria-label="${this.escapeHtml(primaryName)}">
                 <div class="person-hero__portrait-wrapper">
                     ${person.photoUrl ? `
                     <img src="${this.escapeHtml(person.photoUrl)}" alt="${this.escapeHtml(primaryName)}" class="person-hero__portrait" decoding="async">
@@ -506,73 +411,53 @@ class PersonDetailsPageController {
                     </div>
                     `}
                 </div>
-                <div class="person-hero__info">
-                    <div class="person-hero__names">
-                        <h1>${this.escapeHtml(primaryName)}</h1>
-                        ${secondaryName ? `<p class="page-header__sub person-hero__original-name">${this.escapeHtml(secondaryName)}</p>` : ''}
+                <div class="person-hero__head">
+                    <h1>${this.escapeHtml(primaryName)}</h1>
+                    ${secondaryName ? `<p class="page-header__sub person-hero__original-name">${this.escapeHtml(secondaryName)}</p>` : ''}
+                    <div class="person-hero__line">
+                        ${professions.length > 0 ? `<p class="person-hero__professions">${professions.map(p => this.escapeHtml(p)).join(' · ')}</p>` : ''}
+                        <a class="btn btn-sm person-hero__awards" id="personHeroAwards" href="#personAwardsSection" hidden></a>
                     </div>
-
-                    ${professions.length > 0 ? `
-                    <p class="person-hero__professions">${professions.map(p => this.escapeHtml(p)).join(' · ')}</p>
-                    ` : ''}
-
-                    ${facts.length > 0 ? `
+                </div>
+                <div class="person-hero__body">
+                    ${facts.length > 0 || aliases.length > 0 ? `
                     <dl class="person-hero__facts">
                         ${facts.map(([label, value]) => `<div class="person-hero__fact"><dt>${this.escapeHtml(label)}</dt><dd>${this.escapeHtml(value)}</dd></div>`).join('')}
+                        ${this.renderAliases(aliases)}
                     </dl>
                     ` : ''}
-
-                    <a class="btn btn-sm person-hero__awards" id="personHeroAwards" href="#personAwardsSection" hidden></a>
-
-                    ${aliases.length > 0 ? `
-                    <div class="person-hero__aliases">
-                        <span class="person-hero__aliases-label">${this.escapeHtml(this.i18n.get('person_details.aliases'))}</span>
-                        <div class="person-aliases-list" id="personAliasesList">
-                            ${aliases.slice(0, 3).map(a => `<span class="tag person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
-                            ${aliases.length > 3 ? `
-                            <span class="person-aliases-remaining" id="personAliasesRemaining" hidden>
-                                ${aliases.slice(3).map(a => `<span class="tag person-alias-tag">${this.escapeHtml(a)}</span>`).join('')}
-                            </span>
-                            <button type="button" class="btn btn-ghost btn-sm btn-toggle-aliases" data-action="toggle-aliases" aria-expanded="false" aria-controls="personAliasesRemaining">
-                                +${aliases.length - 3} ${this.escapeHtml(this.i18n.get('person_details.show_more_aliases'))}
-                            </button>
-                            ` : ''}
-                        </div>
-                    </div>
-                    ` : ''}
+                    ${this.renderBiography(person, isBioOpen)}
                 </div>
             </header>
         `;
     }
 
+    /** «Режиссёр» / "Director": the services name professions in Russian, Kinopoisk without «ё». */
+    professionLabel(name) {
+        const plain = text => text.toLowerCase().replaceAll('ё', 'е');
+        const key = Object.entries(this.i18n.locales.ru.person_details.jobs).find(([, label]) => plain(label) === plain(name))?.[0];
+        return this.i18n.get('person_details.jobs')[key] || name;
+    }
+
+    /** Three other names; the rest open in the same line. */
+    renderAliases(aliases) {
+        if (aliases.length === 0) return '';
+        const names = list => this.escapeHtml(list.join(', '));
+        return `<div class="person-hero__fact"><dt>${this.escapeHtml(this.i18n.get('person_details.aliases'))}</dt><dd>${names(aliases.slice(0, 3))}${aliases.length > 3 ? `<span id="personAliasesRemaining" tabindex="-1" hidden>, ${names(aliases.slice(3))}</span>
+            <button type="button" class="person-hero__more" data-action="show-aliases" aria-expanded="false" aria-controls="personAliasesRemaining">${this.escapeHtml(this.i18n.get('person_details.more_aliases').replace('{count}', aliases.length - 3))}</button>` : ''}</dd></div>`;
+    }
+
     /**
-     * Render Biography Section.
+     * The biography stands beside the photo; a long one is cut after its first lines.
      * @param {Object} person
+     * @param {boolean} [isOpen]
      * @returns {string}
      */
-    renderBiography(person) {
+    renderBiography(person, isOpen) {
         const bio = (person.biography || '').trim();
         if (!bio) return '';
-
-        const isLong = bio.length > 400 || bio.split('\n').length > 5;
-
-        return `
-            <section class="person-section" id="biographySection" aria-labelledby="biographyHeading">
-                <div class="section-header">
-                    <h2 id="biographyHeading">${this.escapeHtml(this.i18n.get('person_details.biography'))}</h2>
-                </div>
-                <div class="person-bio__card">
-                    <div class="person-bio__text ${isLong ? 'person-bio__text--clamped' : ''}" id="personBioText">
-                        ${bio.split(/\n+/).map(p => `<p>${this.renderBiographyParagraph(p)}</p>`).join('')}
-                    </div>
-                    ${isLong ? `
-                    <button type="button" class="btn btn-sm btn-toggle-bio" data-action="toggle-bio" aria-expanded="false" aria-controls="personBioText">
-                        <span>${this.escapeHtml(this.i18n.get('person_details.show_all_bio'))}</span>
-                    </button>
-                    ` : ''}
-                </div>
-            </section>
-        `;
+        const text = bio.split(/\n+/).map(p => `<p>${this.renderBiographyParagraph(p)}</p>`).join('');
+        return `<section class="person-bio" aria-label="${this.escapeHtml(this.i18n.get('person_details.biography'))}">${Utils.foldHtml(text, isOpen)}</section>`;
     }
 
     /**
@@ -656,7 +541,7 @@ class PersonDetailsPageController {
                 </div>
                 ${remainingFacts.length > 0 ? `
                 <button type="button" class="btn btn-toggle-facts" data-action="toggle-facts" aria-expanded="false" aria-controls="personFactsRemaining">
-                    <span>${this.escapeHtml(this.i18n.get('person_details.show_more_facts'))} (${remainingFacts.length})</span>
+                    <span>${this.escapeHtml(this.i18n.plural('person_details.more_facts', remainingFacts.length))}</span>
                 </button>
                 ` : ''}
             </section>
@@ -708,19 +593,8 @@ class PersonDetailsPageController {
      */
     formatPersonDate(value) {
         const text = String(value || '').trim();
-        const match = text.match(/^(\d{4})(?:-(\d{2})-(\d{2}))?/);
-        if (!match) return text;
-        if (!match[2]) return match[1];
-        const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
-        if (Number.isNaN(date.getTime())) return text;
-        try {
-            const locale = this.i18n.currentLocale === 'en' ? 'en-GB' : 'ru-RU';
-            return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
-                .format(date)
-                .replace(/\s*г\.$/, '');
-        } catch {
-            return text;
-        }
+        const [known, year] = text.match(/^(\d{4})(?:-\d{2}-\d{2})?/) || [text, text];
+        return known === year ? year : this.i18n.formatDate(known) || text;
     }
 
     /**
@@ -1491,6 +1365,7 @@ class PersonDetailsPageController {
             throw new Error('[PersonDetails] MovieCard component must be loaded before rendering cards');
         }
 
+        const { title } = Utils.filmTitles(item);
         const cardData = {
             movie: {
                 id: hasNavigationTarget ? item.kinopoiskId : null,
@@ -1498,8 +1373,9 @@ class PersonDetailsPageController {
                 tmdbId: item.tmdbId || null,
                 mediaType: item.providerMediaType || 'movie',
                 isTmdbOnly: !hasNavigationTarget,
-                name: item.name || item.originalName,
+                name: title,
                 alternativeName: item.originalName,
+                searchTitle: title === item.name ? '' : item.name,
                 year: item.year,
                 posterUrl: this.personPosterUrl(item),
                 // Isolate rating: do not mislabel TMDB vote average as Kinopoisk score
@@ -1510,36 +1386,15 @@ class PersonDetailsPageController {
         const card = window.MovieCard.create(cardData, {
             variant: 'search',
             lazyPoster,
-            showGenres: false,
             showDescription: false,
-            showThreeDotMenu: hasNavigationTarget,
-            showFavorite: hasNavigationTarget,
-            showWatchlist: hasNavigationTarget,
-            showWatching: hasNavigationTarget,
-            showWatched: hasNavigationTarget
+            showThreeDotMenu: hasNavigationTarget
         });
 
+        this.cardItems.set(card, item);
         card.dataset.personMediaKey = this.personMediaKey(item);
         card.dataset.personCardState = this.personCardState(item);
         card.dataset.lazyPoster = String(lazyPoster);
-        if (!this.personPosterUrl(item)) {
-            this.replacePersonMoviePosterFallback(card);
-        }
         this.decoratePersonCredit(card, item);
-
-        console.log('[PersonDetails] Movie card rendered', {
-            name: item.name || item.originalName || null,
-            tmdbId: item.tmdbId || null,
-            kinopoiskId: item.kinopoiskId || null,
-            posterUrl: item.posterUrl || null,
-            posterSource: item.posterSource || null,
-            hasArtwork: Boolean(item.hasArtwork),
-            hasNavigationTarget,
-            cardTag: card.tagName || null,
-            href: card.querySelector?.('[data-action="view-details"]')?.getAttribute('href')
-                || card.getAttribute?.('href')
-                || null
-        });
 
         if (!hasNavigationTarget) {
             this.applyKinopoiskSearchNavigation(card, item);
@@ -1688,31 +1543,12 @@ class PersonDetailsPageController {
         const withoutPoster = state => JSON.stringify(JSON.parse(state || '[]').toSpliced(1, 2));
         const state = this.personCardState(item);
         if (!this.personPosterUrl(item) || withoutPoster(card.dataset.personCardState) !== withoutPoster(state)) return false;
-        const placeholder = card.querySelector?.('.person-details-poster-placeholder');
-        const poster = placeholder && this.createPersonMovieCard(item, { lazyPoster }).querySelector('.mc-poster');
+        const shown = card.querySelector?.('.mc-poster');
+        const poster = shown && this.createPersonMovieCard(item, { lazyPoster }).querySelector('.mc-poster');
         if (!poster) return false;
-        placeholder.replaceWith(poster);
+        shown.replaceWith(poster);
         card.dataset.personCardState = state;
         return true;
-    }
-
-    getPersonMoviePosterPlaceholder() {
-        const sharedIcon = typeof Icons !== 'undefined' && Icons.MOVIE_CLAPPER
-            ? Icons.MOVIE_CLAPPER
-            : '<svg data-icon="MOVIE_CLAPPER" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2.27 3.28L5.78 2.47L5.12 6.73L2.2 7.4L1.53 4.48Q1.3 3.5 2.27 3.28ZM7.54 2.06L11.04 1.25L10.38 5.51L6.88 6.32ZM12.8 0.85L15.92 0.13Q16.89 -0.1 17.12 0.88L17.79 3.8L12.14 5.11Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9H17V15A2 2 0 0 1 15 17H5A2 2 0 0 1 3 15Z"/></svg>';
-        return sharedIcon.replace('<svg ', '<svg class="person-details-poster-placeholder__icon" aria-hidden="true" ');
-    }
-
-    replacePersonMoviePosterFallback(card) {
-        const poster = card?.querySelector?.('.mc-poster');
-        if (!poster) return card;
-
-        const placeholder = document.createElement('span');
-        placeholder.className = 'person-details-poster-placeholder';
-        placeholder.setAttribute('aria-hidden', 'true');
-        placeholder.innerHTML = this.getPersonMoviePosterPlaceholder();
-        poster.replaceWith(placeholder);
-        return card;
     }
 
     applyKinopoiskSearchNavigation(card, item) {
@@ -1801,6 +1637,12 @@ class PersonDetailsPageController {
         if (changed && this.currentPerson === person && !request?.signal.aborted) this.updateEnrichedCards(person);
     }
 
+    /** The same for the rows in view, when some of them are not described yet. */
+    loadShownFilmDetails() {
+        const shown = this.getFilmographyState(this.currentPerson).items.slice(0, this.getFilmographyVisibleLimit());
+        if (this.currentPerson?.identity?.provider === 'KP' && shown.some(item => !item.detailsChecked)) void this.loadRoleFilmDetails();
+    }
+
     /**
      * Orders the titles and remembers the order for the next person.
      * @param {string} sort
@@ -1835,44 +1677,9 @@ class PersonDetailsPageController {
             : null;
         const hadFocus = Boolean(button && document.activeElement === button);
         const added = this.syncFilmographyGrid(this.currentPerson);
-        const shown = this.getFilmographyState(this.currentPerson).items.slice(0, this.getFilmographyVisibleLimit());
-        if (this.currentPerson?.identity?.provider === 'KP' && shown.some(item => !item.detailsChecked)) void this.loadRoleFilmDetails();
+        this.loadShownFilmDetails();
         // The title link is the card's keyboard stop; the poster link is skipped by Tab.
         if (hadFocus && button.hidden) (added[0]?.querySelector?.('.mc-title-link') || added[0]?.querySelector?.('[data-action="view-details"]'))?.focus?.();
-    }
-
-    /**
-     * Toggle Biography text clamp.
-     */
-    toggleBiography() {
-        this.isBioExpanded = !this.isBioExpanded;
-        const textEl = document.getElementById('personBioText');
-        const btnEl = document.querySelector('[data-action="toggle-bio"]');
-
-        if (textEl) {
-            const previousHeight = textEl.getBoundingClientRect().height;
-            textEl._bioEntry?.cancel();
-            if (this.isBioExpanded) {
-                textEl.classList.remove('person-bio__text--clamped');
-            } else {
-                textEl.classList.add('person-bio__text--clamped');
-            }
-            if (textEl.animate && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-                textEl._bioEntry = textEl.animate([
-                    { height: `${previousHeight}px` }, { height: `${textEl.getBoundingClientRect().height}px` }
-                ], { duration: parseFloat(getComputedStyle(textEl).getPropertyValue('--motion-duration-disclosure')) || 200, easing: getComputedStyle(textEl).getPropertyValue('--motion-ease-out').trim() || 'ease-out' });
-            }
-        }
-
-        if (btnEl) {
-            btnEl.setAttribute('aria-expanded', String(this.isBioExpanded));
-            const span = btnEl.querySelector('span');
-            if (span) {
-                span.textContent = this.isBioExpanded
-                    ? this.i18n.get('person_details.hide_bio')
-                    : this.i18n.get('person_details.show_all_bio');
-            }
-        }
     }
 
     /**
@@ -1893,30 +1700,21 @@ class PersonDetailsPageController {
             const span = btnEl.querySelector('span');
             if (span) {
                 span.textContent = this.isFactsExpanded
-                    ? this.i18n.get('person_details.hide_facts')
-                    : `${this.i18n.get('person_details.show_more_facts')} (${(this.currentPerson?.facts?.length || 5) - 5})`;
+                    ? this.i18n.get('app.read_less')
+                    : this.i18n.plural('person_details.more_facts', document.getElementById('personFactsRemaining').children.length);
             }
         }
     }
 
-    /**
-     * Toggle Aliases remaining tags.
-     */
-    toggleAliases() {
-        this.isAliasesExpanded = !this.isAliasesExpanded;
-        const remainingEl = document.getElementById('personAliasesRemaining');
-        const btnEl = document.querySelector('[data-action="toggle-aliases"]');
-
-        if (remainingEl) {
-            remainingEl.hidden = !this.isAliasesExpanded;
-        }
-
-        if (btnEl) {
-            btnEl.setAttribute('aria-expanded', String(this.isAliasesExpanded));
-            btnEl.textContent = this.isAliasesExpanded
-                ? this.i18n.get('person_details.show_less')
-                : `+${(this.currentPerson?.aliases?.length || 3) - 3} ${this.i18n.get('person_details.show_more_aliases')}`;
-        }
+    /** The other names go on in the same line; there is nothing to close afterwards. */
+    showAliases() {
+        this.isAliasesExpanded = true;
+        const rest = document.getElementById('personAliasesRemaining');
+        if (!rest) return;
+        const button = rest.nextElementSibling;
+        rest.hidden = false;
+        if (button === document.activeElement) rest.focus();
+        button.remove();
     }
 
     /**

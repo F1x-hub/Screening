@@ -126,5 +126,11 @@ const offline = new BattleshipService({
 await assert.rejects(offline.ping(), error => error.code === 'NETWORK');
 const signedOut = new BattleshipService({ firebaseManager: { auth: { currentUser: null }, getCurrentUser: () => ({ uid: 'storage-copy' }) } });
 await assert.rejects(signedOut.ping(), error => error.code === 'AUTH_REQUIRED', 'a session copy without a token cannot call the server');
+const restoring = { currentUser: null };
+const early = new BattleshipService({
+    firebaseManager: { auth: restoring, waitForAuthReady: async () => { restoring.currentUser = { uid: 'u1', getIdToken: async () => 'token-late' }; } },
+    fetchImpl: async (url, init) => ({ ok: true, status: 200, json: async () => ({ ok: true, authorization: init.headers.Authorization }) })
+});
+assert.equal((await early.ping()).authorization, 'Bearer token-late', 'a press before the saved sign-in is confirmed waits for it');
 
 console.log('✅ Battleship placement and client tests passed');

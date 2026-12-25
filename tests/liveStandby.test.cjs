@@ -72,8 +72,8 @@ test('empty/ended schedule hides previous next-show and countdown UI', () => {
         app.render({});
         assert.equal(app.byId('liveEmptyTitle').textContent, 't:standby_empty_title');
         for (const id of ['liveStandbyCountdownWrap', 'liveStandbyNext']) assert.equal(app.byId(id).hidden, true);
-        assert.equal(app.byId('liveStandbyNoTime').hidden, false);
-        assert.equal(app.byId('liveStandbyNoTime').textContent, 't:standby_no_shows');
+        assert.equal(app.byId('liveStandbyLabel').hidden, true, 'the title and the text say it all');
+        assert.equal(app.byId('liveStandbyDay').textContent, 'воскресенье, 25 октября');
         app.render({ channel: scheduled('ended', NOW - 3600_000), position: { state: 'ended', offsetSec: 1800 } });
         assert.equal(app.byId('liveEmptyTitle').textContent, 't:ended_title');
     } finally { app.dom.window.close(); }
@@ -89,7 +89,7 @@ test('connection error overrides stale upcoming metadata and safe text never ins
         app.render({ next, errorKeys: ['unavailable_title', 'unavailable_reload'] });
         assert.equal(app.byId('liveEmptyTitle').textContent, 't:unavailable_title');
         assert.equal(app.byId('liveStandbyCountdownWrap').hidden, true);
-        assert.equal(app.byId('liveStandbyNoTime').textContent, 't:standby_connection_hint');
+        assert.equal(app.byId('liveStandbyLabel').textContent, 't:standby_unavailable_label');
     } finally { app.dom.window.close(); }
 });
 

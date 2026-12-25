@@ -19,7 +19,10 @@ export const MIN_YEAR_RATINGS = 5;
 export const HIDDEN_KEY = 'yearReviewBannerHiddenYear';
 /** {uid, year}: that account opened that year's story. */
 export const OPENED_KEY = 'yearReviewOpened';
-/** {uid, year, ok, at}: whether that account's year has a review, and when that was learnt. */
+/**
+ * {uid, year, ok, at, facts}: whether that account's year has a review, and when that was learnt.
+ * `facts` are what the profile's banner names (YearReviewView.factsOf), once the profile counted them.
+ */
 export const AVAILABLE_KEY = 'yearReviewAvailable';
 export const RECHECK_MS = 6 * 60 * 60 * 1000;
 
@@ -59,14 +62,29 @@ export async function cueYear({ uid, count, now = reviewNow(), clock = Date.now(
     return (await counting.get(key)) ? year : null;
 }
 
+/**
+ * What this browser knows of the offered review before the profile has built it.
+ * @returns {Promise<{facts: {uid: string, year: number}, isHidden: boolean}|null>}
+ */
+export async function keptReview(uid, { now = reviewNow(), storage = localStorageArea() } = {}) {
+    const year = windowYear(now);
+    if (!uid || year === null || !storage) return null;
+    const stored = await storage.get([HIDDEN_KEY, AVAILABLE_KEY]);
+    const known = stored[AVAILABLE_KEY];
+    if (!sameEntry(known, uid, year) || known.ok !== true) return null;
+    return { facts: { ...known.facts, uid, year }, isHidden: Number(stored[HIDDEN_KEY] ?? 0) === year };
+}
+
 /** The profile built (or could not build) the review of the offered year. */
-export async function recordAvailability(uid, year, ok, { clock = Date.now(), storage = localStorageArea() } = {}) {
+export async function recordAvailability(uid, year, ok, { facts = null, clock = Date.now(), storage = localStorageArea() } = {}) {
     if (!uid || !storage) return;
     try {
         const stored = await storage.get([AVAILABLE_KEY]);
         const known = stored[AVAILABLE_KEY];
-        if (sameEntry(known, uid, year) && known.ok === Boolean(ok)) return;
-        await storage.set({ [AVAILABLE_KEY]: { uid, year, ok: Boolean(ok), at: clock } });
+        // Chrome gives the fields back in another order, so they are compared one by one.
+        const isKept = Object.entries(facts || {}).every(([name, value]) => String(known?.facts?.[name]) === String(value));
+        if (sameEntry(known, uid, year) && known.ok === Boolean(ok) && isKept) return;
+        await storage.set({ [AVAILABLE_KEY]: { uid, year, ok: Boolean(ok), at: clock, ...(facts && { facts }) } });
     } catch (error) {
         console.warn('YearReview: availability not kept', error);
     }

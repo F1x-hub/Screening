@@ -109,6 +109,24 @@ assert.equal(Model.canPlay({ status: 'starting' }), true);
 assert.equal(Model.canPlay({ status: 'paused' }), false, 'as in the film panel: paused copies resume first');
 assert.equal(Model.canResume({ status: 'error' }), true);
 
+// ---------- The copy a series row plays ----------
+
+const copies = [[1, 1], [1, 2], [1, 4], [2, 1]].map(([seasonNumber, episodeNumber], index) =>
+    record({ n: 50 + index, mediaType: 'tv', tmdbId: 7, seasonNumber, episodeNumber }));
+const chosen = (position, list = copies) => Model.episodeCode(Model.copyToWatch(list, position));
+const at = (season, episode, completed = false) => ({ season, episode, completed });
+assert.equal(chosen(null), 'S01E01', 'nothing watched yet: the first one');
+assert.equal(chosen(at(1, 2)), 'S01E02', 'the episode left half-way');
+assert.equal(chosen(at(1, 1, true)), 'S01E02', 'a finished one gives way to the next');
+assert.equal(chosen(at(1, 2, true)), 'S01E04', 'the nearest copy there is');
+assert.equal(chosen(at(1, 4, true)), 'S02E01', 'and on into the next season');
+assert.equal(chosen(at(1, 1, true), copies.slice(1)), 'S01E02', 'the finished copy may be deleted already');
+assert.equal(chosen(at(2, 1, true)), 'S02E01', 'nothing later: the same one again');
+assert.equal(chosen(at(null, null)), 'S01E01', 'a place without an episode says nothing');
+const withSpecials = [record({ n: 60, mediaType: 'tv', tmdbId: 7, seasonNumber: 0, episodeNumber: 1 }), ...copies];
+assert.equal(chosen(at(0, 1, true), withSpecials), 'S00E01', 'a special never leads into the first season');
+assert.equal(Model.copyToWatch([record({ n: 61, mediaType: 'tv', seasonNumber: null, episodeNumber: null })], null), null);
+
 // ---------- Sections and storage ----------
 
 const sections = Model.splitEntries(Model.visibleEntries(Model.groupDownloads(downloads)));
@@ -140,6 +158,22 @@ assert.equal(Navigation.isMediaPlayerSetUp(true, { ...ready, status: 'error', er
 assert.equal(Navigation.isMediaPlayerSetUp(true, { ...ready, status: 'error', errorCode: 'setup_verification_failed' }), false,
     'an installation that never passed verification has no entry');
 
+// The film page asks the service by the same rule: one missed answer does not switch torrents off.
+require('../src/shared/services/MediaPlayerService.js');
+for (const errorCode of ['', 'connection_failed', 'timeout', 'torrent_not_configured', 'engine_closed', 'setup_verification_failed']) {
+    const setup = { ...ready, status: 'error', errorCode };
+    assert.equal(MediaPlayerService.isSetUp(setup), Navigation.isMediaPlayerSetUp(true, setup), errorCode || 'no code');
+}
+{
+    let stored = { ...ready, status: 'error', errorCode: 'connection_failed' };
+    const service = new MediaPlayerService({ baseUrl: 'http://127.0.0.1:3000',
+        fetchImpl: async () => ({ ok: true, json: async () => ({ torrents: { movies: { supported: true, status: 'ready' } } }) }),
+        chromeApi: { storage: { local: { get: (key, done) => done({ [key]: stored }), set: (values, done) => { stored = Object.values(values)[0]; done(); } } } } });
+    service.getRuntimeReadiness().then(state => {
+        assert.deepEqual([state.status, state.errorCode, stored.status], ['ready', '', 'ready'], 'back as soon as the service answers');
+    });
+}
+
 const navigationSource = fs.readFileSync(path.join(root, 'src/shared/components/Navigation.js'), 'utf8');
 assert.match(navigationSource, /id="navDownloadsBtn"[^>]*style="display: \$\{this\.showDownloads \? 'flex' : 'none'\};"/,
     'the entry renders hidden unless MediaPlayer is set up, so nothing appears and disappears');
@@ -148,7 +182,8 @@ assert.match(navigationSource, /case 'downloads':\s*return chrome\.runtime\.getU
 const pageHtml = fs.readFileSync(path.join(root, 'src/pages/downloads/downloads.html'), 'utf8');
 const scripts = [...pageHtml.matchAll(/<script[^>]*src="([^"]+)"/g)].map(match => match[1]);
 for (const script of ['../../shared/services/MediaPlayerService.js', '../../shared/services/TMDBService.js',
-    '../../shared/components/ConfirmDialog.js', '../../shared/components/Navigation.js', 'DownloadsLibraryModel.js', 'downloads.js']) {
+    '../../shared/services/ProgressService.js', '../../shared/components/ConfirmDialog.js', '../../shared/components/Navigation.js',
+    'DownloadsLibraryModel.js', 'downloads.js']) {
     assert.ok(scripts.includes(script), `downloads.html loads ${script}`);
 }
 assert.ok(scripts.indexOf('DownloadsLibraryModel.js') < scripts.indexOf('downloads.js'), 'the model loads before the page');
@@ -164,6 +199,9 @@ const replaced = [];
 const location = { href: 'chrome-extension://id/src/pages/movie-details/movie-details.html' };
 const context = vm.createContext({
     console,
+    Utils: require('../src/shared/utils/Utils.js'),
+    ProgressService: require('../src/shared/services/ProgressService.js').ProgressService,
+    i18n: require('./helpers/i18n.cjs').loadI18n('ru'),
     document: { addEventListener() {} },
     window: { location, history: { state: null, replaceState: (_state, _title, url) => { replaced.push(url); location.href = url; } } },
     URL,
@@ -241,44 +279,88 @@ const Manager = context.__MovieDetailsManager;
     assert.equal(harness.calls.search, 0, 'no release search for a routed copy');
     assert.equal(harness.calls.tab.at(-1), 'downloads', 'the panel ends on the saved copies tab');
 
+    const notices = [];
+    context.Utils.showToast = (message, type) => { notices.push([message, type]); return { dismiss() {} }; };
     harness = pickerHarness({ downloadsList: [{ ...film, tmdbId: 9 }] });
     await harness.manager.openTorrentPicker({ playDownloadId: id });
     assert.deepEqual(harness.calls.play, [], 'a copy of another film never plays');
     assert.equal(harness.calls.search, 1, 'the panel falls back to its usual search');
-    assert.ok(harness.calls.status.some(([message, state]) => state === 'error' && /не найдена/.test(message)),
-        'and says the copy was not found');
+    assert.deepEqual(notices, [['Этой раздачи больше нет на компьютере. Выберите другую.', 'error']],
+        'and says it over the page: the line of the search would replace it in the panel');
 
     harness = pickerHarness({ downloadsList: [film] });
     await harness.manager.openTorrentPicker();
     assert.deepEqual(harness.calls.play, [], 'opening the panel by hand never auto-plays');
     assert.equal(harness.calls.search, 1);
 
+    // The copy goes on from where the film, or this very episode, was left.
+    const { PlaybackController } = require('../src/shared/services/player/PlaybackController.js');
     const episode = { id, mediaType: 'tv', tmdbId: 1396, status: 'complete', seasonNumber: 2, episodeNumber: 5 };
-    harness = pickerHarness({ downloadsList: [episode], series: true, selection: { seasonNumber: 2, episodeNumber: 5 } });
-    let selected = null;
-    harness.manager.playbackController.setContainer = () => {};
-    harness.manager.playbackController.setSelection = (value) => { selected = value; };
-    harness.manager.showVideoModal = () => {};
-    harness.manager.populateSourceSelector = () => {};
-    harness.manager.elements.videoContainer = {};
-    harness.manager.elements.videoPlayerModal = {};
-    let pickerArgs = null;
-    const originalPicker = harness.manager.openTorrentPicker;
-    harness.manager.openTorrentPicker = async (args) => { pickerArgs = args; return originalPicker.call(harness.manager, args); };
-    await harness.manager.openTorrentDownloadRoute({ downloadId: id, seasonNumber: 2, episodeNumber: 5 });
-    assert.equal(selected.seasonNumber, 2, 'a series selects the copy\'s episode first');
-    assert.equal(selected.episodeNumber, 5);
-    assert.deepEqual({ ...pickerArgs }, { playDownloadId: id });
-    assert.deepEqual(harness.calls.play, [id]);
+    function windowHarness({ progress = null, series = false, copy = series ? episode : film, minimized = false } = {}) {
+        const opened = pickerHarness({ downloadsList: [copy], series });
+        const { manager, calls } = opened;
+        Object.assign(calls, { windows: 0, unfolded: 0, picker: [] });
+        manager.playbackController = new PlaybackController();
+        Object.assign(manager.elements, { videoContainer: {}, videoPlayerModal: {} });
+        manager.progressService = { getProgress: async () => progress };
+        manager.getPlayerModal = () => ({ isMinimized: () => minimized, isShown: () => minimized || calls.windows > 0 });
+        manager.showVideoModal = () => { calls.windows += 1; };
+        manager.restorePlayer = () => { calls.unfolded += 1; };
+        manager.populateSourceSelector = () => {};
+        manager.playSavedTorrent = async (downloadId) => {
+            const { seasonNumber, episodeNumber, initialTimestamp } = manager.playbackController.getSelection();
+            calls.play.push([downloadId, seasonNumber, episodeNumber, initialTimestamp]);
+            return true;
+        };
+        const picker = manager.openTorrentPicker;
+        manager.openTorrentPicker = (args) => { calls.picker.push(args?.playDownloadId ?? null); return picker.call(manager, args); };
+        return opened;
+    }
+    const played = async (options, route = {}) => {
+        const { manager, calls } = windowHarness(options);
+        await manager.openTorrentDownloadRoute({ downloadId: id, ...route });
+        return calls.play[0];
+    };
+    const toEpisode = { seasonNumber: 2, episodeNumber: 5 };
+    assert.deepEqual(await played({ progress: { season: null, episode: null, timestamp: 2700, duration: 7200 } }), [id, null, null, 2700],
+        '«Смотреть с 45:00» starts at 45:00');
+    assert.deepEqual(await played({ progress: { season: null, episode: null, timestamp: 7100, duration: 7200 } }), [id, null, null, 0],
+        'a film left in its credits starts over');
+    assert.deepEqual(await played({ series: true, progress: { season: 2, episode: 5, timestamp: 720, duration: 2400 } }, toEpisode), [id, 2, 5, 720],
+        "a series selects the copy's episode, at its place");
+    assert.deepEqual(await played({ series: true, progress: { season: 2, episode: 4, timestamp: 720, duration: 2400 } }, toEpisode), [id, 2, 5, 0],
+        'the place of another episode is not this one');
+    assert.deepEqual(await played({ series: true, progress: { season: 2, episode: 5, timestamp: 2350, duration: 2400 } }, toEpisode), [id, 2, 5, 0]);
 
-    harness = pickerHarness({ downloadsList: [episode], series: true });
-    harness.manager.playbackController.setContainer = () => {};
-    harness.manager.playbackController.setSelection = () => {};
-    harness.manager.showVideoModal = () => {};
-    harness.manager.populateSourceSelector = () => {};
-    harness.manager.openTorrentPicker = async (args) => { pickerArgs = args; return true; };
+    // The place is read behind the open window; what is chosen meanwhile stays.
+    let answer;
+    harness = windowHarness({ series: true });
+    harness.manager.progressService.getProgress = () => new Promise((resolve) => { answer = resolve; });
+    const starting = harness.manager.openTorrentDownloadRoute({ downloadId: id, ...toEpisode });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(harness.calls.windows, 1, 'the window does not wait');
+    assert.deepEqual(harness.calls.play, [], 'the copy does');
+    harness.manager.playbackController.setSelection({ kinopoiskId: 7, mediaType: 'tv-series', seasonNumber: 2, episodeNumber: 6 });
+    answer({ season: 2, episode: 5, timestamp: 720, duration: 2400 });
+    await starting;
+    assert.deepEqual(harness.calls.play, [[id, 2, 6, 0]]);
+
+    // An episode-less series copy only opens the panel, and no episode's place goes with it.
+    harness = windowHarness({ series: true, progress: { season: 2, episode: 5, timestamp: 720, duration: 2400 } });
     await harness.manager.openTorrentDownloadRoute({ downloadId: id });
-    assert.deepEqual({ ...pickerArgs }, { playDownloadId: null }, 'an episode-less series copy only opens the panel');
+    assert.deepEqual(harness.calls.picker, [null]);
+    assert.equal(harness.manager.playbackController.getSelection().initialTimestamp, 0);
+
+    // The hero's «Скачать»: the releases at once; a player folded to the corner keeps what it plays.
+    harness = windowHarness({ progress: { season: null, episode: null, timestamp: 2700, duration: 7200 } });
+    await harness.manager.openHeroTorrent();
+    assert.equal(harness.calls.windows, 1);
+    assert.equal(harness.manager.playbackController.getSelection().initialTimestamp, 2700);
+    harness = windowHarness({ minimized: true });
+    harness.manager.playbackController.setSelection({ kinopoiskId: 7, mediaType: 'movie', initialTimestamp: 3000 });
+    await harness.manager.openHeroTorrent();
+    assert.deepEqual([harness.calls.unfolded, harness.calls.windows, harness.calls.picker.length], [1, 0, 1]);
+    assert.equal(harness.manager.playbackController.getSelection().initialTimestamp, 3000);
 
     // ---------- Hero «Скачать» square («4K») joined to «Смотреть» ----------
 

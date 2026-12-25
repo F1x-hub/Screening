@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="settings.title">Settings</title>
+    <title data-i18n="app.titles.settings">Настройки — Сеанс</title>
     <link rel="stylesheet" href="../../shared/styles/fonts.css">
     <link rel="stylesheet" href="../../shared/styles/common.css">
     <script defer src="../../shared/components/NumberStepper.js"></script>
@@ -12,10 +12,10 @@
     <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="settings.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <script src="/src/shared/services/ThemeService.js"></script>
     <script src="/src/shared/services/CursorService.js"></script>
     <script src="/src/shared/services/DragScrollService.js"></script>
+    <script src="/src/shared/services/PressService.js"></script>
     <script src="/src/shared/services/SeasonalThemeService.js"></script>
     <script type="module" blocking="render" src="settings.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
@@ -29,13 +29,13 @@
         <main class="main-content page-shell settings-main">
             <header class="page-header">
                 <div class="page-header__body">
-                    <h1 data-i18n="settings.title">Settings</h1>
-                    <p class="page-header__sub" data-i18n="settings.subtitle">Customize your movie rating experience</p>
+                    <h1 data-i18n="settings.title">Настройки</h1>
+                    <p class="page-header__sub" data-i18n="settings.subtitle">Изменения применяются сразу.</p>
                 </div>
             </header>
 
             <div class="settings-layout">
-                <nav class="sidebar-nav" aria-label="Разделы настроек" data-i18n="[aria-label]settings.title">
+                <nav class="sidebar-nav" aria-label="Настройки" data-i18n="[aria-label]settings.title">
                     <button class="sidebar-link active" type="button" data-target="appearance">
                         <span class="icon">
                             <svg data-icon="SLIDERS" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2 6H4M10 6H18M2 14H10M16 14H18"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4A2 2 0 1 0 7 8A2 2 0 1 0 7 4Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M13 11A3 3 0 1 0 13 17A3 3 0 1 0 13 11Z"/></svg>
@@ -97,7 +97,6 @@
 
                         <div class="settings-section">
                             <h3 class="section-title" id="themeSectionTitle" data-i18n="settings.theme.title">Тема</h3>
-                            <p class="section-description" data-i18n="settings.theme.description">Меняется сразу, на всех открытых вкладках.</p>
 
                             <div class="option-tiles theme-options" role="radiogroup" aria-labelledby="themeSectionTitle">
                                 <label class="option-tile">
@@ -125,7 +124,7 @@
                             <div class="cursor-settings__head">
                                 <div class="setting-info">
                                     <h3 class="section-title" id="cursorSectionTitle" data-i18n="settings.cursor.title">Курсор</h3>
-                                    <p class="section-description" id="cursorSectionDescription" data-i18n="settings.cursor.description">Свой курсор на страницах расширения. Меняется сразу, на всех открытых вкладках.</p>
+                                    <p class="section-description" id="cursorSectionDescription" data-i18n="settings.cursor.description">Свой курсор на страницах расширения.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="cursorEnabledToggle" aria-labelledby="cursorSectionTitle" aria-describedby="cursorSectionDescription" checked>
@@ -178,7 +177,7 @@
                             <div class="setting-group-row">
                                 <div class="setting-info">
                                     <h3 class="setting-title" id="mascotSectionTitle" data-i18n="settings.mascot.title">Маскот</h3>
-                                    <p class="setting-desc" id="mascotSectionDescription" data-i18n="settings.mascot.description">Попкорн в верхней панели: гуляет, радуется оценкам, его можно взять и потрясти. Меняется сразу, на всех открытых вкладках.</p>
+                                    <p class="setting-desc" id="mascotSectionDescription" data-i18n="settings.mascot.description">Попкорн в верхней панели: гуляет, радуется оценкам, его можно взять и потрясти.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="mascotEnabledToggle" aria-labelledby="mascotSectionTitle" aria-describedby="mascotSectionDescription" checked>
@@ -188,8 +187,8 @@
                         </div>
 
                         <div class="settings-section">
-                            <h3 class="section-title" id="displayModeTitle" data-i18n="settings.display_mode.title">Display Mode</h3>
-                            <p class="section-description" data-i18n="settings.display_mode.description">Choose how you want to interact with the extension.</p>
+                            <h3 class="section-title" id="displayModeTitle" data-i18n="settings.display_mode.title">Режим отображения</h3>
+                            <p class="section-description" data-i18n="settings.display_mode.description">Выберите, как вы хотите взаимодействовать с расширением.</p>
 
                             <div class="option-tiles" role="radiogroup" aria-labelledby="displayModeTitle">
                                 <label class="option-tile">
@@ -199,8 +198,8 @@
                                             <div class="preview-popup-window"></div>
                                         </div>
                                     </div>
-                                    <span class="option-tile__title" data-i18n="settings.display_mode.popup.title">Popup</span>
-                                    <span data-i18n="settings.display_mode.popup.description">Classic extension popup. Opens when you click the icon.</span>
+                                    <span class="option-tile__title" data-i18n="settings.display_mode.popup.title">Попап</span>
+                                    <span data-i18n="settings.display_mode.popup.description">Классическое окно. Открывается при нажатии на иконку.</span>
                                 </label>
 
                                 <label class="option-tile">
@@ -211,8 +210,8 @@
                                             <div class="preview-sidebar"></div>
                                         </div>
                                     </div>
-                                    <span class="option-tile__title" data-i18n="settings.display_mode.sidepanel.title">Side Panel</span>
-                                    <span data-i18n="settings.display_mode.sidepanel.description">Opens as a native Chrome side panel. Stays visible across tabs.</span>
+                                    <span class="option-tile__title" data-i18n="settings.display_mode.sidepanel.title">Боковая панель</span>
+                                    <span data-i18n="settings.display_mode.sidepanel.description">Открывается как панель Chrome. Видна при переключении вкладок.</span>
                                 </label>
                             </div>
                         </div>
@@ -221,7 +220,7 @@
                             <div class="setting-group-row language-settings">
                                 <div class="setting-info">
                                     <h3 class="setting-title" data-i18n="settings.language">Язык</h3>
-                                    <p class="setting-desc" data-i18n="settings.select_language">Выберите предпочитаемый язык интерфейса.</p>
+                                    <p class="setting-desc" data-i18n="settings.select_language">Выберите язык</p>
                                 </div>
                                 <div class="custom-dropdown" id="languageDropdown">
                                     <button class="dropdown-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="languageDropdownList">
@@ -230,7 +229,7 @@
                                             <svg data-icon="CHEVRON_DOWN" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 7.5L10 12.5L15 7.5"/></svg>
                                         </span>
                                     </button>
-                                    <div class="dropdown-list" id="languageDropdownList" role="listbox" data-i18n="[aria-label]settings.language">
+                                    <div class="dropdown-list" id="languageDropdownList" role="listbox" data-i18n="[aria-label]settings.language" aria-label="Язык">
                                         <button class="dropdown-option" type="button" role="option" aria-selected="true" tabindex="0" data-value="ru">
                                             <span class="native-name">Русский</span>
                                             <span class="check-icon"><svg data-icon="CHECK" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 10.6L8 14.6L16 5.4"/></svg></span>
@@ -254,15 +253,15 @@
 
                         <div class="settings-section subtitle-appearance-section" aria-labelledby="subtitleAppearanceTitle">
                             <h3 class="section-title" id="subtitleAppearanceTitle" data-i18n="settings.subtitle_appearance.title">Оформление субтитров</h3>
-                            <p class="section-description" id="subtitleAppearanceDescription" data-i18n="settings.subtitle_appearance.description">Настройте размер, цвет и положение текста для более комфортного просмотра.</p>
+                            <p class="section-description" id="subtitleAppearanceDescription" data-i18n="settings.subtitle_appearance.description">Размер, цвет и положение субтитров.</p>
 
                             <div class="banner subtitle-appearance-support-note" role="note">
                                 <svg data-icon="INFO" aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 3H14A3 3 0 0 1 17 6V14A3 3 0 0 1 14 17H6A3 3 0 0 1 3 14V6A3 3 0 0 1 6 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 10V13.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M10 5.5A1.3 1.3 0 1 0 10 8.1A1.3 1.3 0 1 0 10 5.5Z"/></svg>
-                                <span data-i18n="settings.subtitle_appearance.support_note">Оформление применяется к поддерживаемым субтитрам встроенного плеера.</span>
+                                <span data-i18n="settings.subtitle_appearance.support_note">Настройки применяются к поддерживаемым субтитрам встроенного плеера.</span>
                             </div>
 
                             <div class="subtitle-appearance-editor" aria-describedby="subtitleAppearanceDescription">
-                                <div class="subtitle-appearance-preview" id="subtitleAppearancePreview" data-i18n="[aria-label]settings.subtitle_appearance.preview_aria">
+                                <div class="subtitle-appearance-preview" id="subtitleAppearancePreview" data-i18n="[aria-label]settings.subtitle_appearance.preview_aria" aria-label="Предпросмотр оформления субтитров">
                                     <div class="subtitle-appearance-preview__frame" id="subtitleAppearancePreviewFrame" data-position="bottom">
                                         <span class="subtitle-appearance-preview__caption" id="subtitleAppearancePreviewCaption" data-i18n="settings.subtitle_appearance.preview_caption">Пример субтитров</span>
                                     </div>
@@ -323,14 +322,14 @@
                     <div class="settings-pane" id="pane-extras">
                         <div class="pane-header">
                             <h2 data-i18n="settings.nav.extras">Дополнительно</h2>
-                            <p>Экспериментальные функции и радио.</p>
+                            <p data-i18n="settings.extras.description">Аниме-радио, мини-игры, праздничное оформление и память расширения.</p>
                         </div>
 
                         <div class="settings-section">
                             <div class="setting-group-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title" id="animeRadioTitle">Аниме Радио</h3>
-                                    <p class="setting-desc" id="animeRadioDesc">Показывать плеер аниме-радио в навбаре</p>
+                                    <h3 class="setting-title" id="animeRadioTitle" data-i18n="settings.extras.radio">Аниме-радио</h3>
+                                    <p class="setting-desc" id="animeRadioDesc" data-i18n="settings.extras.radio_hint">Кнопка радио в верхней панели.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="animeRadioToggle" aria-labelledby="animeRadioTitle" aria-describedby="animeRadioDesc">
@@ -339,18 +338,18 @@
                             </div>
 
                             <!-- Radio Source Selector -->
-                            <div class="radio-source-group" id="radioSourceGroup" style="display: none;">
-                                <h3 class="form-label" id="radioSourceTitle">Источник аниме-радио</h3>
+                            <div class="radio-source-group" id="radioSourceGroup" hidden>
+                                <h3 class="form-label" id="radioSourceTitle" data-i18n="settings.extras.radio_source">Источник аниме-радио</h3>
                                 <div class="option-tiles" role="radiogroup" aria-labelledby="radioSourceTitle">
                                     <label class="option-tile">
                                         <input type="radio" name="radioSource" value="anison" checked>
                                         <span class="option-tile__title">Anison.FM</span>
-                                        <span>320 kbps · метаданные трека</span>
+                                        <span data-i18n="settings.extras.anison">320 кбит/с, с названием трека</span>
                                     </label>
                                     <label class="option-tile">
                                         <input type="radio" name="radioSource" value="radionami">
                                         <span class="option-tile__title">Radio Nami</span>
-                                        <span>Any-anime.ru поток</span>
+                                        <span data-i18n="settings.extras.radionami">Поток Any-anime.ru</span>
                                     </label>
                                 </div>
                             </div>
@@ -358,8 +357,8 @@
                             <!-- Mini Games Toggle -->
                             <div class="setting-group-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title" id="gamesToggleTitle">Мини-игры</h3>
-                                    <p class="setting-desc" id="gamesToggleDesc">Показывать иконку геймпада в навбаре для быстрого запуска игр</p>
+                                    <h3 class="setting-title" id="gamesToggleTitle" data-i18n="settings.extras.games">Мини-игры</h3>
+                                    <p class="setting-desc" id="gamesToggleDesc" data-i18n="settings.extras.games_hint">Кнопка игр в верхней панели.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="gamesToggle" aria-labelledby="gamesToggleTitle" aria-describedby="gamesToggleDesc">
@@ -370,42 +369,51 @@
                             <!-- Seasonal Decor Toggle -->
                             <div class="setting-group-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title" id="seasonalDecorTitle">Сезонное оформление</h3>
-                                    <p class="setting-desc" id="seasonalDecorDesc">Праздничный декор в светлой и тёмной теме. Хэллоуин: с 17 октября по 7 ноября. Новый год: с 15 декабря по 14 января</p>
+                                    <h3 class="setting-title" id="seasonalDecorTitle" data-i18n="settings.extras.season">Сезонное оформление</h3>
+                                    <p class="setting-desc" id="seasonalDecorDesc" data-i18n="settings.extras.season_hint">Праздничный декор в светлой и тёмной теме. Хэллоуин: с 17 октября по 7 ноября. Новый год: с 15 декабря по 14 января.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="seasonalDecorToggle" aria-labelledby="seasonalDecorTitle" aria-describedby="seasonalDecorDesc" checked>
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
-
                         </div>
 
                         <div class="settings-section storage-cache-section" id="storageCacheSection">
-                            <h3 class="section-title">Хранилище и кэш</h3>
-                            <p class="section-description">Кэш фильмов, постеров, персон и витрин ускоряет работу расширения. Очистка кэша не затрагивает настройки, аккаунт, закладки, оценки, коллекции, прогресс просмотра и ручные сопоставления ID.</p>
+                            <h3 class="section-title" data-i18n="settings.storage.title">Хранилище и кэш</h3>
+                            <p class="section-description" data-i18n="settings.storage.description">Кэш фильмов, постеров, персон и витрин ускоряет работу расширения. Очистка кэша не затрагивает настройки, аккаунт, закладки, оценки, коллекции, прогресс просмотра и ручные сопоставления ID.</p>
                             <div class="storage-cache-metrics">
                                 <div class="storage-cache-metric">
-                                    <span class="storage-cache-metric__label">Хранилище расширения</span>
+                                    <span class="storage-cache-metric__label" data-i18n="settings.storage.extension">Хранилище расширения</span>
                                     <strong class="storage-cache-metric__value" id="storageLocalSize">—</strong>
                                     <span class="storage-cache-metric__meta" id="storageLocalKeys"></span>
                                 </div>
                                 <div class="storage-cache-metric">
-                                    <span class="storage-cache-metric__label">Быстрый кэш (localStorage)</span>
+                                    <span class="storage-cache-metric__label" data-i18n="settings.storage.quick">Быстрый кэш</span>
                                     <strong class="storage-cache-metric__value" id="storageWebSize">—</strong>
                                     <span class="storage-cache-metric__meta" id="storageWebKeys"></span>
                                 </div>
                             </div>
                             <div class="storage-cache-actions">
-                                <button type="button" class="btn btn-sm" id="storageRefreshBtn"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>Обновить размер</button>
-                                <button type="button" class="btn btn-sm" id="storageClearCacheBtn"><svg data-icon="TRASH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg>Очистить кэш</button>
+                                <button type="button" class="btn btn-sm" id="storageRefreshBtn"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg><span data-i18n="settings.storage.refresh">Обновить размер</span></button>
+                                <button type="button" class="btn btn-sm" id="storageClearCacheBtn"><svg data-icon="TRASH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M7 4V3A1 1 0 0 1 8 2H12A1 1 0 0 1 13 3V4H16A1 1 0 0 1 17 5V6A1 1 0 0 1 16 7H4A1 1 0 0 1 3 6V5A1 1 0 0 1 4 4Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8V15A2 2 0 0 0 7 17H13A2 2 0 0 0 15 15V8M10 10V13"/></svg><span data-i18n="settings.storage.clear">Очистить кэш</span></button>
                             </div>
                             <p class="setting-desc storage-cache-status" id="storageCacheStatus" role="status" aria-live="polite"></p>
+                        </div>
+
+                        <div class="settings-section">
+                            <div class="setting-group-row">
+                                <div class="setting-info">
+                                    <h3 class="setting-title" id="resetTitle" data-i18n="settings.reset_title">Сбросить настройки</h3>
+                                    <p class="setting-desc" id="resetHint" data-i18n="settings.reset_hint">Вернёт исходные значения во всех разделах. Аккаунт, оценки, закладки и язык не изменятся.</p>
+                                </div>
+                                <button type="button" class="btn btn-sm" id="resetBtn" aria-describedby="resetTitle resetHint" data-i18n="confirm_dialog.reset">Сбросить</button>
+                            </div>
                         </div>
                     </div>
 
                     <!-- News Pane: drawn by NewsSettingsPane.js from the saved news settings -->
-                    <div class="settings-pane news-settings" id="pane-news" aria-busy="true"></div>
+                    <div class="settings-pane news-settings" id="pane-news"></div>
 
                     <!-- Integrations Pane -->
                     <div class="settings-pane" id="pane-integrations">
@@ -422,19 +430,19 @@
                                     <p class="setting-desc integration-status" id="imdbIntegrationStatus" role="status" aria-live="polite"></p>
                                 </div>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="imdbIntegrationToggle" aria-label="IMDb">
+                                    <input type="checkbox" role="switch" id="imdbIntegrationToggle" aria-label="IMDb">
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
 
                             <div class="setting-group-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title">Кинопоиск</h3>
+                                    <h3 class="setting-title" data-i18n="settings.integrations.kinopoisk">Кинопоиск</h3>
                                     <p class="setting-desc" data-i18n="settings.integrations.kinopoisk_desc">Оценки, поставленные здесь, сохраняются и в вашем аккаунте Кинопоиска.</p>
                                     <p class="setting-desc integration-status" id="kinopoiskIntegrationStatus" role="status" aria-live="polite"></p>
                                 </div>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" id="kinopoiskIntegrationToggle" aria-label="Кинопоиск">
+                                    <input type="checkbox" role="switch" id="kinopoiskIntegrationToggle" aria-label="Кинопоиск" data-i18n="[aria-label]settings.integrations.kinopoisk">
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
@@ -451,7 +459,10 @@
                         </div>
 
                         <div class="settings-section tv-login-panel" id="tvLoginPanel">
-                            <p class="setting-desc" id="tvLoginSignedOut" data-i18n="settings.tv_login.signed_out" hidden>Сначала войдите в расширение: телевизор войдёт в тот же аккаунт.</p>
+                            <div class="settings-sign-in" id="tvLoginSignedOut" hidden>
+                                <p class="setting-desc" data-i18n="settings.tv_login.signed_out">Сначала войдите в расширение: телевизор войдёт в тот же аккаунт.</p>
+                                <button type="button" class="btn btn-sm" data-sign-in="login" data-i18n="navbar.sign_in">Войти</button>
+                            </div>
 
                             <form class="tv-login-step" id="tvLoginCodeForm" novalidate hidden>
                                 <p class="tv-login-text" data-i18n="settings.tv_login.intro">Откройте «Сеанс» на телевизоре и введите код с его экрана.</p>
@@ -473,7 +484,7 @@
                                         <span class="tv-login-device__time" id="tvLoginDeviceTime"></span>
                                     </div>
                                 </div>
-                                <p class="tv-login-text tv-login-text--muted" data-i18n="settings.tv_login.warning">Подтверждайте только телевизор, который стоит перед вами и показывает этот код.</p>
+                                <p class="tv-login-text tv-login-text--muted" data-i18n="settings.tv_login.warning">Подтверждайте только телевизор, который стоит перед вами и показывает этот код. На нём будут видны ваши закладки, и с него можно будет добавлять новые.</p>
                                 <p class="tv-login-error" id="tvLoginConfirmError" role="alert"></p>
                                 <div class="tv-login-actions">
                                     <button type="button" class="btn" id="tvLoginCancelBtn" data-i18n="settings.tv_login.cancel">Отмена</button>
@@ -494,7 +505,7 @@
                     <div class="settings-pane" id="pane-updates">
                         <div class="pane-header">
                             <h2 data-i18n="settings.nav.updates">Обновления</h2>
-                            <p data-i18n="settings.updates.page_description">Управляйте проверкой и безопасной установкой новых версий расширения.</p>
+                            <p data-i18n="settings.updates.page_description">Проверяйте и безопасно устанавливайте новые версии расширения.</p>
                         </div>
 
                         <div class="settings-section updates-settings-section">
@@ -505,18 +516,25 @@
                                 </div>
                                 <button type="button" class="btn btn-sm" id="whatsNewButton" data-i18n="whats_new.open_button">Открыть</button>
                             </div>
+                            <div class="setting-group-row">
+                                <div class="setting-info">
+                                    <h3 class="setting-title" data-i18n="report.title">Сообщить об ошибке</h3>
+                                    <p class="setting-desc" data-i18n="report.settings_hint">Расскажите, что сломалось или чего не хватает</p>
+                                </div>
+                                <button type="button" class="btn btn-sm" id="reportButton" data-i18n="report.open">Написать</button>
+                            </div>
                             <div class="setting-group-row updates-preferences-row">
                                 <div class="setting-info">
                                     <h3 class="setting-title" data-i18n="settings.updates.title">Автоматические обновления</h3>
-                                    <p class="setting-desc" data-i18n="settings.updates.description">Новые версии загружаются в фоне и устанавливаются после завершения просмотра.</p>
+                                    <p class="setting-desc" data-i18n="settings.updates.description">Extension Hub скачивает новые версии в фоне и ставит их, когда ничего не воспроизводится.</p>
                                     <p class="setting-desc extension-current-version" role="status" aria-live="polite">
                                         <span data-i18n="settings.updates.current_version">Текущая версия</span>:
                                         <strong id="extensionCurrentVersion">—</strong>
                                     </p>
                                 </div>
                                 <label class="toggle-switch">
-                                    <span class="sr-only" data-i18n="settings.updates.toggle_label">Автоматически устанавливать обновления</span>
-                                    <input type="checkbox" id="extensionAutoUpdateToggle" checked>
+                                    <span class="sr-only" data-i18n="settings.updates.toggle_label">Устанавливать обновления автоматически</span>
+                                    <input type="checkbox" role="switch" id="extensionAutoUpdateToggle" checked>
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
@@ -578,18 +596,18 @@
                         </section>
                     </div>
 
-                    <!-- MediaPlayer Pane -->
+                    <!-- MediaPlayer Pane: MediaPlayerPane.js -->
                     <div class="settings-pane" id="pane-mediaplayer">
                         <div class="pane-header">
                             <h2>MediaPlayer</h2>
-                            <p>Подключение торрент-плеера и хранение скачанных фильмов и серий.</p>
+                            <p data-i18n="settings.mediaplayer.description">Подключение торрент-плеера и хранение скачанных фильмов и серий.</p>
                         </div>
 
                         <div class="settings-section mediaplayer-setup-section">
                             <div class="setting-group-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title" id="mediaPlayerEnabledTitle">Использовать MediaPlayer</h3>
-                                    <p class="setting-desc" id="mediaPlayerEnabledDesc">Установите MediaPlayer Suite один раз и включите — подключение проверится автоматически.</p>
+                                    <h3 class="setting-title" id="mediaPlayerEnabledTitle" data-i18n="settings.mediaplayer.enable">Использовать MediaPlayer</h3>
+                                    <p class="setting-desc" id="mediaPlayerEnabledDesc" data-i18n="settings.mediaplayer.enable_hint">Установите MediaPlayer Suite один раз и включите: подключение проверится само.</p>
                                 </div>
                                 <label class="toggle-switch">
                                     <input type="checkbox" role="switch" id="mediaPlayerEnabledToggle" aria-labelledby="mediaPlayerEnabledTitle" aria-describedby="mediaPlayerEnabledDesc">
@@ -598,81 +616,73 @@
                             </div>
 
                             <div class="mediaplayer-setup-panel" id="mediaPlayerSetupPanel" hidden>
-                                <label class="form-label" for="mediaPlayerInstallPath">Папка установки</label>
+                                <label class="form-label" for="mediaPlayerInstallPath" data-i18n="settings.mediaplayer.install_path">Папка установки</label>
                                 <div class="mediaplayer-setup-path-row">
-                                    <input id="mediaPlayerInstallPath" class="form-input mediaplayer-install-path" type="text" readonly aria-describedby="mediaPlayerInstallHelp" placeholder="Папка не выбрана">
-                                    <button id="mediaPlayerChooseFolderBtn" class="btn" type="button">Выбрать папку</button>
+                                    <input id="mediaPlayerInstallPath" class="form-input mediaplayer-install-path" type="text" readonly aria-describedby="mediaPlayerInstallHelp" placeholder="Папка не выбрана" data-i18n="[placeholder]settings.mediaplayer.no_path">
+                                    <button id="mediaPlayerChooseFolderBtn" class="btn" type="button" data-i18n="settings.mediaplayer_storage.choose">Выбрать папку</button>
                                 </div>
-                                <p class="form-hint" id="mediaPlayerInstallHelp">Определяется автоматически. При необходимости можно выбрать другую папку.</p>
+                                <p class="form-hint" id="mediaPlayerInstallHelp" data-i18n="settings.mediaplayer.install_hint">Определяется автоматически. При необходимости можно выбрать другую папку.</p>
                                 <div class="mediaplayer-setup-actions">
-                                    <button id="mediaPlayerVerifyBtn" class="btn btn-sm btn-primary" type="button" disabled>Подключить MediaPlayer</button>
+                                    <button id="mediaPlayerVerifyBtn" class="btn btn-sm btn-primary" type="button"></button>
                                     <p class="mediaplayer-setup-status" id="mediaPlayerSetupStatus" role="status" aria-live="polite"></p>
                                 </div>
                                 <ul class="mediaplayer-setup-checks" id="mediaPlayerSetupChecks" aria-live="polite"></ul>
                             </div>
                         </div>
 
-                        <div class="settings-section">
-                            <h3 class="section-title">Хранение фильмов</h3>
-                            <p class="section-description">Готовый фильм удаляется автоматически после выбранного срока с последнего открытия.</p>
+                        <!-- What the service on this computer keeps: shown while it is connected. -->
+                        <div class="settings-section" data-needs-mediaplayer hidden>
+                            <h3 class="section-title" data-i18n="settings.mediaplayer.storage">Хранение фильмов</h3>
 
-                            <div class="mediaplayer-storage" id="mediaPlayerStorage" aria-busy="false">
+                            <div class="mediaplayer-storage" id="mediaPlayerStorage">
                                 <label class="form-label" for="mediaPlayerDownloadPath" data-i18n="settings.mediaplayer_storage.title">Папка для фильмов и сериалов</label>
                                 <div class="mediaplayer-storage-path-row">
-                                    <input id="mediaPlayerDownloadPath" class="form-input mediaplayer-install-path" type="text" readonly aria-describedby="mediaPlayerDownloadHelp mediaPlayerStorageStatus" placeholder="Папка недоступна" data-i18n="[placeholder]settings.mediaplayer_storage.unavailable_path">
+                                    <input id="mediaPlayerDownloadPath" class="form-input mediaplayer-install-path" type="text" readonly aria-describedby="mediaPlayerDownloadHelp mediaPlayerStorageStatus">
                                     <button id="mediaPlayerDownloadChooseBtn" class="btn" type="button" disabled data-i18n="settings.mediaplayer_storage.choose">Выбрать папку</button>
                                 </div>
                                 <p class="form-hint" id="mediaPlayerDownloadHelp" data-i18n="settings.mediaplayer_storage.description">Новые загрузки сохраняются в эту папку. Уже скачанные файлы остаются на прежнем месте.</p>
-                                <div class="mediaplayer-storage-draft" id="mediaPlayerDownloadDraft" hidden>
-                                    <span id="mediaPlayerDownloadPreviewLabel" class="setting-desc" data-i18n="settings.mediaplayer_storage.preview">После сохранения</span>
-                                    <output id="mediaPlayerDownloadPreview" aria-labelledby="mediaPlayerDownloadPreviewLabel"></output>
+                                <p class="mediaplayer-storage-status" id="mediaPlayerStorageStatus" role="status" aria-live="polite" aria-atomic="true"></p>
+                                <div class="mediaplayer-storage-draft" id="mediaPlayerRefusedFolder" hidden>
+                                    <span id="mediaPlayerRefusedLabel" class="setting-desc" data-i18n="settings.mediaplayer_storage.refused">Выбранная папка</span>
+                                    <output id="mediaPlayerRefusedPath" aria-labelledby="mediaPlayerRefusedLabel"></output>
                                     <div class="mediaplayer-storage-actions">
-                                        <button id="mediaPlayerDownloadSaveBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="settings.mediaplayer_storage.save">Сохранить папку</button>
-                                        <button id="mediaPlayerDownloadCancelBtn" class="btn btn-sm" type="button" disabled data-i18n="settings.mediaplayer_storage.cancel">Отмена</button>
-                                        <button id="mediaPlayerDownloadGrantBtn" class="btn btn-sm" type="button" hidden disabled data-i18n="settings.mediaplayer_storage.grant_access">Разрешить MediaPlayer доступ к этой папке</button>
+                                        <button id="mediaPlayerDownloadGrantBtn" class="btn btn-sm btn-primary" type="button" data-i18n="settings.mediaplayer_storage.grant_access">Разрешить MediaPlayer доступ к этой папке</button>
+                                        <button id="mediaPlayerDownloadCancelBtn" class="btn btn-sm" type="button" data-i18n="settings.mediaplayer_storage.cancel">Отмена</button>
                                     </div>
                                 </div>
-                                <p class="mediaplayer-storage-status" id="mediaPlayerStorageStatus" role="status" aria-live="polite" aria-atomic="true"></p>
                             </div>
 
                             <div class="setting-group-row mediaplayer-retention-row">
                                 <div class="setting-info">
-                                    <h3 class="setting-title">Срок жизни скачанного фильма</h3>
-                                    <p class="setting-desc">Активный просмотр продлевает срок. Незавершённые загрузки не удаляются.</p>
+                                    <h3 class="setting-title" id="torrentRetentionTitle" data-i18n="settings.mediaplayer.keep">Удалять скачанное</h3>
+                                    <p class="setting-desc" id="torrentRetentionHint" data-i18n="settings.mediaplayer.keep_hint">Срок считается с последнего открытия, просмотр его продлевает. Незавершённые загрузки не удаляются.</p>
                                 </div>
-                                <label class="setting-select-wrap" for="torrentRetentionDays">
-                                    <span class="sr-only">Срок хранения</span>
-                                    <select id="torrentRetentionDays" class="form-input" disabled>
-                                        <option value="1">1 день</option>
-                                        <option value="3">3 дня</option>
-                                        <option value="7">7 дней (по умолчанию)</option>
-                                        <option value="14">14 дней</option>
-                                        <option value="30">30 дней</option>
-                                        <option value="0">Никогда</option>
+                                <div class="setting-select-wrap">
+                                    <select id="torrentRetentionDays" class="form-input" aria-labelledby="torrentRetentionTitle" aria-describedby="torrentRetentionHint" disabled>
+                                        <option value="1" data-i18n="settings.mediaplayer.keep_1">Через 1 день</option>
+                                        <option value="3" data-i18n="settings.mediaplayer.keep_3">Через 3 дня</option>
+                                        <option value="7" data-i18n="settings.mediaplayer.keep_7">Через 7 дней (по умолчанию)</option>
+                                        <option value="14" data-i18n="settings.mediaplayer.keep_14">Через 14 дней</option>
+                                        <option value="30" data-i18n="settings.mediaplayer.keep_30">Через 30 дней</option>
+                                        <option value="0" data-i18n="settings.mediaplayer.keep_0">Никогда</option>
                                     </select>
-                                </label>
+                                </div>
                             </div>
-                            <p class="mediaplayer-retention-status" id="mediaplayerRetentionStatus" role="status" aria-live="polite">Подключение к MediaPlayer…</p>
+                            <p class="mediaplayer-retention-status" id="mediaplayerRetentionStatus" role="status" aria-live="polite"></p>
                         </div>
 
-                        <div class="settings-section mediaplayer-indexers-section">
-                            <h3 class="section-title">Индексеры Jackett</h3>
-                            <p class="section-description">Ищите источники в каталоге Jackett, добавляйте их для поиска, а затем включайте, проверяйте, настраивайте или удаляйте.</p>
+                        <div class="settings-section mediaplayer-indexers-section" data-needs-mediaplayer hidden>
+                            <h3 class="section-title" data-i18n="settings.mediaplayer.indexers.title">Индексеры Jackett</h3>
+                            <p class="section-description" data-i18n="settings.mediaplayer.indexers.description">Сайты, на которых MediaPlayer ищет раздачи. Выключенный в поиске не участвует, но остаётся настроенным.</p>
                             <div class="mediaplayer-indexers-panel">
                                 <div class="mediaplayer-indexers-toolbar">
-                                    <p class="mediaplayer-indexers-status" id="jackettIndexersStatus" role="status" aria-live="polite">Подключение к Jackett…</p>
-                                    <button id="jackettIndexerAddBtn" class="btn btn-sm btn-primary" type="button"><svg data-icon="PLUS" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg>Добавить индексер</button>
-                                    <button id="jackettIndexersRefreshBtn" class="btn btn-sm" type="button"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>Обновить список</button>
+                                    <p class="mediaplayer-indexers-status" id="jackettIndexersStatus" role="status" aria-live="polite"></p>
+                                    <button id="jackettIndexerAddBtn" class="btn btn-sm btn-primary" type="button"><svg data-icon="PLUS" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 4V16M4 10H16"/></svg><span data-i18n="settings.mediaplayer.indexers.add">Добавить индексер</span></button>
+                                    <button id="jackettIndexersRefreshBtn" class="btn btn-sm" type="button"><svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg><span data-i18n="settings.mediaplayer.indexers.refresh">Обновить список</span></button>
                                 </div>
-                                <div class="mediaplayer-indexers-list" id="jackettIndexersList" role="list" aria-live="polite"></div>
+                                <div class="mediaplayer-indexers-list" id="jackettIndexersList" role="list"></div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- Action Footer -->
-                    <div class="settings-actions-footer">
-                        <button id="resetBtn" class="btn" type="button" data-i18n="settings.reset">Reset to Defaults</button>
-                        <button id="saveBtn" class="btn btn-primary" type="button" data-i18n="settings.save">Save Settings</button>
                     </div>
                 </div>
             </div>
@@ -684,16 +694,12 @@
     <script src="/libs/firebase-firestore-compat.js"></script>
     <script src="/libs/firebase-auth-compat.js"></script>
     <script src="/src/shared/services/UserService.js"></script>
-    <script src="/src/shared/services/WatchlistService.js"></script>
-    <script src="/src/shared/services/WatchingService.js"></script>
     <script src="/src/shared/services/FavoriteService.js"></script>
-    <script src="/src/shared/services/RatingsCacheService.js"></script>
     <script src="/src/shared/services/NewsFeedService.js"></script>
     <script src="/src/shared/firestore.js"></script>
     <script src="/src/shared/services/TelemetryService.js"></script>
     <script src="/src/shared/config/kinopoisk.config.js"></script>
     <script src="/src/shared/utils/Utils.js"></script>
-    <script src="/src/shared/utils/IconUtils.js"></script>
     <script src="../../shared/components/BackToTop.js"></script>
     <script src="/src/shared/utils/Icons.js"></script>
     <script src="/src/shared/components/Navigation.js"></script>
@@ -702,6 +708,5 @@
     <script src="../../../hub/hub-client.js"></script>
     <script src="../../shared/components/ConfirmDialog.js"></script>
     <script src="../../shared/services/ExternalRatingSync.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

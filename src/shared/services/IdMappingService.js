@@ -1309,7 +1309,6 @@ class IdMappingService {
                     candidateLimit: 25,
                     skipScraper: true,
                     skipOffscreen: true,
-                    skipFetchScraper: true,
                     throwOnLimit: true,
                     signal
                 });

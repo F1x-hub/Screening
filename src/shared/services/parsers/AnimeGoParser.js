@@ -10,9 +10,9 @@
  * quality choices exposed to its settings menu; the provider iframes remain
  * the fallback when the stream cannot be resolved or fails.
  *
- * @extends BaseParserService
+ * @extends NativeStreamParser
  */
-class AnimeGoParser extends BaseParserService {
+class AnimeGoParser extends NativeStreamParser {
     constructor() {
         super({
             id: 'animego',
@@ -29,14 +29,10 @@ class AnimeGoParser extends BaseParserService {
         this._episodePlayerInFlight = new Map();
         /** @private Dub chosen for the last mounted episode, per anime. */
         this._preferredTranslationByAnime = new Map();
-        /** @private Last chosen dub; AnimeGo dub ids are shared across titles (seasons). */
-        this._lastPreferredTranslation = null;
         /** @private Search context by result URL (query, year, season title). */
         this._resultMeta = new Map();
         /** @private Monotonic token: only the latest episode render may mount. */
         this._renderSequence = 0;
-        /** @private Quality the user picked in the player menu (pixel height). */
-        this._preferredHeight = null;
         /** @private @type {KodikStreamResolver|null} */
         this._streamResolver = null;
     }
@@ -381,11 +377,10 @@ class AnimeGoParser extends BaseParserService {
             return this.mountPlayers(container, { animeId, episodeNumber: null, players, sources, options, isCurrent });
         }
 
-        const showUnavailable = message => {
-            container.innerHTML = `<div class="video-placeholder"><span>${AnimeGoParser.escapeAttribute(message)}</span></div>`;
-            delete container.__animegoNativeState;
+        const showMissing = () => {
+            this.unmountNativeBridge(container);
             this.publishDubState(container, null);
-            return false;
+            return this.showMissingEpisode(container, options);
         };
 
         const season = options.season ?? options.resolvedSeasonNumber ?? null;
@@ -394,12 +389,10 @@ class AnimeGoParser extends BaseParserService {
             episodeNumber: options.episode ?? options.resolvedEpisodeNumber ?? null
         });
         if (!isCurrent()) return false;
-        if (!resolved) return showUnavailable(`Сезон ${season} недоступен на AnimeGo`);
+        if (!resolved) return showMissing();
 
         const episode = this.resolveEpisode(resolved.episodes, options);
-        if (!episode) {
-            return showUnavailable(`Серия ${options.episode ?? options.resolvedEpisodeNumber} недоступна на AnimeGo`);
-        }
+        if (!episode) return showMissing();
         let players = [];
         try {
             players = await this.getEpisodePlayers(episode);
@@ -408,9 +401,7 @@ class AnimeGoParser extends BaseParserService {
         }
         if (!isCurrent()) return false;
 
-        if (players.length === 0) {
-            return showUnavailable(`Серия ${episode.seasonEpisodeNumber ?? episode.episodeNumber} недоступна на AnimeGo`);
-        }
+        if (players.length === 0) return showMissing();
 
         return this.mountPlayers(container, {
             animeId: episode.animeId,
@@ -444,8 +435,10 @@ class AnimeGoParser extends BaseParserService {
             sources,
             options,
             ordered,
+            isSeries: episodeNumber != null,
             streams,
-            stream: streams.length > 0 ? this.pickStream(streams) : null
+            stream: this.pickStream(streams),
+            failures: new Map()
         };
         state.mountSources = this.buildMountSources(state);
         state.mountOptions = this.buildMountOptions(container, state);
@@ -455,12 +448,8 @@ class AnimeGoParser extends BaseParserService {
             this.setPreferredTranslation(animeId, ordered[0].translationId);
         }
 
-        const nativeVideo = rendered && state.stream ? container.querySelector?.('video') : null;
-        if (nativeVideo) {
-            this.mountNativeBridge(container, state);
-            this._watchNativeStalls(container, state, nativeVideo, () => container.__animegoNativeState === state
-                && container.querySelector?.('video') === nativeVideo
-                && (!options.isRequestCurrent || options.isRequestCurrent()));
+        if (rendered && state.stream && container.querySelector?.('video')) {
+            this.adoptMount(container, state);
             // Dub and quality live in the player's settings menu.
             this.publishDubState(container, null);
         } else {
@@ -505,14 +494,6 @@ class AnimeGoParser extends BaseParserService {
     }
 
     /**
-     * The quality the user picked, else the best one.
-     * @param {Array<{height: number, url: string}>} streams - best first
-     */
-    pickStream(streams) {
-        return streams.find(stream => stream.height === this._preferredHeight) || streams[0] || null;
-    }
-
-    /**
      * Render options for resolved sources, including a runtime fallback hook
      * that reads the current state (episode and dub change in place).
      * @private
@@ -520,6 +501,7 @@ class AnimeGoParser extends BaseParserService {
     buildMountOptions(container, state) {
         return {
             ...state.options,
+            pageVideo: state.isSeries ? 'series' : 'film',
             [ANIMEGO_RESOLVED_OPTION]: true,
             onSourceFallback: info => {
                 // The stream failed and an iframe took over: the host toolbar
@@ -544,14 +526,12 @@ class AnimeGoParser extends BaseParserService {
      * @returns {Promise<boolean>}
      */
     async applyEpisodeSelection(container, selection) {
-        const state = container?.__animegoNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || state.episodeNumber == null || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
 
         const renderId = ++this._renderSequence;
-        const isCurrent = () => renderId === this._renderSequence
-            && container.__animegoNativeState === state
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
+        const isCurrent = () => renderId === this._renderSequence && this.isMounted(container, state);
 
         const season = selection.seasonNumber ?? state.options.season ?? state.options.resolvedSeasonNumber ?? null;
         const resolved = await this.resolveSeasonEpisodes(state.sources, season, {
@@ -582,8 +562,8 @@ class AnimeGoParser extends BaseParserService {
         state.episodeId = episode.episodeId;
         state.players = players;
         state.ordered = ordered;
-        state.streams = streams;
-        state.stream = this.pickStream(streams);
+        state.failures = new Map();
+        this.takeStreams(container, state, streams);
         // A later remount (dub without a stream, iframe fallback) must open
         // this season and episode, not the ones first mounted.
         state.options = {
@@ -614,9 +594,9 @@ class AnimeGoParser extends BaseParserService {
      * @returns {Promise<boolean>}
      */
     async prewarmEpisode(container, selection) {
-        const state = container?.__animegoNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || state.episodeNumber == null || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
 
         const season = selection.seasonNumber ?? state.options.season ?? state.options.resolvedSeasonNumber ?? null;
         const resolved = await this.resolveSeasonEpisodes(state.sources, season, {
@@ -648,98 +628,9 @@ class AnimeGoParser extends BaseParserService {
         }, ...state.ordered];
     }
 
-    /**
-     * Hidden dub/quality lists next to the video. The player's settings menu
-     * (player-cleaner) reads them and clicks the chosen entry.
-     * @private
-     */
-    mountNativeBridge(container, state) {
-        this.unmountNativeBridge(container);
-        const doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
-        if (!doc) return;
-        container.__animegoNativeState = state;
-
-        // Series: the player's own prev/next arrows ask the host to navigate
-        // (player-cleaner reads this flag on extension pages).
-        const video = container.querySelector?.('video');
-        if (video) {
-            if (state.episodeNumber != null) video.dataset.canonicalEpisodeNav = 'true';
-            else delete video.dataset.canonicalEpisodeNav;
-            // Position is restored by the host's ProgressService, not by the
-            // player's local per-page resume.
-            video.dataset.progressOwner = 'canonical';
-        }
-
-        const bridge = doc.createElement('div');
-        bridge.className = 'player-surface__bridge';
-        bridge.hidden = true;
-        bridge.setAttribute('aria-hidden', 'true');
-        bridge.dataset.animegoBridge = 'true';
-
-        const translations = this.getTranslationOptions(state.ordered);
-        const activeTranslationId = state.ordered[0]?.translationId != null ? String(state.ordered[0].translationId) : '';
-        if (translations.length > 1) {
-            const list = doc.createElement('div');
-            list.dataset.playerVoiceoverSource = this.id;
-            translations.forEach(translation => {
-                const item = doc.createElement('div');
-                item.dataset.voiceoverOption = translation.id;
-                item.textContent = translation.name;
-                if (translation.id === activeTranslationId) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    void this.switchNativeDub(container, translation.id);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-        }
-
-        if (state.streams.length > 1) {
-            const list = doc.createElement('div');
-            list.dataset.playerQualitySource = this.id;
-            state.streams.forEach(stream => {
-                const item = doc.createElement('div');
-                item.dataset.qualityOption = String(stream.height);
-                item.textContent = `${stream.height}p`;
-                if (stream === state.stream) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    this.switchNativeQuality(container, stream.height);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-        }
-
-        container.appendChild(bridge);
-    }
-
-    /** @private */
-    unmountNativeBridge(container) {
-        if (!container) return;
-        container.querySelectorAll?.('[data-animego-bridge]').forEach(node => node.remove());
-        delete container.__animegoNativeState;
-    }
-
-    /**
-     * Play another quality of the mounted stream from the same position.
-     * @param {HTMLElement} container
-     * @param {number} height
-     * @returns {boolean}
-     */
-    switchNativeQuality(container, height) {
-        const state = container?.__animegoNativeState;
-        const stream = state?.streams.find(candidate => candidate.height === Number(height));
-        if (!state || !stream || stream === state.stream) return false;
-        this._preferredHeight = stream.height;
-        this._preferenceRevision = (this._preferenceRevision || 0) + 1;
-        this.persistTitlePreferences(state.options.movieId, { qualityHeight: stream.height });
-        state.stream = stream;
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
-        return true;
+    dubsOf(state) {
+        const active = String(state.ordered[0]?.translationId ?? '');
+        return this.getTranslationOptions(state.ordered).map(dub => ({ ...dub, isActive: dub.id === active }));
     }
 
     /**
@@ -750,20 +641,20 @@ class AnimeGoParser extends BaseParserService {
      * @returns {Promise<boolean>}
      */
     async switchNativeDub(container, translationId) {
-        const state = container?.__animegoNativeState;
-        const activeTranslationId = state?.ordered[0]?.translationId != null ? String(state.ordered[0].translationId) : null;
-        if (!state || !translationId || String(translationId) === activeTranslationId) return false;
+        const state = container?.__nativeStreamState;
+        if (!translationId || !state?.players.some(player => String(player.translationId) === String(translationId))) return false;
 
-        if (!state.players.some(player => String(player.translationId) === String(translationId))) return false;
+        const renderId = ++this._renderSequence;
+        const isCurrent = () => renderId === this._renderSequence && this.isMounted(container, state);
         this.setPreferredTranslation(state.animeId, translationId, state.options.movieId);
+        if (String(state.ordered[0]?.translationId) === String(translationId)) {
+            // The playing dub, pressed again: one still on its way is dropped.
+            this.mountNativeBridge(container, state);
+            return true;
+        }
         container.querySelectorAll?.('[data-voiceover-option]').forEach(item => {
             item.classList.toggle('active', item.dataset.voiceoverOption === String(translationId));
         });
-
-        const renderId = ++this._renderSequence;
-        const isCurrent = () => renderId === this._renderSequence
-            && container.__animegoNativeState === state
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
 
         const ordered = this.orderByPreferredTranslation(state.players, state.animeId);
         const streams = await this.resolveNativeStreams(ordered);
@@ -774,113 +665,8 @@ class AnimeGoParser extends BaseParserService {
         }
 
         state.ordered = ordered;
-        state.streams = streams;
-        state.stream = this.pickStream(streams);
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
-        return true;
-    }
-
-    /**
-     * Each Kodik quality is a stream of its own, so hls.js cannot step down by itself.
-     * A quality the viewer chose stays.
-     * @private
-     */
-    _watchNativeStalls(container, state, video, isCurrent, { started = false } = {}) {
-        // This ladder replaces the shared mount's plain watcher on the same element.
-        video._movieExtensionStopStallWatch?.();
-        video._movieExtensionStopStallWatch = null;
-        video._animegoStopStallWatch?.();
-        video._animegoStopStallWatch = window.HlsPlaybackFactory?.watchStalls?.(video, () => {
-            const lower = state.streams[state.streams.indexOf(state.stream) + 1];
-            if (this._preferredHeight || !lower || !isCurrent()) return false;
-            state.stream = lower;
-            state.mountSources = this.buildMountSources(state);
-            this.swapNativeStream(container, state);
-            this.mountNativeBridge(container, state);
-            return true;
-        }, {
-            started,
-            // The lowest quality still does not play: the next source (this parser's own
-            // embed, else the page's next one at the same moment).
-            onStuck: () => {
-                if (!isCurrent()) return;
-                this._handleStreamFailure({ container, video, failedSource: state.mountSources?.[0],
-                    sources: state.mountSources, options: state.mountOptions, reason: 'playback-stalled' });
-            }
-        }) || null;
-    }
-
-    /**
-     * Replace the HLS source of the mounted video in place, keeping the
-     * player chrome, position and play state.
-     * @private
-     */
-    swapNativeStream(container, state, { startAt = null, play = null } = {}) {
-        const video = container.querySelector?.('video');
-        if (!video || !state.stream || container.__animegoNativeState !== state
-            || (state.options.isRequestCurrent && !state.options.isRequestCurrent())) return false;
-        // Quality/dub keep the position; a new episode starts at its own one.
-        const resumeAt = startAt != null ? Math.max(0, Number(startAt) || 0) : (Number(video.currentTime) || 0);
-        const wasPlaying = play != null ? Boolean(play) : (!video.paused && !video.ended);
-        const url = state.stream.url;
-        const swapToken = {};
-        video._animegoSwapToken = swapToken;
-        if (video._animegoRestoreMetadata) {
-            video.removeEventListener('loadedmetadata', video._animegoRestoreMetadata);
-            video._animegoRestoreMetadata = null;
-        }
-
-        try { video._movieExtensionHls?.destroy?.(); } catch { /* ignore */ }
-        video._movieExtensionHls = null;
-        video._movieExtensionStreamFailed = false;
-
-        const isCurrent = () => container.__animegoNativeState === state
-            && container.querySelector?.('video') === video
-            && video._animegoSwapToken === swapToken
-            && state.stream?.url === url
-            && !video._movieExtensionStreamFailed
-            && (!state.options.isRequestCurrent || state.options.isRequestCurrent());
-        if (!isCurrent()) return false;
-        const factory = typeof window !== 'undefined' ? window.HlsPlaybackFactory : null;
-        const fail = (reason) => this._handleStreamFailure({
-            container, video, failedSource: state.mountSources[0],
-            sources: state.mountSources, options: state.mountOptions, reason
-        });
-        const hls = factory?.create(video, url, {
-                networkProfile: 'remote',
-                onSourceExpired: state.mountOptions?.onSourceExpired,
-                isCurrent,
-                beforeLoad: (instance) => {
-                    video._movieExtensionHls = instance;
-                    container._hlsInstance = instance;
-                },
-                onFatal: ({ reason }) => isCurrent() && fail(reason)
-            });
-        if (hls && isCurrent()) {
-            video._movieExtensionHls = hls;
-            container._hlsInstance = hls;
-        } else {
-            if (!hls && isCurrent()) fail('unsupported');
-            return false;
-        }
-
-        // A lower quality or another dub of the same film continues it; a new episode starts.
-        this._watchNativeStalls(container, state, video, isCurrent, { started: startAt == null && resumeAt > 0 && wasPlaying });
-
-        const restore = () => {
-            video.removeEventListener('loadedmetadata', restore);
-            if (video._animegoRestoreMetadata === restore) video._animegoRestoreMetadata = null;
-            if (!isCurrent()) return;
-            if (resumeAt > 0 || startAt != null) {
-                const duration = Number(video.duration);
-                video.currentTime = Number.isFinite(duration) && duration > 1 ? Math.min(resumeAt, duration - 1) : resumeAt;
-            }
-            if (wasPlaying) video.play?.()?.catch?.(() => {});
-        };
-        video._animegoRestoreMetadata = restore;
-        video.addEventListener('loadedmetadata', restore);
+        this.takeStreams(container, state, streams);
+        this.changeStream(container, state, state.stream);
         return true;
     }
 
@@ -891,37 +677,20 @@ class AnimeGoParser extends BaseParserService {
      */
     setPreferredTranslation(animeId, translationId, movieId = null) {
         if (translationId == null || translationId === '') return;
-        this._preferenceRevision = (this._preferenceRevision || 0) + 1;
-        this._lastPreferredTranslation = String(translationId);
-        if (movieId) this.persistTitlePreferences(movieId, { translationId: String(translationId) });
+        this._preferenceRevision += 1;
+        this._preferredTranslation = String(translationId);
+        this.persistTitlePreferences(movieId, { translationId: String(translationId) });
         if (animeId == null) return;
         this._preferredTranslationByAnime.set(String(animeId), String(translationId));
     }
 
-    persistTitlePreferences(movieId, fields) {
-        if (!movieId || typeof window === 'undefined' || !window.WatchPreferences?.patch) return;
-        void window.WatchPreferences.patch(movieId, { providers: { animego: fields } }).catch(() => {});
-    }
-
-    async restoreTitlePreferences(movieId, animeId, isCurrent = () => true) {
-        if (!movieId || typeof window === 'undefined' || !window.WatchPreferences?.get) return;
-        const revision = this._preferenceRevision || 0;
-        let preferences;
-        try { preferences = await window.WatchPreferences.get(movieId); } catch { return; }
-        if (!isCurrent() || revision !== (this._preferenceRevision || 0)) return;
-        const changedTitle = this._preferenceMovieId !== String(movieId);
-        this._preferenceMovieId = String(movieId);
-        if (changedTitle) {
-            this._preferredHeight = null;
-            this._lastPreferredTranslation = null;
-            this._preferredTranslationByAnime.delete(String(animeId));
-        }
-        const preferred = preferences?.providers?.animego;
-        if (preferred?.translationId != null) {
-            this._preferredTranslationByAnime.set(String(animeId), String(preferred.translationId));
-            this._lastPreferredTranslation = String(preferred.translationId);
-        }
-        if (Number.isInteger(preferred?.qualityHeight)) this._preferredHeight = preferred.qualityHeight;
+    /** The kept dub counts for this anime too; another title starts without the last one's. */
+    async restoreTitlePreferences(movieId, animeId, isCurrent) {
+        const before = this._preferenceMovieId;
+        const kept = await this.restoreTitleChoice(movieId, isCurrent);
+        if (!kept) return;
+        if (before !== this._preferenceMovieId) this._preferredTranslationByAnime.delete(String(animeId));
+        if (kept.translationId != null) this._preferredTranslationByAnime.set(String(animeId), String(kept.translationId));
     }
 
     /**
@@ -1062,7 +831,8 @@ class AnimeGoParser extends BaseParserService {
      * @returns {Array<VideoSource>}
      */
     orderByPreferredTranslation(players, animeId) {
-        const preferred = this._preferredTranslationByAnime.get(String(animeId)) || this._lastPreferredTranslation;
+        // AnimeGo's dub ids are shared across its titles, so another season starts with the last dub.
+        const preferred = this._preferredTranslationByAnime.get(String(animeId)) || this._preferredTranslation;
         if (!preferred) return players;
         const matching = players.filter(player => player.translationId === preferred);
         if (matching.length === 0) return players;

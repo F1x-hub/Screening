@@ -82,8 +82,6 @@ export class GamesModal {
             if (document.visibilityState === 'hidden') this.pauseIfRunning();
         };
         this.previouslyFocused = null;
-        this.pausedForConfirm = false;
-        this.focusBeforeConfirm = null;
         this.swipe = null;
         this.doubleTurnPendingAt = 0;
     }
@@ -173,7 +171,6 @@ export class GamesModal {
                         <button class="games-back-btn" id="gamesBackBtn" type="button">← ${escapeHtml(t('modal.back'))}</button>
 ${this.bodyHTML()}
                     </div>
-${this.confirmHTML()}
                 </section>
             </div>
         `;
@@ -233,21 +230,6 @@ ${this.confirmHTML()}
 `;
     }
 
-    confirmHTML() {
-        return `
-                    <div class="games-close-confirm" id="gamesCloseConfirm" role="alertdialog" aria-modal="true" aria-labelledby="gamesCloseConfirmTitle" aria-describedby="gamesCloseConfirmText" hidden>
-                        <div class="modal games-close-confirm-card">
-                            <h3 class="modal-title" id="gamesCloseConfirmTitle">${escapeHtml(t('confirm.title'))}</h3>
-                            <p id="gamesCloseConfirmText">${escapeHtml(t('confirm.text'))}</p>
-                            <div class="games-close-confirm-actions">
-                                <button class="btn" id="gamesCloseCancelBtn" type="button">${escapeHtml(t('confirm.cancel'))}</button>
-                                <button class="btn btn-danger" id="gamesCloseConfirmBtn" type="button">${escapeHtml(t('confirm.confirm'))}</button>
-                            </div>
-                        </div>
-                    </div>
-`;
-    }
-
     /** Catalogue card for a game that runs here; the art colour is game content. */
     pageCardHTML(game) {
         const key = gameKey(game.id);
@@ -303,7 +285,7 @@ ${this.confirmHTML()}
                             </div>
                         </section>
                     </div>
-                    <div class="games-play-view" id="gamesPlayView" hidden>
+                    <div class="games-play-view" id="gamesPlayView" data-no-frost hidden>
                         <nav class="games-rail" aria-label="${escapeHtml(t('modal.tabs_label'))}">
                             <button class="icon-btn" id="gamesBackBtn" type="button" title="${escapeHtml(t('modal.back'))}" aria-label="${escapeHtml(t('modal.back'))}">${SVG_ICONS.GRID}</button>
                             <div class="games-tab-bar" role="tablist" aria-orientation="vertical" aria-label="${escapeHtml(t('modal.tabs_label'))}">${tabs}
@@ -324,7 +306,6 @@ ${this.confirmHTML()}
                         </div>
 ${this.bodyHTML()}
                     </div>
-${this.confirmHTML()}
                 </section>
             </div>
         `;
@@ -341,12 +322,17 @@ ${this.confirmHTML()}
 
         document.getElementById('gameRestartBtn')?.addEventListener('click', () => this.startNewGame());
         document.getElementById('gameContinueBtn')?.addEventListener('click', () => this.continueAfterWin());
-        document.getElementById('gamesCloseCancelBtn')?.addEventListener('click', () => this.hideCloseConfirm());
-        document.getElementById('gamesCloseConfirmBtn')?.addEventListener('click', () => this.close());
 
         this.overlay.querySelectorAll('.game-menu-card[data-game], .game-tab-btn').forEach(button => {
-            button.addEventListener('click', () => this.switchGame(button.dataset.game));
+            const { game } = button.dataset;
+            button.addEventListener('click', () => game !== this.activeGame && this.leaveRound(() => this.switchGame(game)));
         });
+        // Chess, Battleship and Salvo have pages of their own: a plain press on them leaves the round too.
+        this.overlay.querySelectorAll('.games-rail-links a').forEach(link => link.addEventListener('click', (event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || !this.hasUnsavedProgress()) return;
+            event.preventDefault();
+            this.leaveRound(() => location.assign(link.href));
+        }));
 
         if (this.pageMode) {
             // On the page "back" leaves the round, so it asks first like Escape does.
@@ -364,18 +350,21 @@ ${this.confirmHTML()}
         this.bindSwipeControls(document.getElementById('gameCanvasWrapper'));
     }
 
-    /** Page only: the play view (rail, board and panel) fills the screen; Escape leaves it. */
+    /**
+     * Page only: the play view (rail, board and panel) fills the screen; Escape leaves it. The
+     * whole document goes full screen, so questions, toasts and notices still show over the game.
+     */
     bindFullscreen() {
         const button = document.getElementById('gamesFullscreenBtn');
-        const view = document.getElementById('gamesPlayView');
-        if (!button || !view) return;
+        const root = document.documentElement;
+        if (!button) return;
         button.hidden = !document.fullscreenEnabled;
         button.addEventListener('click', () => {
             if (document.fullscreenElement) document.exitFullscreen?.();
-            else view.requestFullscreen?.().catch(() => {});
+            else root.requestFullscreen?.().catch(() => {});
         });
         document.addEventListener('fullscreenchange', () => {
-            const full = document.fullscreenElement === view;
+            const full = document.fullscreenElement === root;
             const label = t(full ? 'page.exit_fullscreen' : 'page.fullscreen');
             button.innerHTML = full ? SVG_ICONS.FULLSCREEN_EXIT : SVG_ICONS.FULLSCREEN;
             button.setAttribute('aria-label', label);
@@ -465,60 +454,37 @@ ${this.confirmHTML()}
         }
     }
 
-    isCloseConfirmOpen() {
-        const confirm = document.getElementById('gamesCloseConfirm');
-        return Boolean(confirm && !confirm.hidden);
-    }
-
-    /** Accidental exits (Escape, backdrop click) ask before discarding a round. */
+    /** Escape, the backdrop and «back»: the way out of the round. */
     requestClose() {
-        if (this.isCloseConfirmOpen()) return;
+        this.leaveRound(() => this.close());
+    }
+
+    /** Leaves the round; one with something to lose is paused and asks first. */
+    async leaveRound(leave) {
         if (!this.hasUnsavedProgress()) {
-            this.close();
+            leave();
             return;
         }
-        this.showCloseConfirm();
+        if (window.ConfirmDialog.isOpen()) return;
+        const round = this.game;
+        round.setBoost?.(false);
+        const pausedHere = Boolean(CANVAS_SIZES[this.activeGame]) && !round.isPaused;
+        if (pausedHere) round.togglePause();
+        const confirmed = await window.ConfirmDialog.confirm({
+            title: t('confirm.title'),
+            message: t('confirm.text'),
+            confirmLabel: t('confirm.confirm'),
+            cancelLabel: t('confirm.cancel'),
+            danger: true
+        });
+        // Back in the browser leaves the round without waiting for the answer.
+        if (this.game !== round) return;
+        if (confirmed) leave();
+        else if (pausedHere && round.isPaused) round.togglePause();
     }
 
-    showCloseConfirm() {
-        const confirm = document.getElementById('gamesCloseConfirm');
-        if (!confirm) {
-            this.close();
-            return;
-        }
-        this.game?.setBoost?.(false);
-        this.pausedForConfirm = false;
-        if (CANVAS_SIZES[this.activeGame] && this.game && !this.game.isPaused) {
-            this.game.togglePause();
-            this.pausedForConfirm = Boolean(this.game.isPaused);
-        }
-        this.focusBeforeConfirm = document.activeElement;
-        confirm.hidden = false;
-        document.getElementById('gamesCloseCancelBtn')?.focus({ preventScroll: true });
-    }
-
-    hideCloseConfirm({ resume = true } = {}) {
-        const confirm = document.getElementById('gamesCloseConfirm');
-        if (!confirm || confirm.hidden) return;
-        confirm.hidden = true;
-        if (resume && this.pausedForConfirm && this.game?.isPaused) {
-            this.game.togglePause();
-        }
-        this.pausedForConfirm = false;
-        if (resume) {
-            const target = this.focusBeforeConfirm?.isConnected
-                ? this.focusBeforeConfirm
-                : document.querySelector('.games-modal-container');
-            target?.focus?.({ preventScroll: true });
-        }
-        this.focusBeforeConfirm = null;
-    }
-
-    /** Visible, enabled controls inside the modal (or inside the open confirmation). */
+    /** Visible, enabled controls inside the dialog. */
     getFocusableElements() {
-        const scope = this.isCloseConfirmOpen()
-            ? document.getElementById('gamesCloseConfirm')
-            : this.overlay;
         const selector = [
             'button:not([disabled])',
             'input:not([disabled])',
@@ -528,7 +494,7 @@ ${this.confirmHTML()}
             'summary',
             '[tabindex]:not([tabindex="-1"])'
         ].join(', ');
-        return [...scope.querySelectorAll(selector)].filter(element => (
+        return [...this.overlay.querySelectorAll(selector)].filter(element => (
             !element.closest('[hidden]') && !element.closest('[inert]') && element.getClientRects().length > 0
         ));
     }
@@ -630,6 +596,7 @@ ${this.confirmHTML()}
             tab.setAttribute('aria-selected', 'false');
         });
         if (this.pageMode) {
+            if (document.fullscreenElement) document.exitFullscreen?.();
             document.title = t('page.page_title');
             // Leaving a game adds the bare page to the history, so Back returns to the game.
             if (location.hash) history.pushState(null, '', location.pathname + location.search);
@@ -718,9 +685,10 @@ ${this.confirmHTML()}
     handleKeyDown(e) {
         if (!this.overlay || !this.overlay.classList.contains('active')) return;
         // The page shares the document with the site's bar: typing in its search and menus
-        // never steers a game, and focus moves freely except inside the confirmation.
+        // never steers a game, and focus moves freely. An open question has its own keys.
+        if (window.ConfirmDialog?.isOpen()) return;
         if (this.pageMode && !this.overlay.contains(e.target) && e.target?.closest?.('input, textarea, select, [contenteditable="true"], .nav-header')) return;
-        if (e.key === 'Tab' && (!this.pageMode || this.isCloseConfirmOpen())) {
+        if (e.key === 'Tab' && !this.pageMode) {
             const focusable = this.getFocusableElements();
             if (!focusable.length) {
                 e.preventDefault();
@@ -732,13 +700,6 @@ ${this.confirmHTML()}
                 : (currentIndex === focusable.length - 1 ? 0 : currentIndex + 1);
             e.preventDefault();
             focusable[nextIndex]?.focus();
-            return;
-        }
-        if (this.isCloseConfirmOpen()) {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                this.hideCloseConfirm();
-            }
             return;
         }
         if (e.key === 'Escape') {
@@ -877,15 +838,12 @@ ${this.confirmHTML()}
         document.querySelector('.games-modal-container')?.focus();
     }
 
+    /** Back and forward end a running round without a question, as leaving any page does. */
     openFromHash() {
+        window.ConfirmDialog?.cancel();
         const id = decodeURIComponent(location.hash.slice(1));
-        if (GAME_IDS.includes(id)) {
-            this.switchGame(id);
-            return;
-        }
-        // Back from a game: a running round ends without a prompt, as leaving any page does.
-        this.hideCloseConfirm({ resume: false });
-        this.showGameMenu();
+        if (GAME_IDS.includes(id)) this.switchGame(id);
+        else this.showGameMenu();
     }
 
     setupCanvases() {
@@ -1063,10 +1021,8 @@ ${this.confirmHTML()}
     }
 
     close() {
-        this.hideCloseConfirm({ resume: false });
         // The page has nothing to close: leaving a game returns to the catalogue.
         if (this.pageMode) {
-            if (document.fullscreenElement) document.exitFullscreen?.();
             this.showGameMenu();
             return;
         }

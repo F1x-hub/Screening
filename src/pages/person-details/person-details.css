@@ -28,13 +28,14 @@
 .page-header.person-hero {
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
-    gap: 40px;
+    grid-template-rows: auto 1fr;
+    gap: 20px 40px;
     align-items: start;
     margin: 0;
 }
 
 .person-hero__portrait-wrapper {
-    position: relative;
+    grid-row: 1 / span 2;
     width: 100%;
     aspect-ratio: 2 / 3;
     box-sizing: border-box;
@@ -60,56 +61,36 @@
     color: var(--ui-color-content-subtle);
 }
 
-.person-hero__info {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+.person-hero :is(.person-hero__head, .person-hero__body) {
     min-width: 0;
-    padding-top: 8px;
+}
+
+.person-hero__body:not(:has(*)) {
+    display: none;
 }
 
 .person-hero h1 {
     overflow-wrap: anywhere;
 }
 
-/* Professions read as one quiet line rather than a row of chips. */
+/* What the person does, and «7 побед · 30 номинаций» once the awards have loaded: the line keeps the
+   height of that link. */
+.person-hero__line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    min-height: var(--ui-control-height-sm);
+    margin-top: 10px;
+}
+
 .person-hero .person-hero__professions {
     margin: 0;
     color: var(--ui-color-content);
     font-weight: 500;
 }
 
-.person-hero__facts {
-    display: grid;
-    grid-template-columns: 160px minmax(0, 1fr);
-    max-width: 640px;
-    margin: 0;
-}
-
-.person-hero__fact {
-    display: contents;
-}
-
-.person-hero__fact :is(dt, dd) {
-    margin: 0;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--ui-color-border);
-    overflow-wrap: anywhere;
-}
-
-.person-hero__fact dt {
-    padding-right: 16px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-}
-
-.person-hero__fact dd {
-    color: var(--ui-color-content);
-}
-
-/* «7 побед · 30 номинаций»: a link to the Awards section, shown once they load. */
 .person-hero__awards {
-    align-self: flex-start;
     font-variant-numeric: tabular-nums;
 }
 
@@ -126,32 +107,74 @@
     height: 16px;
 }
 
-.person-hero__aliases {
+/* A name over its value, as many in a row as fit. */
+.person-hero__facts {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: 8px;
+    gap: 12px 40px;
+    margin: 0;
 }
 
-.person-hero__aliases-label {
+.person-hero__fact {
+    min-width: 0;
+}
+
+.person-hero__fact dt {
     color: var(--ui-color-content-muted);
-    font-size: var(--font-size-xs);
-    font-weight: 500;
+    font-size: var(--font-size-sm);
 }
 
-.person-aliases-list {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+.person-hero__fact dd {
+    margin: 2px 0 0;
+    color: var(--ui-color-content);
+    overflow-wrap: anywhere;
 }
 
-.person-aliases-remaining {
-    display: contents;
+.person-hero__more {
+    margin: -8px 0;
+    padding: 8px 4px;
+    border: 0;
+    background: none;
+    color: var(--ui-color-content-muted);
+    font: inherit;
+    cursor: var(--cursor-pointer, pointer);
 }
 
-.person-aliases-remaining[hidden] {
-    display: none;
+.person-hero__more:hover {
+    color: var(--ui-color-content);
+}
+
+/* ==========================================
+   BIOGRAPHY: beside the photo, under the facts
+   ========================================== */
+.person-bio {
+    max-width: 780px;
+    margin-top: 20px;
+    color: var(--ui-color-content-muted);
+    line-height: 1.6;
+}
+
+.person-bio:first-child {
+    margin-top: 0;
+}
+
+.person-bio p {
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+}
+
+.person-bio p:last-child {
+    margin-bottom: 0;
+}
+
+.person-bio__icon {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    margin: 0 4px 0 1px;
+    vertical-align: -3px;
+    color: currentColor;
 }
 
 /* ==========================================
@@ -165,47 +188,6 @@
 
 .person-section[hidden] {
     display: none;
-}
-
-/* ==========================================
-   BIOGRAPHY
-   ========================================== */
-.person-bio__card {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-    max-width: 760px;
-}
-
-.person-bio__text {
-    overflow: hidden;
-    color: var(--ui-color-content-muted);
-    overflow-wrap: anywhere;
-}
-
-.person-bio__text p {
-    margin: 0 0 12px;
-}
-
-.person-bio__text p:last-child {
-    margin-bottom: 0;
-}
-
-.person-bio__icon {
-    display: inline-block;
-    width: 16px;
-    height: 16px;
-    margin: 0 4px 0 1px;
-    vertical-align: -3px;
-    color: currentColor;
-}
-
-.person-bio__text--clamped {
-    display: -webkit-box;
-    -webkit-line-clamp: 6;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
 }
 
 /* ==========================================
@@ -417,65 +399,44 @@
     font-weight: 400;
 }
 
-.movie-card-component .person-details-poster-placeholder {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-}
-
-.person-details-poster-placeholder {
-    display: flex !important;
-    align-items: center;
-    justify-content: center;
-    color: var(--ui-color-content-subtle);
-    background: var(--ui-color-surface-muted);
-}
-
-.person-details-poster-placeholder__icon,
-.person-details-poster-placeholder svg {
-    width: 48px;
-    height: 48px;
-    flex: 0 0 48px;
-}
-
 @media (max-width: 1024px) {
     .page-header.person-hero {
         grid-template-columns: 180px minmax(0, 1fr);
-        gap: 24px;
+        column-gap: 24px;
     }
 }
 
+/* There is nothing to look at: the place of a missing photo is small at every width. */
+.page-header.person-hero--no-photo {
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: 24px;
+}
+
+/* The photo stands beside the name alone; the facts and the biography take the whole width. */
 @media (max-width: 768px) {
     .page-header.person-hero {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: 112px minmax(0, 1fr);
+        grid-template-rows: auto;
+        gap: 20px 16px;
     }
 
     .person-hero__portrait-wrapper {
-        width: 180px;
+        grid-row: 1;
+        border-radius: var(--radius-md);
     }
 
-    .person-hero__info {
-        padding-top: 0;
+    .person-hero__body {
+        grid-column: 1 / -1;
+    }
+
+    .person-hero__facts {
+        column-gap: 32px;
     }
 }
 
 @media (max-width: 640px) {
     .person-details-content {
         gap: 40px;
-    }
-
-    .person-hero__facts {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .person-hero__fact dt {
-        padding-bottom: 0;
-        border-bottom: 0;
-    }
-
-    .person-hero__fact dd {
-        padding-top: 2px;
     }
 
     .known-for-carousel .movie-card-component {

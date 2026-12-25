@@ -163,14 +163,14 @@ async function runTests() {
     console.log('✅ Pending queue retrieval & sorting passed');
 
     console.log('\n--- 2. Testing Single Approval ---');
-    await adminService.updateUserApprovalStatus('pending-1', 'approved', 'admin-1');
+    await adminService.batchUpdateUserApprovalStatus(['pending-1'], 'approved', 'admin-1');
     const approvedDoc = usersStore.get('pending-1');
     assert.strictEqual(approvedDoc.approvalStatus, 'approved');
     assert.ok(approvedDoc.approvalUpdatedAt, 'approvalUpdatedAt must be set');
     console.log('✅ Single approval passed');
 
     console.log('\n--- 3. Testing Single Rejection ---');
-    await adminService.updateUserApprovalStatus('pending-2', 'rejected', 'admin-1');
+    await adminService.batchUpdateUserApprovalStatus(['pending-2'], 'rejected', 'admin-1');
     const rejectedDoc = usersStore.get('pending-2');
     assert.strictEqual(rejectedDoc.approvalStatus, 'rejected');
     console.log('✅ Single rejection passed');
@@ -187,22 +187,22 @@ async function runTests() {
 
     console.log('\n--- 5. Testing Soft-Block (Approved -> Rejected) & Unblock (Rejected -> Approved) ---');
     // Block approved user
-    await adminService.updateUserApprovalStatus('regular-1', 'rejected', 'admin-1');
+    await adminService.batchUpdateUserApprovalStatus(['regular-1'], 'rejected', 'admin-1');
     assert.strictEqual(usersStore.get('regular-1').approvalStatus, 'rejected', 'User must be soft-blocked');
 
     // Unblock rejected user
-    await adminService.updateUserApprovalStatus('regular-1', 'approved', 'admin-1');
+    await adminService.batchUpdateUserApprovalStatus(['regular-1'], 'approved', 'admin-1');
     assert.strictEqual(usersStore.get('regular-1').approvalStatus, 'approved', 'User must be unblocked');
 
     // Revert to pending
-    await adminService.updateUserApprovalStatus('regular-1', 'pending', 'admin-1');
+    await adminService.batchUpdateUserApprovalStatus(['regular-1'], 'pending', 'admin-1');
     assert.strictEqual(usersStore.get('regular-1').approvalStatus, 'pending', 'User must be reverted to pending');
     console.log('✅ Reversible transitions (block/unblock/pending) passed');
 
     console.log('\n--- 6. Testing Admin Authorization Security Check ---');
     let threwUnauthorized = false;
     try {
-        await adminService.updateUserApprovalStatus('regular-1', 'approved', 'regular-1');
+        await adminService.batchUpdateUserApprovalStatus(['regular-1'], 'approved', 'regular-1');
     } catch {
         threwUnauthorized = true;
     }

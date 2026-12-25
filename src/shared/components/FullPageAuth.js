@@ -1,7 +1,7 @@
 /**
  * FullPageAuth Component (Obsidian-Zinc Design System)
  * Reusable full-page authentication component for extension pages.
- * Supports Login, Registration, and Approval-Gate states without popup redirects.
+ * Supports Login, Registration, a new password, and Approval-Gate states without popup redirects.
  */
 
 class FullPageAuth {
@@ -9,7 +9,7 @@ class FullPageAuth {
      * @param {Object} options
      * @param {HTMLElement|string} [options.container] - Target container element or selector
      * @param {'inline'|'modal'} [options.mode='inline'] - Render mode ('inline' or 'modal' overlay)
-     * @param {'login'|'register'|'approval'} [options.initialView='login'] - Initial view to render
+     * @param {'login'|'register'|'reset'|'approval'} [options.initialView='login'] - Initial view to render
      * @param {string} [options.title] - Custom title
      * @param {string} [options.subtitle] - Custom subtitle
      * @param {string} [options.locale] - Optional locale override for the component
@@ -40,7 +40,6 @@ class FullPageAuth {
         this.isLoading = false;
         this.rootElement = null;
         this.containerElement = null;
-        this.lastFocusedElement = null;
 
         if (this.options.container) {
             this.mount(this.options.container);
@@ -96,14 +95,18 @@ class FullPageAuth {
      * Unmounts the component and cleans up DOM
      */
     unmount() {
-        if (this.rootElement && this.rootElement.parentNode) {
-            this.rootElement.parentNode.removeChild(this.rootElement);
-        }
-        if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function') {
-            this.lastFocusedElement.focus();
-        }
-        this.lastFocusedElement = null;
+        const root = this.rootElement;
         this.rootElement = null;
+        if (this.options.mode === 'modal' && root) {
+            root.close();
+            Utils.removeAfterExit(root);
+        } else root?.remove();
+    }
+
+    /** The window was closed without signing in. */
+    cancel() {
+        this.options.onCancel?.();
+        this.unmount();
     }
 
     /**
@@ -115,10 +118,12 @@ class FullPageAuth {
 
     /**
      * Switch current view
-     * @param {'login'|'register'|'approval'} view
+     * @param {'login'|'register'|'reset'|'approval'} view
      * @param {Object} [params]
      */
     switchView(view, params = {}) {
+        // The address typed in one view is there in the next.
+        this.email = this.rootElement?.querySelector('input[type="email"]')?.value ?? this.email;
         this.currentView = view;
         if (view === 'approval') {
             this.approvalState = {
@@ -138,21 +143,9 @@ class FullPageAuth {
     render() {
         if (!this.containerElement) return;
 
-        // Clean previous root
-        if (this.rootElement && this.rootElement.parentNode) {
-            this.rootElement.parentNode.removeChild(this.rootElement);
-        }
-
         const isModal = this.options.mode === 'modal';
-        const wrapper = document.createElement('div');
-        wrapper.className = `full-page-auth-container${isModal ? ' full-page-auth--modal' : ''}`;
-        if (isModal) {
-            this.lastFocusedElement = document.activeElement || null;
-            wrapper.setAttribute('role', 'dialog');
-            wrapper.setAttribute('aria-modal', 'true');
-            wrapper.setAttribute('aria-labelledby', 'fullPageAuthTitle');
-            wrapper.setAttribute('tabindex', '-1');
-        }
+        // Another view of an open form changes only its card: the window does not come up anew.
+        const wrapper = this.rootElement || this.createRoot(isModal);
         this.rootElement = wrapper;
 
         const card = document.createElement('div');
@@ -165,12 +158,7 @@ class FullPageAuth {
             closeBtn.className = 'full-page-auth-close-btn';
             closeBtn.setAttribute('aria-label', this.t('popup.auth.close', 'Закрыть'));
             closeBtn.innerHTML = (typeof Icons !== 'undefined' && Icons.CLOSE) ? Icons.CLOSE : '<svg data-icon="CLOSE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5L15 15M15 5L5 15"/></svg>';
-            closeBtn.addEventListener('click', () => {
-                if (typeof this.options.onCancel === 'function') {
-                    this.options.onCancel();
-                }
-                this.unmount();
-            });
+            closeBtn.addEventListener('click', () => this.cancel());
             card.appendChild(closeBtn);
         }
 
@@ -196,36 +184,40 @@ class FullPageAuth {
             contentContainer.appendChild(this.renderLoginForm());
         } else if (this.currentView === 'register') {
             contentContainer.appendChild(this.renderRegisterForm());
+        } else if (this.currentView === 'reset') {
+            contentContainer.appendChild(this.renderResetForm());
         } else if (this.currentView === 'approval') {
             contentContainer.appendChild(this.renderApprovalState());
         }
 
+        const email = contentContainer.querySelector('input[type="email"]');
+        if (email && this.email) email.value = this.email;
+        // What was wrong is being corrected.
+        contentContainer.addEventListener('input', () => this.clearErrors());
+
         card.appendChild(contentContainer);
-        wrapper.appendChild(card);
-
-        // If modal, close on backdrop click
-        if (isModal) {
-            wrapper.addEventListener('click', (e) => {
-                if (e.target === wrapper) {
-                    if (typeof this.options.onCancel === 'function') {
-                        this.options.onCancel();
-                    }
-                    this.unmount();
-                }
-            });
-        }
-
-        this.containerElement.appendChild(wrapper);
+        wrapper.replaceChildren(card);
+        if (!wrapper.parentNode) this.containerElement.appendChild(wrapper);
 
         if (isModal) {
-            setTimeout(() => {
-                if (!this.rootElement || this.rootElement !== wrapper) return;
-                const focusTarget = wrapper.querySelector('input, button, [href], select, textarea');
-                if (focusTarget && typeof focusTarget.focus === 'function') {
-                    focusTarget.focus();
-                }
-            }, 0);
+            if (!wrapper.open) wrapper.showModal();
+            // With the address known already, the next thing to fill in comes first.
+            const next = this.email && [...wrapper.querySelectorAll('input')].find(input => !input.value);
+            (next || wrapper.querySelector('input, .full-page-auth-body button'))?.focus();
         }
+    }
+
+    /** The box the card stands in: a window over the page, or a place in it. */
+    createRoot(isModal) {
+        const root = document.createElement(isModal ? 'dialog' : 'div');
+        root.className = isModal ? 'modal full-page-auth-window' : 'full-page-auth-container';
+        if (isModal) {
+            // Esc and a press outside close it; the browser keeps Tab in it and gives the focus back.
+            root.setAttribute('closedby', 'any');
+            root.setAttribute('aria-labelledby', 'fullPageAuthTitle');
+            root.addEventListener('close', () => { if (this.rootElement === root) this.cancel(); });
+        }
+        return root;
     }
 
     /**
@@ -257,16 +249,17 @@ class FullPageAuth {
         title.textContent = this.options.title || this.t('popup.header.title', 'Сеанс');
         header.appendChild(title);
 
-        const subtitle = document.createElement('p');
-        subtitle.className = 'full-page-auth-subtitle';
-        if (this.currentView === 'login') {
-            subtitle.textContent = this.options.subtitle || this.t('popup.auth.login_btn', 'Войти в аккаунт');
-        } else if (this.currentView === 'register') {
-            subtitle.textContent = this.options.subtitle || this.t('popup.auth.create_account', 'Создать новый аккаунт');
-        } else {
-            subtitle.textContent = this.options.subtitle || this.t('popup.header.not_authenticated', 'Проверка доступа');
+        // The waiting view has a heading of its own.
+        if (this.currentView !== 'approval') {
+            const subtitle = document.createElement('p');
+            subtitle.className = 'full-page-auth-subtitle';
+            subtitle.textContent = this.currentView === 'reset'
+                ? this.t('popup.password_reset.title')
+                : this.options.subtitle || (this.currentView === 'login'
+                    ? this.t('popup.auth.login_btn', 'Войти в аккаунт')
+                    : this.t('popup.auth.create_account', 'Создать новый аккаунт'));
+            header.appendChild(subtitle);
         }
-        header.appendChild(subtitle);
 
         return header;
     }
@@ -328,7 +321,9 @@ class FullPageAuth {
                 </button>
             </div>
             <div class="full-page-auth-field-error" id="fpaLoginPassError" role="alert" aria-live="polite" style="display:none;"></div>
+            <button type="button" class="full-page-auth-switch-link full-page-auth-forgot" id="fpaForgotBtn">${this.t('popup.auth.forgot_password')}</button>
         `;
+        passGroup.querySelector('#fpaForgotBtn').addEventListener('click', () => this.switchView('reset'));
         
         // Password toggle listener
         const toggleBtn = passGroup.querySelector('.full-page-auth-password-toggle');
@@ -520,6 +515,36 @@ class FullPageAuth {
         return frag;
     }
 
+    /** A link for a new password, sent to the address of the account. */
+    renderResetForm() {
+        const frag = document.createDocumentFragment();
+
+        const form = document.createElement('form');
+        form.className = 'full-page-auth-form';
+        form.noValidate = true;
+        form.innerHTML = `
+            <p class="full-page-auth-help">${this.t('popup.password_reset.help')}</p>
+            <div class="full-page-auth-form-group">
+                <label class="full-page-auth-label" for="fpaResetEmail">${this.t('popup.password_reset.email_label')}</label>
+                <div class="full-page-auth-input-wrapper">
+                    <input type="email" id="fpaResetEmail" class="full-page-auth-input" placeholder="${this.t('popup.password_reset.email_placeholder')}" required autocomplete="email" aria-invalid="false" aria-describedby="fpaResetEmailError">
+                </div>
+                <div class="full-page-auth-field-error" id="fpaResetEmailError" role="alert" aria-live="polite" style="display:none;"></div>
+            </div>
+            <button type="submit" class="full-page-auth-submit-btn" id="fpaResetSubmitBtn"><span>${this.t('popup.password_reset.request')}</span></button>
+        `;
+        form.addEventListener('submit', event => this.handleReset(event, form));
+        frag.appendChild(form);
+
+        const footer = document.createElement('div');
+        footer.className = 'full-page-auth-footer';
+        footer.innerHTML = `<button type="button" class="full-page-auth-switch-link">${this.t('popup.approval.back_to_login')}</button>`;
+        footer.querySelector('button').addEventListener('click', () => this.switchView('login'));
+        frag.appendChild(footer);
+
+        return frag;
+    }
+
     /**
      * Render Approval Gate Status Screen
      */
@@ -591,28 +616,10 @@ class FullPageAuth {
         }
     }
 
-    getSafeAuthErrorMessage(error, fallbackKey = 'login_error') {
-        const rawMessage = String(error?.message || '').toLowerCase();
-        const errorCode = String(error?.code || error?.cause?.code || '').toLowerCase();
-        const code = errorCode || rawMessage.match(/auth\/[a-z-]+/)?.[0] || '';
-
-        const keyByCode = {
-            'auth/invalid-credential': 'invalid_credentials',
-            'auth/wrong-password': 'invalid_credentials',
-            'auth/user-not-found': 'invalid_credentials',
-            'auth/invalid-email': 'invalid_credentials',
-            'auth/network-request-failed': 'network_error',
-            'auth/too-many-requests': 'service_unavailable',
-            'auth/email-already-in-use': 'registration_error',
-            'auth/weak-password': 'registration_error'
-        };
-
-        const key = keyByCode[code]
-            || (rawMessage.includes('network') ? 'network_error' : null)
-            || (rawMessage.includes('not available') ? 'service_unavailable' : null)
-            || fallbackKey;
-
-        return this.t(`popup.auth.${key}`, 'Не удалось выполнить операцию. Попробуйте ещё раз.');
+    /** What to say about a failed sign-in; empty when the person closed the Google window themselves. */
+    getSafeAuthErrorMessage(error, fallbackKey) {
+        const key = Utils.signInErrorKey(error, fallbackKey);
+        return key ? this.t(key, 'Не удалось выполнить операцию. Попробуйте ещё раз.') : '';
     }
 
     /**
@@ -655,6 +662,7 @@ class FullPageAuth {
             errorEl.textContent = message;
             errorEl.style.display = 'block';
         }
+        inputEl?.focus();
     }
 
     /**
@@ -667,12 +675,14 @@ class FullPageAuth {
         if (!btn) return;
         btn.disabled = isLoading;
         if (isLoading) {
-            const text = loadingTextKey ? this.t(loadingTextKey, 'Загрузка...') : 'Загрузка...';
+            const text = loadingTextKey ? this.t(loadingTextKey, 'Загрузка…') : 'Загрузка…';
             btn.innerHTML = `<span class="full-page-auth-spinner"></span> <span>${text}</span>`;
         } else {
-            const defaultText = this.currentView === 'register'
-                ? this.t('popup.auth.create_account', 'Зарегистрироваться')
-                : this.t('popup.auth.login_btn', 'Войти');
+            const defaultText = {
+                login: this.t('popup.auth.login_btn', 'Войти'),
+                register: this.t('popup.auth.create_account', 'Зарегистрироваться'),
+                reset: this.t('popup.password_reset.request')
+            }[this.currentView];
             btn.innerHTML = `<span>${defaultText}</span>`;
         }
     }
@@ -717,41 +727,50 @@ class FullPageAuth {
         }
 
         this.setButtonLoading(submitBtn, true, 'popup.auth.loading_login');
+        await this.enter(() => firebaseManager.signInWithEmail(email, password));
+        this.setButtonLoading(submitBtn, false);
+    }
 
-        try {
-            if (typeof firebaseManager === 'undefined' || !firebaseManager) {
-                throw new Error('FirebaseManager is not available');
-            }
-
-            await firebaseManager.signInWithEmail(email, password);
-            const user = firebaseManager.getCurrentUser();
-            
-            // Check approval status
-            const isApproved = await this.validateUserApproval(user?.uid, false);
-            if (!isApproved) {
-                return;
-            }
-
-            // Fetch profile for callback
-            let profile = null;
-            if (firebaseManager.getUserService && user) {
-                try {
-                    const userService = firebaseManager.getUserService();
-                    profile = await userService.getUserProfile(user.uid);
-                } catch (pe) {
-                    console.warn('[FullPageAuth] Error getting user profile:', pe);
-                }
-            }
-
-            if (typeof this.options.onAuthSuccess === 'function') {
-                this.options.onAuthSuccess(user, profile);
-            }
-        } catch (err) {
-            console.error('[FullPageAuth] Login error:', err);
-            this.showError(this.getSafeAuthErrorMessage(err, 'login_error'));
-        } finally {
-            this.setButtonLoading(submitBtn, false);
+    /** Sends the link and says so in place of the form. */
+    async handleReset(event, form) {
+        event.preventDefault();
+        this.clearErrors();
+        const input = form.querySelector('#fpaResetEmail');
+        const email = input.value.trim();
+        if (!this.isValidEmail(email)) {
+            this.showFieldError(input, form.querySelector('#fpaResetEmailError'), this.t(email ? 'popup.auth.email_invalid' : 'popup.auth.email_required'));
+            return;
         }
+
+        const button = form.querySelector('#fpaResetSubmitBtn');
+        this.setButtonLoading(button, true, 'popup.password_reset.sending');
+        let failure = null;
+        try {
+            await firebaseManager.sendPasswordResetEmail(email);
+        } catch (error) {
+            // An address without an account gets the same answer as the others.
+            if (error?.code !== 'auth/user-not-found') failure = error;
+        }
+        if (!form.isConnected) return;
+        if (failure) {
+            console.error('[FullPageAuth] Password reset failed:', failure);
+            this.setButtonLoading(button, false);
+            this.showError(this.t(Utils.signInErrorKey(failure, 'popup.password_reset.error')));
+            return;
+        }
+
+        this.email = email;
+        const sent = document.createElement('p');
+        sent.className = 'full-page-auth-help';
+        sent.setAttribute('role', 'status');
+        sent.textContent = this.t('popup.password_reset.success');
+        const back = document.createElement('button');
+        back.type = 'button';
+        back.className = 'full-page-auth-submit-btn';
+        back.textContent = this.t('popup.approval.back_to_login');
+        back.addEventListener('click', () => this.switchView('login'));
+        form.parentElement.replaceChildren(sent, back);
+        back.focus();
     }
 
     /**
@@ -759,42 +778,38 @@ class FullPageAuth {
      */
     async handleGoogleLogin(btn) {
         this.clearErrors();
+        const label = btn?.querySelector('span');
+        const text = label?.textContent;
         if (btn) btn.disabled = true;
+        if (label) label.textContent = this.t('popup.auth.loading_google', 'Вход через Google…');
+        await this.enter(() => firebaseManager.signInWithGoogle());
+        if (btn) btn.disabled = false;
+        if (label) label.textContent = text;
+    }
 
+    /**
+     * Signs an account in and lets it through: its profile (created for a newcomer), the administrator's
+     * approval, then the page goes on. Until this ends the header leaves the account to this window.
+     * @param {() => Promise<Object>} signIn - resolves with the Firebase user
+     * @param {{isNewRegistration?: boolean, failed?: string}} [options] - failed: the text key of an unknown error
+     */
+    async enter(signIn, { isNewRegistration = false, failed } = {}) {
+        this.isLoading = true;
         try {
-            if (typeof firebaseManager === 'undefined' || !firebaseManager) {
-                throw new Error('FirebaseManager is not available');
+            const user = await signIn();
+            const { profile, created } = await firebaseManager.getUserService().ensureUserProfile(user);
+            if (['pending', 'rejected'].includes(profile.approvalStatus)) {
+                await this.handleApprovalBlocked(profile.approvalStatus, isNewRegistration || created);
+            } else {
+                this.options.onAuthSuccess?.(user, profile);
             }
-
-            const user = await firebaseManager.signInWithGoogle();
-            if (!user) {
-                throw new Error('Google sign in did not return user');
-            }
-
-            // Check approval status
-            const isApproved = await this.validateUserApproval(user.uid, false);
-            if (!isApproved) {
-                return;
-            }
-
-            let profile = null;
-            if (firebaseManager.getUserService) {
-                try {
-                    const userService = firebaseManager.getUserService();
-                    profile = await userService.getUserProfile(user.uid);
-                } catch (pe) {
-                    console.warn('[FullPageAuth] Error getting user profile:', pe);
-                }
-            }
-
-            if (typeof this.options.onAuthSuccess === 'function') {
-                this.options.onAuthSuccess(user, profile);
-            }
-        } catch (err) {
-            console.error('[FullPageAuth] Google Sign-In error:', err);
-            this.showError(this.getSafeAuthErrorMessage(err, 'login_error'));
+        } catch (error) {
+            console.error('[FullPageAuth] Sign-in failed:', error);
+            await this.leave();
+            const message = this.getSafeAuthErrorMessage(error, failed);
+            if (message) this.showError(message);
         } finally {
-            if (btn) btn.disabled = false;
+            this.isLoading = false;
         }
     }
 
@@ -864,79 +879,19 @@ class FullPageAuth {
         }
 
         this.setButtonLoading(submitBtn, true, 'popup.auth.loading_register');
-
-        try {
-            if (typeof firebaseManager === 'undefined' || !firebaseManager) {
-                throw new Error('FirebaseManager is not available');
-            }
-
-            await firebaseManager.createUserWithEmail(email, password);
-            const user = firebaseManager.getCurrentUser();
-
-            // Create user profile in Firestore
-            if (firebaseManager.getUserService && user) {
-                const userService = firebaseManager.getUserService();
-                const displayName = `${firstName} ${lastName}`.trim() || user.email.split('@')[0];
-                await userService.createOrUpdateUserProfile(user.uid, {
-                    displayName: displayName,
-                    firstName: firstName,
-                    lastName: lastName,
-                    photoURL: user.photoURL || null,
-                    email: user.email,
-                    createdAt: user.metadata?.creationTime || new Date().toISOString()
-                });
-            }
-
-            // Approval Gate check for new registration
-            const isApproved = await this.validateUserApproval(user?.uid, true);
-            if (!isApproved) {
-                return;
-            }
-
-            if (typeof this.options.onAuthSuccess === 'function') {
-                this.options.onAuthSuccess(user, null);
-            }
-        } catch (err) {
-            console.error('[FullPageAuth] Registration error:', err);
-            this.showError(this.getSafeAuthErrorMessage(err, 'registration_error'));
-        } finally {
-            this.setButtonLoading(submitBtn, false);
-        }
-    }
-
-    /**
-     * Validate user approval status with Firestore
-     * @param {string} userId
-     * @param {boolean} isNewRegistration
-     * @returns {Promise<boolean>}
-     */
-    async validateUserApproval(userId, isNewRegistration = false) {
-        if (!userId) return false;
-
-        try {
-            if (typeof firebaseManager === 'undefined' || !firebaseManager || !firebaseManager.getUserService) {
-                return true;
-            }
-
-            const userService = firebaseManager.getUserService();
-            const profile = await userService.getUserProfile(userId);
-
-            if (profile && profile.approvalStatus === 'pending') {
-                await this.handleApprovalBlocked('pending', isNewRegistration);
-                return false;
-            }
-
-            if (profile && profile.approvalStatus === 'rejected') {
-                await this.handleApprovalBlocked('rejected', isNewRegistration);
-                return false;
-            }
-
-            // Approved or legacy fallback
-            return true;
-        } catch (error) {
-            console.error('[FullPageAuth] Error validating user approval status:', error);
-            return true;
-        }
+        await this.enter(async () => {
+            const user = await firebaseManager.createUserWithEmail(email, password);
+            await firebaseManager.getUserService().createOrUpdateUserProfile(user.uid, {
+                displayName: `${firstName} ${lastName}`,
+                firstName,
+                lastName,
+                photoURL: user.photoURL || null,
+                email: user.email,
+                createdAt: user.metadata?.creationTime || new Date().toISOString()
+            });
+            return user;
+        }, { isNewRegistration: true, failed: 'popup.auth.registration_error' });
+        this.setButtonLoading(submitBtn, false);
     }
 
     /**
@@ -945,18 +900,20 @@ class FullPageAuth {
      * @param {boolean} isNewRegistration
      */
     async handleApprovalBlocked(status, isNewRegistration = false) {
-        try {
-            if (typeof AuthManager !== 'undefined' && AuthManager.clearAuthData) {
-                await AuthManager.clearAuthData();
-            }
-            if (typeof firebaseManager !== 'undefined' && firebaseManager && firebaseManager.signOut) {
-                await firebaseManager.signOut();
-            }
-        } catch (err) {
-            console.error('[FullPageAuth] Error clearing auth on block:', err);
-        }
+        await this.leave();
+        // Closed meanwhile: there is no window to say it in.
+        if (this.rootElement) this.switchView('approval', { status, isNewRegistration });
+    }
 
-        this.switchView('approval', { status, isNewRegistration });
+    /** Ends a session that this window has opened and could not let through. */
+    async leave() {
+        try {
+            if (!firebaseManager.getCurrentUser()) return;
+            if (typeof AuthManager !== 'undefined') await AuthManager.clearAuthData();
+            await firebaseManager.signOut();
+        } catch (error) {
+            console.error('[FullPageAuth] Could not end the session:', error);
+        }
     }
 }
 

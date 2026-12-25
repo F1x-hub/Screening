@@ -84,13 +84,16 @@ test('episode collision blocks adding and nearest-free action preserves other sc
     assert.deepEqual(f.errors, []);
 });
 
-test('specials retain season zero and existing episode moves preserve identity and length', async t => {
+test('specials are not offered, and one already in the programme moves with its identity and length', async t => {
     const f = await mount(); t.after(() => f.dom.window.close()); await f.choose();
-    [...f.$('liveSeriesSeasons').querySelectorAll('button')].find(button => button.textContent === 'Спецвыпуски').click();
-    await settle(); f.input('liveSlotStart', '16:00'); await f.submit();
-    const write = f.w.liveFixture.writes[0];
-    assert.equal(write.input.seasonNumber, 0); assert.equal(write.end - write.start, 20 * 60_000);
-    f.w.document.querySelector('[data-id="created-1"]').dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert.deepEqual([...f.$('liveSeriesSeasons').querySelectorAll('button')].map(button => button.textContent), ['Сезон 1', 'Сезон 2'],
+        'no live source plays season 0');
+    const fixture = f.w.liveFixture, at = hour => new Date(new Date(f.w.CinemaChannel.now()).setHours(hour, 0, 0, 0));
+    const input = { mode: 'movie', movie: { kinopoiskId: 101, tmdbId: 555, name: 'Тестовый сериал', mediaType: 'tv-series', seasonNumber: 0, episodeNumber: 1, episodeTitle: 'Название 1', durationSec: 1200 }, title: 'Тестовый сериал' };
+    fixture.items.push(f.w.CinemaChannel.normalizeChannel({ ...input, startedAt: at(16), endsAt: new Date(at(16).getTime() + 20 * 60_000), updatedAt: at(10) },
+        { id: 'special', docPath: 'cinemaSchedule/special', scheduled: true }));
+    for (const callback of fixture.subscribers) callback([...fixture.items]);
+    f.w.document.querySelector('[data-id="special"]').dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     f.input('liveSlotStart', '17:00'); await f.submit();
     const move = f.w.liveFixture.writes.find(item => item.action === 'update');
     assert.equal(move.item.movie.seasonNumber, 0); assert.equal(move.item.movie.episodeNumber, 1);
@@ -153,9 +156,9 @@ test('episode and season rerenders preserve keyboard focus without stealing focu
     const f = await mount(); t.after(() => f.dom.window.close()); await f.choose();
     const episode = f.episodes()[1]; episode.focus(); episode.click();
     assert.equal(f.w.document.activeElement.dataset.episodeNumber, '2');
-    const special = [...f.$('liveSeriesSeasons').querySelectorAll('button')].find(button => button.textContent === 'Спецвыпуски');
-    special.focus(); special.click(); await settle(); await settle();
-    assert.equal(f.w.document.activeElement.dataset.seasonNumber, '0');
+    const second = [...f.$('liveSeriesSeasons').querySelectorAll('button')].find(button => button.textContent === 'Сезон 2');
+    second.focus(); second.click(); await settle(); await settle();
+    assert.equal(f.w.document.activeElement.dataset.seasonNumber, '2');
     f.$('liveSlotStart').focus();
     for (const callback of f.w.liveFixture.subscribers) callback([...f.w.liveFixture.items]);
     assert.equal(f.w.document.activeElement, f.$('liveSlotStart'));

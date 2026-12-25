@@ -44,7 +44,7 @@ function harness(fetchResult = () => Promise.resolve(response()), options = {}) 
     });
     vm.runInContext(source, scope);
     const Loader = scope.HlsPolicyLoader.forProfile(options.profile, {
-        localManifestUrl: options.localManifestUrl, providerManifestUrl: options.providerManifestUrl
+        localManifestUrl: options.localManifestUrl
     });
     const loader = new Loader(options.hlsConfig);
     const callbacks = Object.fromEntries(['onSuccess', 'onProgress', 'onError', 'onTimeout', 'onAbort']
@@ -299,35 +299,6 @@ test('session scope rejects sibling directories, backend paths and encoded path 
     }
 });
 
-test('HDRezka profile binds every resource to the captured final host and directory before fetch', async () => {
-    const policyScope = vm.createContext({ URL });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/shared/services/player/UrlPolicy.js'), 'utf8'), policyScope);
-    const providerManifestUrl = 'https://weyland.stream.voidboost.one/signed/movie/index.m3u8';
-    for (const kind of ['manifest', 'level', 'fragment', 'init', 'key']) {
-        const policy = { ...policyScope.UrlPolicy, kindOf: () => kind };
-        const allowed = harness(() => Promise.resolve(response({ url: providerManifestUrl })), { profile: 'hdrezka', providerManifestUrl, policy });
-        allowed.start({ url: providerManifestUrl });
-        await flush();
-        assert.equal(allowed.calls.length, 1);
-        assert.equal(allowed.events.at(-1)[0], 'onSuccess');
-        for (const denied of ['https://hronos.stream.voidboost.one/signed/movie/part.ts',
-            'https://weyland.stream.voidboost.one/signed/other/part.ts',
-            'https://weyland.stream.voidboost.one/signed/movie/sub/%2e%2e%2f%2e%2e%2fother/part.ts']) {
-            const h = harness(undefined, { profile: 'hdrezka', providerManifestUrl, policy });
-            h.start({ url: denied });
-            await flush();
-            assert.equal(h.calls.length, 0, `${kind}: reject outside session before fetch`);
-            assert.equal(h.events[0][1].text, 'POLICY_VIOLATION');
-        }
-    }
-    for (const missing of [undefined, 'https://weyland.stream.voidboost.one/index.m3u8']) {
-        const h = harness(undefined, { profile: 'hdrezka', providerManifestUrl: missing, policy: policyScope.UrlPolicy });
-        h.start({ url: providerManifestUrl });
-        await flush();
-        assert.equal(h.calls.length, 0, 'missing/root session scope fails closed');
-    }
-});
-
 // Kodik's CDN moved pieces between its own servers on 2026-11-25 and AnimeGo stopped playing.
 test('a piece may be redirected inside its own reviewed CDN, and nowhere else', async () => {
     const scope = vm.createContext({ URL });
@@ -336,7 +307,7 @@ test('a piece may be redirected inside its own reviewed CDN, and nowhere else', 
     const piece = 'https://p13.solodcdn.com/s/seg-1.ts';
     assert.equal(policy.redirectScope(piece, { kind: 'fragment' }), 'solodcdn.com');
     for (const [url, kind, profile] of [
-        [piece, 'manifest'], [piece, 'key'], [piece, 'level'], [piece, 'fragment', 'hdrezka'], [piece, 'fragment', 'local'],
+        [piece, 'manifest'], [piece, 'key'], [piece, 'level'], [piece, 'fragment', 'unknown'], [piece, 'fragment', 'local'],
         ['http://p13.solodcdn.com/seg.ts', 'fragment'], ['https://solodcdn.com.evil.test/seg.ts', 'fragment'],
         ['https://evilsolodcdn.com/seg.ts', 'fragment'], ['https://bl.rutube.ru/seg.ts', 'fragment'], ['not a url', 'fragment']
     ]) assert.equal(policy.redirectScope(url, { kind, profile }), null, `${kind} ${profile} ${url}`);

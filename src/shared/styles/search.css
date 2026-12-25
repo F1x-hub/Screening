@@ -91,7 +91,6 @@
     left: 0;
     z-index: var(--z-dropdown);
     padding: 6px;
-    animation: search-history-in var(--motion-duration-menu) var(--motion-ease-out);
 }
 
 .search-history__header {
@@ -153,18 +152,6 @@
     margin-inline-end: 6px;
 }
 
-.search-history__empty {
-    align-items: center;
-    gap: 10px;
-    padding: 16px 10px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-}
-
-@keyframes search-history-in {
-    from { opacity: 0; transform: translateY(calc(var(--motion-distance-enter) * -1)); }
-}
-
 /* ===== Results ===== */
 .results-grid {
     display: grid;
@@ -172,7 +159,7 @@
     gap: var(--space-lg) var(--space-md);
 }
 
-/* The loader or an empty state alone. */
+/* An empty state alone. */
 .results-grid.single-item {
     display: block;
 }
@@ -180,6 +167,10 @@
 .results-grid.single-item > .empty-state {
     margin-block: 0;
 }
+
+/* The last searches under the invitation. */
+.search-earlier .chip > svg { flex: none; width: 14px; height: 14px; }
+.search-earlier .chip > span { overflow: hidden; text-overflow: ellipsis; }
 
 .infinite-scroll-trigger {
     flex-direction: column;
@@ -215,7 +206,7 @@
     font-size: var(--font-size-sm);
 }
 
-/* A search opened by a link starts with its loader (search-boot.js). */
+/* A search opened by a link does not start with the invitation (search-boot.js). */
 .search-route-opening .empty-state[data-initial] {
     visibility: hidden;
 }

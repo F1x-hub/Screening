@@ -89,7 +89,7 @@ export class ProfileTastePanel {
         return `<ul class="insight-genres">${genres.map((genre, index) => `
             <li>
                 <button type="button" class="insight-genres__row" data-taste="genre" data-value="${this.escape(genre.name)}" aria-expanded="false" aria-controls="insightTasteFilms">
-                    <span class="insight-genres__name">${this.escape(genre.name)}</span>
+                    <span class="insight-genres__name">${this.escape(Utils.genreName(genre.name))}</span>
                     <span class="insight-genres__bar" aria-hidden="true"><i style="width: ${(genre.count / max) * 100}%"></i></span>
                     <span class="insight-genres__count">${this.escape(genre.count)}</span>
                     <span class="insight-genres__average">${this.escape(this.t('genre_average', { n: this.view.formatScore(genre.average) }))}</span>
@@ -171,7 +171,7 @@ export class ProfileTastePanel {
     /** The chosen thing's name: a genre, a decade or a year, a country. */
     choiceName() {
         const { taste, value, only } = this.choice;
-        if (taste === 'genre') return value;
+        if (taste === 'genre') return Utils.genreName(value);
         if (taste === 'country') return countryName(value, this.view.i18n?.currentLocale);
         return only === null ? `${value}${this.t('decade_suffix')}` : this.t('taste_year', { n: only });
     }

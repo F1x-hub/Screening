@@ -5,10 +5,14 @@
 class Navigation {
     // Cache key for storing user display data
     static USER_DISPLAY_CACHE_KEY = 'userDisplayCache';
+    // How long an account may be without a profile: a newcomer's is written right after the sign-in.
+    static PROFILE_WAIT_MS = 5000;
     // Owned by MediaPlayerService; Navigation only reads it.
     static MEDIA_PLAYER_SETUP_KEY = 'mediaplayer_setup_v1';
     // Setup errors that mean "set up, but the service does not answer right now".
     static MEDIA_PLAYER_TRANSIENT_ERRORS = new Set(['connection_failed', 'timeout', 'torrent_not_configured', 'engine_closed']);
+    // The radio's volume until someone changes it (`animeRadioSound` in this browser).
+    static RADIO_SOUND = { volume: 0.8, isMuted: false };
     // The year-in-review card's texts while i18n has not answered (`profile.year_review.*`).
     static YEAR_INVITE_FALLBACK = {
         dialog_label: 'Итоги {year}',
@@ -18,18 +22,16 @@ class Navigation {
         banner_hide: 'Скрыть до следующего года',
         banner_hidden: 'Скрыто до следующего года. Итоги остаются в «Статистике» и в меню аккаунта.'
     };
-    // Networked games with news for other pages. Imports stay literal: the page
+    // Networked games with news for every page. Imports stay literal: the page
     // bundler keeps a script with a relative import() out of a bundle.
     static GAME_NOTIFIERS = [
         {
             property: 'battleshipNotifier',
-            pagePath: '/src/pages/battleship/',
             label: 'Battleship',
             load: () => import('./BattleshipNotifier.js').then(module => module.BattleshipNotifier)
         },
         {
             property: 'chessNotifier',
-            pagePath: '/src/pages/chess/',
             label: 'Chess',
             load: () => import('./ChessNotifier.js').then(module => module.ChessNotifier)
         }
@@ -69,13 +71,12 @@ class Navigation {
         this.user = null;
         this.authCheckInterval = null;
         this.userId = null;
-        this.watchlistService = null;
-        this.favoriteService = null;
-        this.watchingService = null;
         this.cachedUserDisplay = null;
         this.showGames = false;
         this.showDownloads = false;
         this.showRadio = false;
+        this.radioSource = 'anison';
+        this.radioSound = Navigation.RADIO_SOUND;
         this._updateInProgress = false;
         this._pendingUser = null;
         this._searchNavigationPending = false;
@@ -92,35 +93,27 @@ class Navigation {
         window.ThemeService?.applyCurrentTheme();
 
         // CRITICAL: Load this BEFORE rendering, so nothing in the bar changes width a frame later
-        await this.loadFirstPaintState();
-        
-        // Initialize i18n via dynamic import to maintain compatibility with non-module scripts
-        try {
-            const module = await import('../i18n/I18n.js');
-            this.i18n = module.i18n;
-            if (this.i18n) {
-                if (!this.i18n.currentLocale || this.i18n.currentLocale === 'en') {
-                    await this.i18n.init();
-                }
-
-                // Keep the protected admin surface consistent with its Russian copy.
-                // This is intentionally local to the page and does not persist a global preference.
-                if (this.currentPage === 'admin') {
-                    this.i18n.currentLocale = 'ru';
-                }
-            }
-        } catch (e) {
-            console.warn('Navigation: i18n module not loaded', e);
-        }
+        const [, i18n] = await Promise.all([
+            this.loadFirstPaintState(),
+            // Imported, because this file is a classic script and the language a module.
+            import('../i18n/I18n.js').then(async module => {
+                await module.i18n.init();
+                return module.i18n;
+            }).catch(error => console.warn('Navigation: i18n module not loaded', error))
+        ]);
+        this.i18n = i18n;
+        // Keep the protected admin surface consistent with its Russian copy.
+        // This is intentionally local to the page and does not persist a global preference.
+        if (i18n && this.currentPage === 'admin') i18n.currentLocale = 'ru';
 
         this.render();
         this.setupEventListeners();
         this.setupAuthListener();
         this.setupDisplayCacheListener();
-        this.setupNewsCount();
+        this.setupRowCounts();
         
         if (this.i18n) {
-            this.i18n.translatePage(); // Translate newly inserted navigation
+            this.i18n.translatePage(document.querySelector('.nav-header'));
         }
         if (this.currentPage !== 'admin') {
             void import('./WhatsNewDialog.js').then(module => module.showWhatsNew())
@@ -145,12 +138,16 @@ class Navigation {
                     'user',
                     'showGames',
                     'showAnimeRadio',
+                    'animeRadioSource',
+                    'animeRadioSound',
                     'mediaPlayerEnabled',
                     Navigation.MEDIA_PLAYER_SETUP_KEY
                 ]);
                 this.showGames = Boolean(result.showGames);
                 // The radio sits in the bar's flow, so it must be there from the first paint.
                 this.showRadio = Boolean(result.showAnimeRadio);
+                this.radioSource = result.animeRadioSource || 'anison';
+                this.radioSound = result.animeRadioSound || Navigation.RADIO_SOUND;
                 this.showDownloads = Navigation.isMediaPlayerSetUp(
                     result.mediaPlayerEnabled,
                     result[Navigation.MEDIA_PLAYER_SETUP_KEY]
@@ -234,11 +231,8 @@ class Navigation {
         if (newCache && this.user && newCache.uid === this.user.uid) {
             this.cachedUserDisplay = newCache;
             // Update UI without full re-render
-            const userAvatar = document.getElementById('navUserAvatar');
             const userName = document.getElementById('navUserName');
-            if (userAvatar && newCache.photoURL) {
-                userAvatar.src = newCache.photoURL;
-            }
+            this.showAvatar(newCache.displayName, newCache.photoURL);
             if (userName && newCache.displayName) {
                 userName.textContent = newCache.displayName;
             }
@@ -247,6 +241,14 @@ class Navigation {
     }
 
 
+
+    /** The account's photo or its letter. The one already shown stays, a letter after a photo that did not load too. */
+    showAvatar(name, photo) {
+        const avatar = Utils.avatarHtml(name, photo, 'nav-user-avatar');
+        const shown = document.querySelector('.nav-user-avatar');
+        if (shown && avatar !== this.avatar) shown.outerHTML = avatar;
+        this.avatar = avatar;
+    }
 
     /**
      * Get the absolute URL for a page
@@ -299,7 +301,7 @@ class Navigation {
         // Everything in the bar sits where the account block leaves room, so it
         // paints in its final shape, as far as anything known so far can tell.
         const cachedName = this.cachedUserDisplay?.displayName || 'User';
-        const cachedAvatar = this.cachedUserDisplay?.photoURL || chrome.runtime.getURL('src/shared/assets/icons/app/icon48.png');
+        this.avatar = Utils.avatarHtml(cachedName, this.cachedUserDisplay?.photoURL, 'nav-user-avatar');
         const isSignedIn = !!this.cachedUserDisplay;
         // The seasonal mark is a declared logo: SeasonalThemeService swaps it when the season changes.
         const seasonId = window.SeasonalThemeService?.getActiveDecor?.()?.id || '';
@@ -378,6 +380,7 @@ class Navigation {
                             <a href="${this.getPageUrl('calendar')}" class="nav-link" data-page="calendar">
                                 <span class="nav-icon">${this.icon('CALENDAR')}</span>
                                 <span data-i18n="navbar.calendar">Календарь</span>
+                                <span class="nav-mine-count" data-calendar-count data-i18n="[title]navbar.calendar_today" hidden></span>
                             </a>
                             <a href="${this.getPageUrl('downloads')}" class="nav-link" data-page="downloads" id="navMenuDownloads" style="display: ${this.showDownloads ? 'flex' : 'none'};">
                                 <span class="nav-icon">${this.icon('DOWNLOADS')}</span>
@@ -398,11 +401,11 @@ class Navigation {
                             <span class="nav-icon">${this.icon('SEARCH')}</span>
                         </button>
                         <div class="nav-search-input-wrapper" id="navSearchInputWrapper">
-                            <input type="text" class="nav-search-input" id="navSearchInput" data-i18n="navbar.search_placeholder" placeholder="Search movies...">
+                            <input type="text" class="nav-search-input" id="navSearchInput" data-i18n="navbar.search_placeholder" placeholder="Search movies">
                         </div>
 
-                        <!-- «Моё»: bookmarks, calendar and downloads in one menu. Their counts sit by
-                             their rows; the button shows one dot while any of them has something new. -->
+                        <!-- «Моё»: bookmarks, calendar and downloads in one menu. What comes out today is
+                             counted by «Календарь» (refreshCalendarCount), with one dot on the button. -->
                         <div class="nav-group nav-group--mine">
                             <div class="nav-mine">
                                 <button type="button" class="nav-link nav-mine-toggle" id="navMineBtn" aria-expanded="false" aria-controls="navMineMenu">
@@ -415,18 +418,16 @@ class Navigation {
                                     <a href="${this.getPageUrl('bookmarks')}" class="nav-dropdown-item" id="navBookmarksBtn" data-page="bookmarks">
                                         <span class="nav-dropdown-icon">${this.icon('BOOKMARK')}</span>
                                         <span data-i18n="bookmarks.title">Закладки</span>
-                                        <span class="nav-mine-count" data-mine-count="bookmarks" hidden></span>
                                     </a>
                                     <a href="${this.getPageUrl('calendar')}" class="nav-dropdown-item" id="navCalendarBtn" data-page="calendar">
                                         <span class="nav-dropdown-icon">${this.icon('CALENDAR')}</span>
                                         <span data-i18n="navbar.calendar">Календарь</span>
-                                        <span class="nav-mine-count" data-mine-count="calendar" hidden></span>
+                                        <span class="nav-mine-count" data-calendar-count data-i18n="[title]navbar.calendar_today" hidden></span>
                                     </a>
                                     <!-- Downloads: only once MediaPlayer is connected in Settings -->
                                     <a href="${this.getPageUrl('downloads')}" class="nav-dropdown-item" id="navDownloadsBtn" data-page="downloads" style="display: ${this.showDownloads ? 'flex' : 'none'};">
                                         <span class="nav-dropdown-icon">${this.icon('DOWNLOADS')}</span>
                                         <span data-i18n="navbar.downloads">Загрузки</span>
-                                        <span class="nav-mine-count" data-mine-count="downloads" hidden></span>
                                     </a>
                                 </div>
                             </div>
@@ -444,7 +445,7 @@ class Navigation {
                                     <div class="nav-radio-meta" id="radioMeta">
                                         <img class="nav-radio-poster" id="radioPoster" alt="" style="display:none;">
                                         <div class="nav-radio-meta-text">
-                                            <span class="nav-radio-track" id="radioTrackName">Anime Radio</span>
+                                            <span class="nav-radio-track" id="radioTrackName"></span>
                                             <span class="nav-radio-duration" id="radioDuration"></span>
                                         </div>
                                     </div>
@@ -454,14 +455,13 @@ class Navigation {
                                             <button type="button" class="nav-radio-btn" id="radioStopBtn" aria-label="${this.i18n?.get('navbar.radio_stop') || 'Остановить'}" title="${this.i18n?.get('navbar.radio_stop') || 'Остановить'}" style="display:none;"><svg data-icon="STOP" aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M6.5 4H13.5A2.5 2.5 0 0 1 16 6.5V13.5A2.5 2.5 0 0 1 13.5 16H6.5A2.5 2.5 0 0 1 4 13.5V6.5A2.5 2.5 0 0 1 6.5 4Z"/></svg></button>
                                         </span>
                                         <span id="volumeControl" class="nav-radio-volume">
-                                            <span id="volumeIcon"><svg data-icon="VOLUME_HIGH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg></span>
-                                            <input type="range" id="volumeSlider" class="nav-radio-slider" aria-label="${this.i18n?.get('navbar.radio_volume') || 'Громкость'}"
-                                                min="0" max="1" step="0.05" value="0.8">
+                                            <button type="button" id="volumeIcon"></button>
+                                            <input type="range" id="volumeSlider" class="range" min="0" max="1" step="0.05" aria-label="${this.i18n?.get('navbar.radio_volume') || 'Громкость'}">
                                         </span>
                                     </div>
-                                    <div class="nav-radio-sources" role="group" aria-label="${this.i18n?.get('navbar.radio_station') || 'Станция'}">
-                                        <button type="button" class="nav-radio-source" aria-pressed="false" data-radio-source="anison">Anison FM</button>
-                                        <button type="button" class="nav-radio-source" aria-pressed="false" data-radio-source="radionami">Radio Nami</button>
+                                    <div class="segmented segmented--fill nav-radio-sources" role="group" aria-label="${this.i18n?.get('navbar.radio_station') || 'Станция'}">
+                                        <button type="button" aria-pressed="false" data-radio-source="anison">Anison FM</button>
+                                        <button type="button" aria-pressed="false" data-radio-source="radionami">Radio Nami</button>
                                     </div>
                                 </div>
                             </div>
@@ -477,7 +477,7 @@ class Navigation {
                         <!-- User Profile Dropdown -->
                         <div class="nav-user-profile" id="navUserProfile" style="display: ${isSignedIn ? 'block' : 'none'};">
                             <button type="button" class="nav-user-trigger" id="navUserTrigger" aria-controls="navUserDropdown" aria-expanded="false">
-                                <span class="nav-user-avatar-wrap"><img src="${cachedAvatar}" alt="User" class="nav-user-avatar" id="navUserAvatar"><span class="nav-rank-frame" id="navRankFrame" hidden></span></span>
+                                <span class="nav-user-avatar-wrap">${this.avatar}<span class="nav-rank-frame" id="navRankFrame" hidden></span></span>
                                 <span class="nav-user-name" id="navUserName">${this.escapeHtml(cachedName)}</span>
                                 <span class="nav-dropdown-arrow">${this.icon('CHEVRON_DOWN')}</span>
                             </button>
@@ -501,7 +501,11 @@ class Navigation {
                                     <span class="nav-dropdown-icon">${this.icon('ADMIN')}</span>
                                     <span data-i18n="navbar.admin_panel">Admin Panel</span>
                                 </a>
-                                <div class="nav-theme" role="radiogroup" aria-label="${this.i18n?.get('navbar.theme') || 'Тема'}">
+                                <button type="button" class="nav-dropdown-item" id="navDropdownReport">
+                                    <span class="nav-dropdown-icon">${this.icon('MESSAGE')}</span>
+                                    <span data-i18n="report.title">Report a problem</span>
+                                </button>
+                                <div class="segmented segmented--fill nav-theme" role="radiogroup" aria-label="${this.i18n?.get('navbar.theme') || 'Тема'}">
                                     ${this.themeOption('dark', 'MOON', 'Тёмная')}
                                     ${this.themeOption('light', 'SUN', 'Светлая')}
                                     ${this.themeOption('auto', 'SYSTEM', 'Как в системе')}
@@ -563,20 +567,6 @@ class Navigation {
             });
         }
 
-        // Navigation links
-        const navLinks = document.querySelectorAll('.nav-link');
-        navLinks.forEach(link => {
-            link.addEventListener('mousedown', (e) => {
-                // If it's not a left click, let the browser handle it (e.g. middle click for new tab)
-                if (e.button !== 0) return;
-                
-                const page = link.dataset.page;
-                if (!page) return;
-                e.preventDefault();
-                this.navigateToPage(page);
-            });
-        });
-
         // «Итоги YYYY» in the account menu: a plain click opens the story on this page; the
         // link itself (the profile with `?yearReview=open`) is for a new tab.
         document.getElementById('navDropdownYearReview')?.addEventListener('click', (e) => {
@@ -586,64 +576,17 @@ class Navigation {
             void this.openYearReviewHere(document.getElementById('navUserTrigger'));
         });
 
-        // Logo click - go to popup/home
-        const navLogo = document.getElementById('navLogo');
-        if (navLogo) {
-            navLogo.addEventListener('mousedown', (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                this.navigateToPage('home');
-            });
-        }
-
         // User dropdown functionality
         this.setupUserDropdown();
 
         // Sign In button
-        const signInBtn = document.getElementById('navSignInBtn');
-        if (signInBtn) {
-            signInBtn.addEventListener('mousedown', (e) => {
-                if (e.button !== 0) return;
-                this.handleSignIn();
-            });
-        }
+        document.getElementById('navSignInBtn')?.addEventListener('click', () => this.handleSignIn());
 
         // Search toggle functionality
         this.setupSearchToggle();
 
         // Radio player
         this.setupRadioPlayer();
-
-        // Bookmarks button functionality
-        const bookmarksBtn = document.getElementById('navBookmarksBtn');
-        if (bookmarksBtn) {
-            bookmarksBtn.addEventListener('mousedown', (e) => {
-                if (e.button !== 0) return;
-                // console.log('Bookmarks button clicked');
-                e.preventDefault();
-                this.navigateToPage('bookmarks');
-            });
-        } else {
-            console.error('Bookmarks button not found in DOM during setup');
-        }
-
-        const calendarBtn = document.getElementById('navCalendarBtn');
-        if (calendarBtn) {
-            calendarBtn.addEventListener('mousedown', (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                this.navigateToPage('calendar');
-            });
-        }
-
-        const downloadsBtn = document.getElementById('navDownloadsBtn');
-        if (downloadsBtn) {
-            downloadsBtn.addEventListener('mousedown', (e) => {
-                if (e.button !== 0) return;
-                e.preventDefault();
-                this.navigateToPage('downloads');
-            });
-        }
 
         this.setupMoreMenu();
         this.setupMineMenu();
@@ -803,7 +746,6 @@ class Navigation {
     setupUserDropdown() {
         const userTrigger = document.getElementById('navUserTrigger');
         const userDropdown = document.getElementById('navUserDropdown');
-        const dropdownSettings = document.getElementById('navDropdownSettings');
         const dropdownLogout = document.getElementById('navDropdownLogout');
 
         if (userTrigger && userDropdown) {
@@ -833,37 +775,10 @@ class Navigation {
 
             this.showYearReviewEntry();
 
-            // Settings dropdown item (View Profile)
-            if (dropdownSettings) {
-                dropdownSettings.addEventListener('mousedown', (e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    this.closeAllDropdowns();
-                    this.navigateToPage('profile');
-                });
-            }
-
-            // Settings page dropdown item
-            const dropdownSettingsPage = document.getElementById('navDropdownSettingsPage');
-            if (dropdownSettingsPage) {
-                dropdownSettingsPage.addEventListener('mousedown', (e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    this.closeAllDropdowns();
-                    this.navigateToPage('settings');
-                });
-            }
-
-            // Admin Panel dropdown item
-            const dropdownAdmin = document.getElementById('navDropdownAdmin');
-            if (dropdownAdmin) {
-                dropdownAdmin.addEventListener('mousedown', (e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    this.closeAllDropdowns();
-                    this.navigateToPage('admin');
-                });
-            }
+            // The links open their pages themselves; with Ctrl the page stays, without its menu.
+            userDropdown.addEventListener('click', (e) => {
+                if (e.target.closest('a')) this.closeUserDropdown();
+            });
 
             const themeRadios = [...(userDropdown.querySelectorAll?.('input[name="navTheme"]') ?? [])];
             if (window.ThemeService && themeRadios.length) {
@@ -875,6 +790,13 @@ class Navigation {
                 window.ThemeService.subscribe(showTheme);
                 themeRadios.forEach(radio => radio.addEventListener('change', () => window.ThemeService.applyTheme(radio.value)));
             }
+
+            document.getElementById('navDropdownReport')?.addEventListener('click', () => {
+                this.closeAllDropdowns();
+                // The window gives the focus back to what had it, and the menu is closed by then.
+                userTrigger.focus({ preventScroll: true });
+                this.openReport();
+            });
 
             // Logout dropdown item
             if (dropdownLogout) {
@@ -998,365 +920,182 @@ class Navigation {
         }
     }
 
-    async setupRadioPlayer() {
+    /**
+     * The radio's panel. The player itself lives in the offscreen page and tells every open page about its
+     * first sound, a stop and a failure (ANIME_RADIO_CHANGED); a press shows here at once.
+     */
+    setupRadioPlayer() {
         const playBtn = document.getElementById('radioPlayBtn');
         const stopBtn = document.getElementById('radioStopBtn');
-        const volumeSlider = document.getElementById('volumeSlider');
-        const volumeIcon = document.getElementById('volumeIcon');
-        const trackNameEl = document.getElementById('radioTrackName');
-        const durationEl = document.getElementById('radioDuration');
-        const posterEl = document.getElementById('radioPoster');
+        const slider = document.getElementById('volumeSlider');
+        const speaker = document.getElementById('volumeIcon');
+        const track = document.getElementById('radioTrackName');
+        const duration = document.getElementById('radioDuration');
+        const poster = document.getElementById('radioPoster');
 
         // A second Navigation on the page must not send every command twice.
-        if (!playBtn || !stopBtn || playBtn.dataset.listenerAttached === 'true') return;
+        if (!playBtn || playBtn.dataset.listenerAttached === 'true') return;
         playBtn.dataset.listenerAttached = 'true';
 
-        // Check visibility setting
-        const radioBlock = document.getElementById('navigationLeft');
-        if (radioBlock) {
-            chrome.storage.local.get('showAnimeRadio', (data) => {
-                radioBlock.style.display = (data?.showAnimeRadio ?? false) ? 'flex' : 'none';
-            });
-        }
-
-        // Stream URL resolver (fresh cache-buster per play for Anison.FM)
-        const getStreamUrl = (source) => (source === 'radionami'
-            ? 'https://relay.radionami.com/any-anime.ru'
-            : `https://pool.anison.fm/AniSonFM(320)?nocache=${Date.now()}`);
-
-        // Read selected source
-        let currentSource = 'anison';
-        try {
-            const data = await new Promise(resolve => {
-                chrome.storage.local.get('animeRadioSource', resolve);
-            });
-            currentSource = data.animeRadioSource || 'anison';
-        } catch { /* default */ }
-
-        // The station choice in the player: the same setting as in Settings. The background
-        // switches the stream when it changes; the listener below updates this player.
+        const stations = { anison: 'Anison.FM', radionami: 'Radio Nami' };
         const sourceButtons = [...document.querySelectorAll('[data-radio-source]')];
-        const showSource = () => sourceButtons.forEach(button => {
-            button.setAttribute('aria-pressed', String(button.dataset.radioSource === currentSource));
+        const text = (key, fallback) => this.i18n?.get(`navbar.${key}`) || fallback;
+        const send = async (type, data) => {
+            try {
+                return await chrome.runtime.sendMessage({ type, ...data });
+            } catch {
+                return null;
+            }
+        };
+
+        // 'connecting' lasts from the press to the first sound; 'failed' is stopped, with the reason.
+        let state = 'stopped';
+        let turn = 0;
+        const isOn = () => state === 'connecting' || state === 'playing';
+
+        // --- What Anison.FM plays: asked every 10 s, the time left counted down in between ---
+        let timers = [];
+        let left = 0;
+        const showLeft = () => {
+            duration.textContent = left > 0 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : '';
+        };
+        const askTrack = async () => {
+            // A tab that nobody sees asks when it is shown again.
+            if (document.hidden) return;
+            const meta = await send('RADIO_GET_METADATA');
+            if (!meta || meta.error || state !== 'playing' || this.radioSource !== 'anison') return;
+            track.textContent = meta.animeName ? `${meta.animeName} — ${meta.trackTitle}` : meta.trackTitle || stations.anison;
+            track.title = track.textContent;
+            // "2:40" or "1:02:40"
+            left = (meta.duration || '').split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+            showLeft();
+            if (meta.posterUrl) {
+                poster.src = meta.posterUrl;
+                poster.style.display = 'block';
+            }
+        };
+        const stopFollowing = () => {
+            timers.forEach(timer => clearInterval(timer));
+            timers = [];
+        };
+        const follow = () => {
+            askTrack();
+            timers = [setInterval(askTrack, 10_000), setInterval(() => {
+                // A track of unknown length waits for the regular poll.
+                if (!(left > 0)) return;
+                left -= 1;
+                showLeft();
+                if (left === 0) askTrack();
+            }, 1000)];
+        };
+        this._stopRadioPolling = stopFollowing;
+
+        const show = next => {
+            const hadFocus = document.activeElement === playBtn || document.activeElement === stopBtn;
+            state = next;
+            turn += 1;
+            playBtn.style.display = isOn() ? 'none' : 'inline-flex';
+            stopBtn.style.display = isOn() ? 'inline-flex' : 'none';
+            if (hadFocus) (isOn() ? stopBtn : playBtn).focus();
+            // While it plays, the bar's button shows moving bars instead of the headphones.
+            document.getElementById('navigationLeft')?.classList.toggle('is-playing', next === 'playing');
+            sourceButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.radioSource === this.radioSource)));
+
+            stopFollowing();
+            track.textContent = {
+                connecting: text('radio_connecting', 'Подключаемся…'),
+                failed: text('radio_failed', 'Станция не отвечает')
+            }[next] || stations[this.radioSource];
+            track.title = '';
+            if (next === 'failed') track.setAttribute('role', 'alert');
+            else track.removeAttribute('role');
+            duration.textContent = '';
+            poster.style.display = 'none';
+            if (next === 'playing' && this.radioSource === 'anison') follow();
+        };
+
+        // Started or stopped by another tab, before this page or while it was hidden.
+        const readState = async () => {
+            if (!this.showRadio) return;
+            const asked = turn;
+            const answer = await send('RADIO_GET_STATE');
+            if (!answer || turn !== asked) return;
+            if (Boolean(answer.isPlaying) !== isOn()) show(answer.isPlaying ? 'playing' : 'stopped');
+            else if (timers.length) askTrack();
+        };
+
+        playBtn.addEventListener('click', async () => {
+            show('connecting');
+            const asked = turn;
+            const answer = await send('RADIO_PLAY', this.radioSound);
+            if (!answer?.success && turn === asked) show('failed');
         });
-        showSource();
+        stopBtn.addEventListener('click', () => {
+            show('stopped');
+            send('RADIO_STOP');
+        });
+        // The same setting as in Settings: the background changes the stream, the listener below this player.
         sourceButtons.forEach(button => button.addEventListener('click', () => {
-            const source = button.dataset.radioSource;
-            if (source === currentSource) return;
-            chrome.storage.local.set({ animeRadioSource: source });
+            if (button.dataset.radioSource !== this.radioSource) chrome.storage.local.set({ animeRadioSource: button.dataset.radioSource });
         }));
 
-        // Helper to send commands to the offscreen radio via background
-        const radioCmd = (type, data = {}) => {
-            return chrome.runtime.sendMessage({ type, ...data });
+        const showSound = (volume = this.radioSound.isMuted ? 0 : this.radioSound.volume) => {
+            const label = volume ? text('radio_mute', 'Выключить звук') : text('radio_unmute', 'Включить звук');
+            slider.value = volume;
+            slider.setAttribute('aria-valuetext', `${Math.round(volume * 100)}%`);
+            slider.style.setProperty('--range-fill', `${volume * 100}%`);
+            speaker.innerHTML = this.icon(!volume ? 'VOLUME_MUTE' : volume < 0.5 ? 'VOLUME_LOW' : 'VOLUME_HIGH');
+            speaker.title = label;
+            speaker.setAttribute('aria-label', label);
         };
+        const keepSound = sound => {
+            this.radioSound = sound;
+            showSound();
+            send('RADIO_SET_SOUND', sound);
+            chrome.storage.local.set({ animeRadioSound: sound });
+        };
+        slider.addEventListener('input', () => {
+            const volume = Number(slider.value);
+            showSound(volume);
+            send('RADIO_SET_SOUND', { volume, isMuted: !volume });
+        });
+        // Let go at the very bottom it is muted, and the speaker brings back the volume from before.
+        slider.addEventListener('change', () => {
+            const volume = Number(slider.value);
+            keepSound(volume ? { volume, isMuted: false } : { ...this.radioSound, isMuted: true });
+        });
+        speaker.addEventListener('click', () => keepSound({ ...this.radioSound, isMuted: !this.radioSound.isMuted }));
 
-        // Listen for storage changes to update UI dynamically
+        chrome.runtime.onMessage.addListener(message => {
+            if (message?.type !== 'ANIME_RADIO_CHANGED') return;
+            if (message.hasFailed) show('failed');
+            else if (!message.isPlaying) show('stopped');
+            else if (state !== 'playing') show('playing');
+        });
         chrome.storage.onChanged.addListener((changes, area) => {
-            if (area === 'local' && changes.animeRadioSource) {
-                const newSource = changes.animeRadioSource.newValue;
-                if (newSource && newSource !== currentSource) {
-                    currentSource = newSource;
-                    showSource();
-                    if (currentSource === 'radionami') {
-                        if (trackNameEl) trackNameEl.textContent = 'Radio Nami';
-                        if (posterEl) posterEl.style.display = 'none';
-                        if (durationEl) durationEl.textContent = '';
-                        stopMetaPolling();
-                    } else if (currentSource === 'anison') {
-                        if (trackNameEl) trackNameEl.textContent = 'Anison.FM';
-                        radioCmd('RADIO_GET_STATE').then(state => {
-                            if (state && state.isPlaying) {
-                                startMetaPolling();
-                            }
-                        }).catch(() => {});
-                    }
-                }
+            if (area !== 'local') return;
+            if (changes.animeRadioSound) {
+                this.radioSound = changes.animeRadioSound.newValue || Navigation.RADIO_SOUND;
+                showSound();
+            }
+            const next = changes.animeRadioSource?.newValue;
+            if (next && next !== this.radioSource) {
+                this.radioSource = next;
+                show(isOn() ? 'connecting' : 'stopped');
             }
         });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) readState(); });
 
-        const updateVolumeIcon = (vol) => {
-            if (!volumeIcon) return;
-            if (vol == 0) volumeIcon.innerHTML = `<svg data-icon="VOLUME_MUTE" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.8L18 12.2M18 7.8L13.6 12.2"/></svg>`;
-            else if (vol < 0.5) volumeIcon.innerHTML = `<svg data-icon="VOLUME_LOW" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6"/></svg>`;
-            else volumeIcon.innerHTML = `<svg data-icon="VOLUME_HIGH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M2 8A1 1 0 0 1 3 7H5.4L9.3 3.4A1 1 0 0 1 11 4.1V15.9A1 1 0 0 1 9.3 16.6L5.4 13H3A1 1 0 0 1 2 12Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.6 7.4A3.8 3.8 0 0 1 13.6 12.6M15.8 4.6A7.6 7.6 0 0 1 15.8 15.4"/></svg>`;
-        };
-
-        // --- Metadata display for Anison.FM ---
-        let metaInterval = null;
-        let countdownInterval = null;
-        let remainingSeconds = 0;
-
-        const formatTime = (totalSec) => {
-            if (totalSec <= 0) return '';
-            const m = Math.floor(totalSec / 60);
-            const s = totalSec % 60;
-            return `${m}:${s.toString().padStart(2, '0')}`;
-        };
-
-        const parseDuration = (str) => {
-            // "2:40" → 160 seconds
-            if (!str) return 0;
-            const parts = str.split(':').map(Number);
-            if (parts.length === 2) return parts[0] * 60 + parts[1];
-            if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-            return 0;
-        };
-
-        const startCountdown = () => {
-            stopCountdown();
-            countdownInterval = setInterval(() => {
-                if (remainingSeconds > 0) {
-                    remainingSeconds--;
-                    if (durationEl) durationEl.textContent = formatTime(remainingSeconds);
-                } else {
-                    // Time's up — fetch fresh metadata
-                    updateMetadata();
-                }
-            }, 1000);
-        };
-
-        const stopCountdown = () => {
-            if (countdownInterval) {
-                clearInterval(countdownInterval);
-                countdownInterval = null;
-            }
-        };
-
-        const updateMetadata = async () => {
-            if (currentSource !== 'anison') return;
-            try {
-                const meta = await radioCmd('RADIO_GET_METADATA');
-                if (meta && !meta.error) {
-                    const fullName = meta.animeName
-                        ? `${meta.animeName} — ${meta.trackTitle}`
-                        : (meta.trackTitle || 'Anison.FM');
-                    if (trackNameEl) {
-                        trackNameEl.textContent = fullName;
-                        trackNameEl.title = fullName; // tooltip on hover
-                    }
-                    // Sync countdown from server
-                    remainingSeconds = parseDuration(meta.duration);
-                    if (durationEl) durationEl.textContent = formatTime(remainingSeconds);
-
-                    if (posterEl && meta.posterUrl) {
-                        posterEl.src = meta.posterUrl;
-                        posterEl.style.display = 'block';
-                    }
-                }
-            } catch {
-                // Metadata fetch failed, not critical
-            }
-        };
-
-        const startMetaPolling = () => {
-            if (currentSource !== 'anison') return;
-            stopMetaPolling();
-            updateMetadata();
-            metaInterval = setInterval(updateMetadata, 10000);
-            startCountdown();
-        };
-
-        const stopMetaPolling = () => {
-            if (metaInterval) {
-                clearInterval(metaInterval);
-                metaInterval = null;
-            }
-            stopCountdown();
-        };
-        this._stopRadioPolling = stopMetaPolling;
-
-        // While it plays, the bar's button shows moving bars instead of the headphones.
-        const setPlaying = (playing) => {
-            radioBlock?.classList.toggle('is-playing', playing);
-        };
-
-        // Set default label based on source
-        if (currentSource === 'radionami') {
-            if (trackNameEl) trackNameEl.textContent = 'Radio Nami';
-            if (posterEl) posterEl.style.display = 'none';
-            if (durationEl) durationEl.textContent = '';
-        }
-
-        // Restore UI from offscreen state
-        try {
-            const state = await radioCmd('RADIO_GET_STATE');
-            if (state && !state.error) {
-                if (state.isPlaying) {
-                    playBtn.style.display = 'none';
-                    stopBtn.style.display = 'inline-flex';
-                    setPlaying(true);
-                    startMetaPolling();
-                }
-                if (volumeSlider) {
-                    volumeSlider.value = state.isMuted ? 0 : state.volume;
-                }
-                updateVolumeIcon(state.isMuted ? 0 : state.volume);
-            }
-        } catch {
-            // Offscreen not created yet — that's fine, defaults are used
-        }
-
-        playBtn.addEventListener('mousedown', () => {
-            radioCmd('RADIO_PLAY', { streamUrl: getStreamUrl(currentSource) });
-            playBtn.style.display = 'none';
-            stopBtn.style.display = 'inline-flex';
-            setPlaying(true);
-            startMetaPolling();
-        });
-
-        stopBtn.addEventListener('mousedown', () => {
-            radioCmd('RADIO_STOP');
-            stopBtn.style.display = 'none';
-            playBtn.style.display = 'inline-flex';
-            setPlaying(false);
-            stopMetaPolling();
-            if (currentSource === 'anison') {
-                if (trackNameEl) trackNameEl.textContent = 'Anison.FM';
-            } else {
-                if (trackNameEl) trackNameEl.textContent = 'Radio Nami';
-            }
-            if (durationEl) durationEl.textContent = '';
-        });
-
-        // Volume control
-        if (volumeSlider && volumeIcon) {
-            volumeSlider.addEventListener('input', (e) => {
-                const vol = parseFloat(e.target.value);
-                radioCmd('RADIO_SET_VOLUME', { volume: vol });
-                if (vol > 0) radioCmd('RADIO_SET_MUTED', { muted: false });
-                updateVolumeIcon(vol);
-            });
-
-            // Toggle mute on icon click
-            volumeIcon.addEventListener('mousedown', async () => {
-                try {
-                    const state = await radioCmd('RADIO_GET_STATE');
-                    const newMuted = !state.isMuted;
-                    radioCmd('RADIO_SET_MUTED', { muted: newMuted });
-                    if (newMuted) {
-                        updateVolumeIcon(0);
-                        volumeSlider.value = 0;
-                    } else {
-                        updateVolumeIcon(state.volume);
-                        volumeSlider.value = state.volume;
-                    }
-                } catch (e) {
-                    console.warn('Radio mute toggle error:', e);
-                }
-            });
-            volumeIcon.style.cursor = 'var(--cursor-pointer, pointer)';
-        }
+        show('stopped');
+        showSound();
+        readState();
     }
-
-
-
-
 
     escapeHtml(text) {
         // Quote-safe: the result also goes into attribute values. Utils is not loaded on every page.
         if (typeof Utils !== 'undefined' && Utils.escapeHtml) return Utils.escapeHtml(text);
         if (text === null || text === undefined) return '';
         return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-    }
-
-    async updateCounts() {
-        await Promise.all([
-            this.updateWatchlistCount(),
-            this.updateFavoritesCount(),
-            this.updateWatchingCount()
-        ]);
-    }
-
-
-    async updateWatchingCount() {
-        try {
-            if (typeof firebaseManager === 'undefined') {
-                return;
-            }
-
-            const countElement = document.getElementById('watchingCount');
-            if (!countElement) return;
-
-            const user = firebaseManager.getCurrentUser();
-            if (!user) {
-                countElement.textContent = '(0)';
-                return;
-            }
-
-            const watchingService = firebaseManager.getWatchingService();
-            if (watchingService) {
-                const count = await watchingService.getWatchingCount(user.uid);
-                if (countElement) {
-                    countElement.textContent = `(${count})`;
-                }
-            }
-        } catch (error) {
-            console.error('Error updating watching count:', error);
-        }
-    }
-
-    async updateWatchlistCount() {
-        try {
-            if (typeof firebaseManager === 'undefined') {
-                return;
-            }
-
-            const countElement = document.getElementById('watchlistCount');
-            if (!countElement) return;
-
-            const user = firebaseManager.getCurrentUser();
-            if (!user) {
-                countElement.textContent = '(0)';
-                return;
-            }
-
-            // check if service is available before calling
-            try {
-                const watchlistService = firebaseManager.getWatchlistService();
-                if (watchlistService) {
-                    const count = await watchlistService.getWatchlistCount(user.uid);
-                    if (countElement) {
-                        countElement.textContent = `(${count})`;
-                    }
-                }
-            } catch (e) {
-                console.warn('WatchlistService not available:', e.message);
-            }
-        } catch (error) {
-            console.error('Error updating watchlist count:', error);
-        }
-    }
-
-    async updateFavoritesCount() {
-        try {
-            if (typeof firebaseManager === 'undefined') {
-                return;
-            }
-
-            const countElement = document.getElementById('favoritesCount');
-            if (!countElement) return;
-
-            const user = firebaseManager.getCurrentUser();
-            if (!user) {
-                const countElement = document.getElementById('favoritesCount');
-                if (countElement) {
-                    countElement.textContent = '(0)';
-                }
-                return;
-            }
-
-            const favoriteService = firebaseManager.getFavoriteService();
-            if (favoriteService) {
-                const count = await favoriteService.getFavoritesCount(user.uid);
-                const countElement = document.getElementById('favoritesCount');
-                if (countElement) {
-                    countElement.textContent = `(${count})`;
-                }
-            }
-        } catch (error) {
-            console.error('Error updating favorites count:', error);
-        }
     }
 
     setupAuthListener() {
@@ -1538,9 +1277,9 @@ class Navigation {
     }
 
     /**
-     * News from the networked games (Battleship, chess) on every page but the
-     * game's own. Only with mini-games switched on: each holds one listener on
-     * the player's own document, so nobody who never plays pays for it.
+     * News from the networked games (Battleship, chess); a game's own page says
+     * what it already shows. Only with mini-games switched on: each holds one
+     * listener on the player's own document, so nobody who never plays pays for it.
      * @param {Object} user - Firebase user
      */
     startGameNotifiers(user) {
@@ -1553,9 +1292,8 @@ class Navigation {
 
     startGameNotifier(entry, user) {
         const uid = user?.uid;
-        const onGamePage = typeof location !== 'undefined' && location.pathname.includes(entry.pagePath);
         const state = this.gameNotifierState(entry);
-        if (!uid || !this.showGames || onGamePage) {
+        if (!uid || !this.showGames) {
             this.stopGameNotifier(entry);
             return;
         }
@@ -1596,6 +1334,12 @@ class Navigation {
     }
 
     async updateUserDisplay(user) {
+        if (user && this.authModal) {
+            // The window that is signing this account in checks it first and then reports itself.
+            if (this.authModal.isLoading) return;
+            // Signed in on another page while the window was open here.
+            this.closeAuthModal();
+        }
         // Prevent multiple simultaneous updates (race condition protection)
         if (this._updateInProgress) {
             // Another account, or none, corrects the one running: it must not be lost.
@@ -1610,7 +1354,6 @@ class Navigation {
             // The rank frame belongs to one account: re-check it whenever the user changes.
             chrome.storage?.local?.get(['navRankFrame']).then(result => this.applyRankFrame(result?.navRankFrame)).catch(() => {});
             const userProfile = document.getElementById('navUserProfile');
-            const userAvatar = document.getElementById('navUserAvatar');
             const userName = document.getElementById('navUserName');
             const signInBtn = document.getElementById('navSignInBtn');
             const guestSettingsBtn = document.getElementById('navGuestSettingsBtn');
@@ -1673,6 +1416,8 @@ class Navigation {
                             if (profile.photoURL) {
                                 photoURL = profile.photoURL;
                             }
+                        } else {
+                            this.leaveWithoutProfile(user, userService).catch(() => {});
                         }
                     } catch (error) {
                         console.error('Error loading user profile for display:', error);
@@ -1681,27 +1426,14 @@ class Navigation {
 
                 userName.textContent = displayText;
                 
-                // Determine final avatar URL
-                let finalAvatarUrl;
-                if (photoURL) {
-                    finalAvatarUrl = photoURL;
-                } else if (user.photoURL) {
-                    finalAvatarUrl = user.photoURL;
-                } else {
-                    // Use default avatar if no photo
-                    finalAvatarUrl = chrome.runtime.getURL('src/shared/assets/icons/app/icon48.png');
-                }
-                
-                if (userAvatar) {
-                    userAvatar.src = finalAvatarUrl;
-                }
+                this.showAvatar(displayText, photoURL);
 
                 // Save to display cache for instant loading on next page visit
                 try {
                     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
                         const cacheData = {
                             displayName: displayText,
-                            photoURL: finalAvatarUrl,
+                            photoURL,
                             uid: user.uid
                         };
                         await chrome.storage.local.set({
@@ -1734,9 +1466,6 @@ class Navigation {
                     }
                 }
 
-                // Update watchlist and favorites counts when user is logged in
-                this.updateWatchlistCount();
-                this.updateFavoritesCount();
                 void this.refreshYearReviewCue(user);
             } else {
                 this.stopGameNotifiers();
@@ -1746,16 +1475,6 @@ class Navigation {
                 if (userProfile) userProfile.style.display = 'none';
                 if (signInBtn) signInBtn.style.display = 'flex';
                 if (guestSettingsBtn) guestSettingsBtn.style.display = 'flex';
-                
-                // Reset watchlist and favorites counts
-                const watchlistCountElement = document.getElementById('watchlistCount');
-                if (watchlistCountElement) {
-                    watchlistCountElement.textContent = '(0)';
-                }
-                const favoritesCountElement = document.getElementById('favoritesCount');
-                if (favoritesCountElement) {
-                    favoritesCountElement.textContent = '(0)';
-                }
             }
         } finally {
             this._updateInProgress = false;
@@ -1763,6 +1482,16 @@ class Navigation {
             this._pendingUser = null;
             if (pending) this.updateUserDisplay(pending.user);
         }
+    }
+
+    /**
+     * An account without a profile can save nothing. It is asked to sign in again, which creates the profile
+     * and the request for approval. A newcomer who is signing in on another page has one in a moment.
+     */
+    async leaveWithoutProfile(user, userService) {
+        await new Promise(resolve => setTimeout(resolve, Navigation.PROFILE_WAIT_MS));
+        const profile = await userService.getUserProfile(user.uid, { throwOnError: true, force: true });
+        if (!profile && this.user?.uid === user.uid) await this.handleLogout();
     }
 
     /** Shows or hides the Downloads entry after MediaPlayer is connected or turned off. */
@@ -1779,7 +1508,6 @@ class Navigation {
         }
         const btn = document.getElementById('navDownloadsBtn');
         if (btn) btn.style.display = this.showDownloads ? 'flex' : 'none';
-        this.updateMineDot();
         const menuDownloads = document.getElementById('navMenuDownloads');
         if (menuDownloads) menuDownloads.style.display = this.showDownloads ? 'flex' : 'none';
         this.fitSections();
@@ -1899,17 +1627,6 @@ class Navigation {
 
     setupMoreMenu() {
         this.setupBarMenu('navMoreBtn', 'navMoreMenu', () => this.closeMoreMenu());
-        // Its rows are rebuilt by fitSections, so one handler on the menu opens them.
-        const moreMenu = document.getElementById('navMoreMenu');
-        if (!moreMenu || moreMenu.dataset.listenerAttached === 'true') return;
-        moreMenu.dataset.listenerAttached = 'true';
-        moreMenu.addEventListener('mousedown', (e) => {
-            const item = e.target.closest('[data-page]');
-            if (!item || e.button !== 0) return;
-            e.preventDefault();
-            this.closeMoreMenu();
-            this.navigateToPage(item.dataset.page);
-        });
     }
 
     setupMineMenu() {
@@ -1918,7 +1635,7 @@ class Navigation {
 
     /**
      * A button with its menu under it («Афиша», «Моё»): the click toggles it and closes the
-     * others, Escape and a click outside close it. Bound once: pages can create Navigation
+     * others, a chosen link, Escape and a click outside close it. Bound once: pages can create Navigation
      * twice, and a second handler would close what the first opened.
      */
     setupBarMenu(buttonId, menuId, close) {
@@ -1936,6 +1653,9 @@ class Navigation {
                 menu.inert = false;
                 button.setAttribute('aria-expanded', 'true');
             }
+        });
+        menu.addEventListener('click', (e) => {
+            if (e.target.closest('a')) close();
         });
         document.addEventListener('mousedown', (e) => {
             if (!button.contains(e.target) && !menu.contains(e.target)) close();
@@ -1965,31 +1685,25 @@ class Navigation {
         this.closeBarMenu('navMineBtn', 'navMineMenu');
     }
 
-    /**
-     * A count by a row of «Моё» (bookmarks, calendar or downloads); 0 or nothing hides it.
-     * The button shows one dot while any shown row has a count.
-     */
-    setMineCount(page, count) {
-        const slot = document.querySelector(`#navMineMenu [data-mine-count="${page}"]`);
-        if (!slot) return;
-        const value = Number(count) || 0;
-        slot.textContent = value > 0 ? String(value) : '';
-        slot.hidden = value <= 0;
-        this.updateMineDot();
-    }
-
-    /**
-     * «Новости» in «Афиша»: items newer than the last visit to the page, after the user's
-     * news settings, by the row (and its copy in the menu); one dot on «Афиша» while any.
-     */
-    setNewsCount(count) {
+    /** A count by a row (and its copy in the phone menu), 0 hides it; one dot on the menu's button. */
+    setRowCount(attribute, dotId, count) {
         const value = Math.max(0, Number(count) || 0);
-        document.querySelectorAll('[data-news-count]').forEach(slot => {
+        document.querySelectorAll(`[${attribute}]`).forEach(slot => {
             slot.textContent = value > 99 ? '99+' : value > 0 ? String(value) : '';
             slot.hidden = value <= 0;
         });
-        const dot = document.getElementById('navAfishaDot');
+        const dot = document.getElementById(dotId);
         if (dot) dot.hidden = value <= 0;
+    }
+
+    /** «Новости» in «Афиша»: items newer than the last visit to the page, after the user's news settings. */
+    setNewsCount(count) {
+        this.setRowCount('data-news-count', 'navAfishaDot', count);
+    }
+
+    /** «Календарь» in «Моё»: what comes out today from the user's lists. */
+    setCalendarCount(count) {
+        this.setRowCount('data-calendar-count', 'navMineDot', count);
     }
 
     /** NewsFeedService on pages that do not load it themselves (the news page does). */
@@ -2048,27 +1762,43 @@ class Navigation {
         }
     }
 
-    setupNewsCount() {
-        if (this._newsCountBound || this.currentPage === 'admin' || typeof chrome === 'undefined') return;
-        this._newsCountBound = true;
+    /**
+     * Counts today's films and episodes in the calendar's saved copy, without the network.
+     * Opening the Calendar clears the count for that day.
+     */
+    async refreshCalendarCount() {
+        try {
+            const { readCalendarEvents, toDateKey } = await import('../utils/CalendarProgress.js');
+            const today = toDateKey();
+            const { calendar_seen_day: seen } = await chrome.storage.local.get('calendar_seen_day');
+            if (this.currentPage === 'calendar' && seen !== today) await chrome.storage.local.set({ calendar_seen_day: today });
+            const user = typeof firebaseManager === 'undefined' ? null : firebaseManager?.getCurrentUser?.();
+            const isSeen = this.currentPage === 'calendar' || seen === today;
+            const events = isSeen ? [] : await readCalendarEvents({ userId: user?.uid });
+            this.setCalendarCount(events.filter(event => event.airDate === today).length);
+        } catch (error) {
+            console.warn('Navigation: calendar count unavailable', error?.message || error);
+        }
+    }
+
+    setupRowCounts() {
+        if (this._rowCountsBound || this.currentPage === 'admin' || typeof chrome === 'undefined') return;
+        this._rowCountsBound = true;
         const refresh = () => {
-            clearTimeout(this._newsCountTimer);
-            this._newsCountTimer = setTimeout(() => void this.refreshNewsCount(), 1500);
+            clearTimeout(this._rowCountsTimer);
+            this._rowCountsTimer = setTimeout(() => {
+                void this.refreshNewsCount();
+                void this.refreshCalendarCount();
+            }, 1500);
         };
         window.addEventListener('authStateChanged', refresh);
+        const sources = ['news_last_visit_v1', 'newsSettings', 'calendar_snapshot_v2', 'calendar_seen_day'];
         chrome.storage?.onChanged?.addListener?.((changes, area) => {
-            if (area === 'local' && (changes.news_last_visit_v1 || changes.newsSettings)) refresh();
+            if (area === 'local' && sources.some(key => changes[key])) refresh();
         });
         const manager = typeof firebaseManager === 'undefined' ? null : firebaseManager;
         if (manager?.waitForAuthReady) manager.waitForAuthReady(8000).then(refresh, refresh);
         else refresh();
-    }
-
-    updateMineDot() {
-        const dot = document.getElementById('navMineDot');
-        if (!dot) return;
-        const slots = [...document.querySelectorAll('#navMineMenu [data-mine-count]')];
-        dot.hidden = !slots.some(slot => !slot.hidden && slot.closest('a')?.style.display !== 'none');
     }
 
     /** The radio is one button in the bar; its player (track, play/stop, volume) opens under it. */
@@ -2108,37 +1838,20 @@ class Navigation {
         toggle.setAttribute('aria-expanded', 'false');
     }
 
-    navigateToPage(page) {
-        // console.log(`[Navigation] navigateToPage called with page: ${page}`);
-        
-        const url = this.getPageUrl(page);
-        if (!url || url === '#') {
-            console.warn(`[Navigation] No valid URL found for page: ${page}`);
-            return;
-        }
-
-        // Check if we're in popup context
-        if (window.location.pathname.includes('popup.html')) {
-            // console.log('[Navigation] Context: Popup, opening in new tab');
-            if (url && chrome.tabs) {
-                chrome.tabs.create({ url });
-            }
-            return;
-        }
-
-        // For extension pages, use simple navigation on same tab
-        // console.log('[Navigation] Context: Extension Page, navigating current tab');
-        window.location.href = url;
-    }
-
     themeOption(value, icon, fallback) {
         const label = this.i18n?.get(`navbar.theme_${value}`) || fallback;
-        return `<label class="nav-theme__option" title="${label}"><input type="radio" name="navTheme" value="${value}" aria-label="${label}"><span class="nav-dropdown-icon">${this.icon(icon)}</span></label>`;
+        return `<label title="${label}"><input type="radio" name="navTheme" value="${value}" aria-label="${label}"><span class="nav-dropdown-icon">${this.icon(icon)}</span></label>`;
     }
 
     /** Markup from the shared icon set; every page loads Icons.js before the header is built. */
     icon(name) {
         return (typeof Icons !== 'undefined' && Icons[name]) || '';
+    }
+
+    /** «Сообщить об ошибке», or about one review (ReportDialog.js). */
+    async openReport(review) {
+        const { openReport } = await import('./ReportDialog.js');
+        openReport(review);
     }
 
     /**
@@ -2152,11 +1865,7 @@ class Navigation {
             return;
         }
 
-        // Close any existing modal
-        if (this.authModal) {
-            this.authModal.destroy();
-            this.authModal = null;
-        }
+        this.closeAuthModal();
 
         // Lazy-inject full-page-auth.css
         if (!document.getElementById('fullPageAuthStyles')) {
@@ -2208,27 +1917,24 @@ class Navigation {
             title: authTitle,
             locale: authLocale,
             onAuthSuccess: async (user) => {
-                if (this.authModal) {
-                    this.authModal.destroy();
-                    this.authModal = null;
-                }
+                this.closeAuthModal();
                 await this.updateUserDisplay(user);
                 // Dispatch event so active page and sub-components update seamlessly
                 window.dispatchEvent(new CustomEvent('authStateChanged', {
                     detail: { user, isAuthenticated: !!user, fromAuthModal: true }
                 }));
             },
-            onCancel: () => {
-                if (this.authModal) {
-                    this.authModal.destroy();
-                    this.authModal = null;
-                }
-            }
+            onCancel: () => this.closeAuthModal()
         });
 
         if (initialView === 'approval' && approvalParams) {
             this.authModal.switchView('approval', approvalParams);
         }
+    }
+
+    closeAuthModal() {
+        this.authModal?.destroy();
+        this.authModal = null;
     }
 
     handleSignIn() {
@@ -2272,7 +1978,7 @@ class Navigation {
             }
         } catch (error) {
             console.error('Logout error:', error);
-            (window.ConfirmDialog ? window.ConfirmDialog.alert({ message: 'Failed to sign out. Please try again.' }) : window.alert('Failed to sign out. Please try again.'));
+            Utils.showToast(this.i18n?.get('popup.auth.logout_failed'), 'error');
         }
     }
 
@@ -2350,23 +2056,6 @@ if (typeof window !== 'undefined' && !window.location.pathname.includes('popup.h
 }
 
 // Export for use in other modules
-// Tactile feedback: toggle-style actions (favourite, watchlist, watched…) give a short spring pop.
-if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.addEventListener && !window.__uiPopFeedbackBound) {
-    window.__uiPopFeedbackBound = true;
-    document.addEventListener('click', (event) => {
-        const target = event.target instanceof Element
-            ? event.target.closest('[data-action^="toggle-"], .rate-movie-btn')
-            : null;
-        if (!target) return;
-        const icon = target.querySelector('svg') || target;
-        icon.classList.remove('ui-pop');
-        // Restart the animation when the same control is pressed again quickly.
-        void icon.getBoundingClientRect();
-        icon.classList.add('ui-pop');
-        icon.addEventListener('animationend', () => icon.classList.remove('ui-pop'), { once: true });
-    }, true);
-}
-
 // Count-up: numbers marked with data-count-to roll up from zero once when they appear.
 if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof MutationObserver === 'function' && !window.__countUpBound) {
     window.__countUpBound = true;
@@ -2386,7 +2075,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && typeof M
             // negative progress would roll the number below zero.
             const progress = Math.min(1, Math.max(0, (now - start) / duration));
             const eased = 1 - Math.pow(1 - progress, 3);
-            element.textContent = progress < 1 ? (target * eased).toFixed(decimals) : raw;
+            element.textContent = progress < 1 ? Utils.formatDecimal(target * eased, { least: decimals, most: decimals }) : raw;
             if (progress < 1) requestAnimationFrame(step);
         };
         requestAnimationFrame(step);

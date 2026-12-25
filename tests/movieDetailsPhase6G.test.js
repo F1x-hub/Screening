@@ -5,13 +5,14 @@ const { readMovieDetailsSource, getMovieDetailsMethod } = createRequire(import.m
 const source = readMovieDetailsSource();
 
 assert(source.includes('this.loadPersonalState(movieId);'), 'personal state must start after movie load');
-assert(source.includes('this.createDetailedMovieCard(movie, null, null)'), 'base render must use neutral personal state');
+assert(source.includes('this.createDetailedMovieCard(movie)'), 'base render must use neutral personal state');
 assert(source.includes('const results = await Promise.allSettled([')
-    && ['profilePromise', 'collectionsPromise', 'ratingPromise', 'bookmarkPromise', 'episodeRatingPromise']
+    && ['profilePromise', 'ratingPromise', 'bookmarkPromise', 'episodeRatingPromise']
         .every(name => source.includes(`apply(${name},`)), 'personal reads must patch independently and isolate failures');
 assert(source.includes('loadFramesInBackground(movieId, movie, pageContext, kinopoiskService)'), 'frames must be post-render enrichment');
 assert(source.includes('patchPersonalRating') && source.includes('patchBookmarkState'), 'personal results need owned patch methods');
-assert(source.includes('patchCollectionsMenu') && source.includes('patchAdminControl'), 'profile and collection results need owned patch methods');
+assert(source.includes('patchAdminControl'), 'the profile result needs an owned patch method');
+assert(!source.includes('getCollections('), 'the ⋮ menu reads the collections itself when it opens');
 assert(!source.includes('await ratingService.getRating(this.currentUser.uid, movie.kinopoiskId);'), 'displayMovieDetails must not await personal rating');
 assert(!source.includes('await favoriteService.getBookmark(this.currentUser.uid, movie.kinopoiskId);'), 'displayMovieDetails must not await personal bookmark');
 

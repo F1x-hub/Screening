@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { loadI18n } = require('./helpers/i18n.cjs');
+global.Utils = require('../src/shared/utils/Utils.js');
 
 class MockElement {
     constructor() {
@@ -16,12 +18,7 @@ class MockElement {
 global.document = {
     createElement: () => new MockElement()
 };
-global.window = {
-    i18n: {
-        currentLocale: 'ru',
-        get: key => key
-    }
-};
+global.window = { i18n: loadI18n() };
 global.chrome = {
     runtime: {
         getURL: path => `chrome-extension://test/${path}`
@@ -48,7 +45,7 @@ const tmdbOnlyCard = createSearchCard({
     tmdbRating: 8.1
 });
 assert.doesNotMatch(tmdbOnlyCard.innerHTML, /TMDB/);
-assert.doesNotMatch(tmdbOnlyCard.innerHTML, /8\.1/, 'TMDB score is never shown as a provider rating');
+assert.doesNotMatch(tmdbOnlyCard.innerHTML, /8,1/, 'TMDB score is never shown as a provider rating');
 assert.doesNotMatch(tmdbOnlyCard.innerHTML, /mc-badge-kp/);
 
 const providerCard = createSearchCard({
@@ -57,8 +54,8 @@ const providerCard = createSearchCard({
     kpRating: 7.6,
     imdbRating: 8.2
 });
-assert.match(providerCard.innerHTML, />КП<\/span><span>7\.6<\/span>/);
-assert.match(providerCard.innerHTML, />IMDb<\/span><span>8\.2<\/span>/);
+assert.match(providerCard.innerHTML, />КП<\/span><span>7,6<\/span>/);
+assert.match(providerCard.innerHTML, />IMDb<\/span><span>8,2<\/span>/);
 assert.doesNotMatch(providerCard.innerHTML, /mc-badge-tmdb/);
 
 assert.match(providerCard.className, /movie-card-component/, 'MovieCard must expose the canonical root class');
@@ -76,7 +73,7 @@ try {
         lazyPoster: true,
         deferPoster: true
     });
-    assert(deferredPosterCard.innerHTML.includes('data-deferred-poster-url="https://avatars.mds.yandex.net/get-kinopoisk-image/abc/600x900"'));
+    assert(deferredPosterCard.innerHTML.includes('data-deferred-poster-url="https://avatars.mds.yandex.net/get-kinopoisk-image/abc/300x450"'));
     // The deferred poster waits on a transparent placeholder over the muted
     // container, never the stretched app icon, and never an empty src.
     assert(deferredPosterCard.innerHTML.includes(`src="${MovieCard.DEFERRED_POSTER_PLACEHOLDER}"`));
@@ -146,8 +143,8 @@ assert.equal(standardRatedCard.dataset.kpRating, undefined);
 
 // Provider ratings read one way everywhere.
 const wholeNumbers = createSearchCard({ kinopoiskId: 402, name: 'Whole numbers', kpRating: 6, imdbRating: 7 });
-assert.match(wholeNumbers.innerHTML, />КП<\/span><span>6\.0<\/span>/);
-assert.match(wholeNumbers.innerHTML, />IMDb<\/span><span>7\.0<\/span>/);
+assert.match(wholeNumbers.innerHTML, />КП<\/span><span>6,0<\/span>/);
+assert.match(wholeNumbers.innerHTML, />IMDb<\/span><span>7,0<\/span>/);
 
 // Each provider keeps its place whatever its state.
 const order = html => [...html.matchAll(/(?:mc-badge-source|mc-rating-skeleton-label)">(КП|IMDb)</g)].map(match => match[1]);

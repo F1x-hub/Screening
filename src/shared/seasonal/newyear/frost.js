@@ -2,7 +2,8 @@
  * New Year season: hoarfrost on the left and right edges of the page's panels.
  *
  * Panels are found, not listed: a block with the solid panel background, rounded
- * corners and room to spare. Each one gets its own frost: which sides, how many
+ * corners and room to spare. The page is measured in idle time, all of it before
+ * anything is changed, and a panel is fitted again only when it or its content changes. Each one gets its own frost: which sides, how many
  * patches, which of the pre-rendered patches, how wide, how tall and where along the
  * edge, sized from the panel itself. The choice is seeded by the panel's place on the
  * page (the path, its classes and its position among like siblings), so a panel looks
@@ -17,11 +18,14 @@
     const PATCHES = 9;
     const ANCHORS = ['top', 'middle', 'bottom'];
     const MIN_W = 160, MIN_H = 34, MIN_RADIUS = 8;
+    const PANEL_TAGS = new Set(['DIV', 'SECTION', 'ARTICLE', 'ASIDE', 'FORM', 'HEADER', 'FOOTER', 'MAIN', 'LI', 'DIALOG', 'DETAILS', 'FIELDSET']);
     const CONTROLS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'LABEL', 'IMG', 'VIDEO', 'CANVAS', 'IFRAME', 'svg', 'NAV']);
     // Posters, the sign and the season's own layers carry their own winter; menus, popovers
-    // and the navigation never take seasonal decoration (docs/design-system.md).
+    // and the navigation never take seasonal decoration (docs/design-system.md). Placeholders
+    // are gone in a moment, and a switch or a field is a control though its box is a plain div.
     // Home's hero is a poster too; its loading placeholder is not clickable and would pass for a panel.
     const SKIP = '#seasonalDecor, .ny-marquee, .ny-strip, .ny-reveal, .movie-card-component, .featured-card, .nav-header, '
+        + '.bm-poster, [class*="skeleton"], .segmented, .field-box, '
         + '[class*="dropdown"], [class*="popover"], [class*="menu"], [class*="tooltip"], [class*="toast"], '
         + '[role="button"], [role="menu"], [role="listbox"], [role="combobox"], [role="option"], [role="tooltip"], [data-no-frost]';
 
@@ -32,11 +36,16 @@
     // State classes come and go; they must not change which frost a panel has.
     const STATE = /^(?:is-|has-|ny-|js-)|^(?:active|open|opened|closed|hidden|visible|selected|expanded|collapsed|loading|loaded|show|shown|ready|current)$/;
 
-    let observer = null, themeObserver = null, timer = 0, idle = 0, plainCursor = '';
+    let observer = null, themeObserver = null, sizes = null, timer = 0, idle = 0, plainCursor = '';
     /* A panel's own background layers (a gradient), kept under the frost. */
     const own = new WeakMap();
     /* The frost chosen for a panel, before it is fitted to the panel's content. */
-    const fitted = new WeakMap();
+    const chosen = new WeakMap();
+    /* The size a panel had when its frost was fitted. */
+    const sizeOf = new WeakMap();
+    /* Panels to fit again, and whether new ones may have come. */
+    const stale = new Set();
+    let searching = false;
 
     function themeName() {
         return document.documentElement.classList.contains('light-theme') ? 'light' : 'dark';
@@ -51,11 +60,7 @@
     }
 
     function isPanel(el) {
-        if (CONTROLS.has(el.tagName) || el.classList.contains('ny-frosted')) return false;
-        // The cheap test first: what lies in a skipped part is never measured.
-        if (el.closest(SKIP)) return false;
-        const box = el.getBoundingClientRect();
-        if (box.width < MIN_W || box.height < MIN_H) return false;
+        if (el.offsetWidth < MIN_W || el.offsetHeight < MIN_H) return false;
         const style = getComputedStyle(el);
         if (parseFloat(style.borderTopLeftRadius) < MIN_RADIUS) return false;
         const image = style.backgroundImage;
@@ -63,9 +68,17 @@
         if (image.includes('url(')) return false;
         if (!isPanelFill(style.backgroundColor) && image === 'none') return false;
         // Something to click is a control, however large.
-        if (style.cursor !== plainCursor) return false;
-        // A panel inside a frosted panel stays clear, so the frost never doubles up.
-        return !el.parentElement?.closest('.ny-frosted');
+        return style.cursor === plainCursor;
+    }
+
+    /* The panels without frost yet. What is inside a panel stays clear, so the frost never doubles up. */
+    function findPanels(parent, found = []) {
+        for (const el of parent.children) {
+            if (CONTROLS.has(el.tagName) || el.classList.contains('ny-frosted') || el.matches(SKIP)) continue;
+            if (PANEL_TAGS.has(el.tagName) && isPanel(el)) found.push(el);
+            else findPanels(el, found);
+        }
+        return found;
     }
 
     function readOwnLayers(el) {
@@ -183,57 +196,73 @@
     const FADE_REACH = 1.7, MIN_FROST = 26;
 
     /* The panel's layers: its frost first, then whatever background it had. */
-    function paint(el) {
+    function lookOf(el) {
         const theme = themeName();
         const gaps = contentGaps(el);
-        const layers = (fitted.get(el) || []).flatMap(layer => {
+        sizeOf.set(el, [el.offsetWidth, el.offsetHeight]);
+        const layers = chosen.get(el).flatMap(layer => {
             const room = gaps[layer.side] * FADE_REACH;
             const width = Math.round(Math.min(layer.cap, room));
             return width < MIN_FROST ? [] : [{ ...layer, width }];
         });
-        el.dataset.nyFrost = layers.map(layer => layer.id).join(',');
         const base = own.get(el);
         const list = (items, extra, empty) => [...items, ...(base ? [extra] : [])].join(', ') || empty;
-        el.style.setProperty('--ny-frost-img', list(layers.map(layer => `url("${url(`frost-${layer.id}-${theme}.webp`)}")`), base?.image, 'none'));
-        el.style.setProperty('--ny-frost-pos', list(layers.map(layer => layer.pos), base?.pos, '0% 0%'));
-        el.style.setProperty('--ny-frost-size', list(layers.map(layer => `min(${layer.share}%, ${layer.width}px) ${layer.height}px`), base?.size, 'auto'));
-        el.style.setProperty('--ny-frost-repeat', list(layers.map(() => 'no-repeat'), base?.repeat, 'no-repeat'));
+        return {
+            ids: layers.map(layer => layer.id).join(','),
+            '--ny-frost-img': list(layers.map(layer => `url("${url(`frost-${layer.id}-${theme}.webp`)}")`), base?.image, 'none'),
+            '--ny-frost-pos': list(layers.map(layer => layer.pos), base?.pos, '0% 0%'),
+            '--ny-frost-size': list(layers.map(layer => `min(${layer.share}%, ${layer.width}px) ${layer.height}px`), base?.size, 'auto'),
+            '--ny-frost-repeat': list(layers.map(() => 'no-repeat'), base?.repeat, 'no-repeat')
+        };
     }
 
-    function frost(el) {
-        fitted.set(el, layersFor(el));
-        own.set(el, readOwnLayers(el));
-        paint(el);
-        el.classList.add('ny-frosted');
+    /* Every panel is measured before the first one is changed: the page is laid out once. */
+    function fit(panels) {
+        const looks = panels.map(lookOf);
+        panels.forEach((el, i) => {
+            const { ids, ...layers } = looks[i];
+            el.dataset.nyFrost = ids;
+            for (const name in layers) if (el.style.getPropertyValue(name) !== layers[name]) el.style.setProperty(name, layers[name]);
+            el.classList.add('ny-frosted');
+        });
     }
 
     /* A theme switch changes the frost's color and may change the panel's own gradient. */
-    function repaint(el) {
-        el.classList.remove('ny-frosted');
-        own.set(el, readOwnLayers(el));
-        paint(el);
-        el.classList.add('ny-frosted');
+    function repaint() {
+        const panels = [...document.querySelectorAll('.ny-frosted')];
+        panels.forEach(el => el.classList.remove('ny-frosted'));
+        panels.forEach(el => own.set(el, readOwnLayers(el)));
+        fit(panels);
     }
 
     function scan() {
         timer = 0;
         idle = 0;
         // Stopped while the scan waited for an idle moment: the page stays clear.
-        if (!observer || !document.body) return;
+        if (!observer) return;
         plainCursor = getComputedStyle(document.body).cursor;
-        // Content arrives and changes inside panels already frosted: fit them again.
-        document.body.querySelectorAll('.ny-frosted').forEach(paint);
-        for (const el of document.body.querySelectorAll('div, section, article, aside, form, header, footer, main, li, dialog, details, fieldset')) {
-            if (isPanel(el)) frost(el);
-        }
+        const fresh = searching ? findPanels(document.body) : [];
+        searching = false;
+        fresh.forEach(el => {
+            chosen.set(el, layersFor(el));
+            own.set(el, readOwnLayers(el));
+        });
+        const again = [...stale].filter(el => el.isConnected);
+        stale.clear();
+        fit([...again, ...fresh]);
+        fresh.forEach(el => sizes.observe(el));
+    }
+
+    function search(delay) {
+        searching = true;
+        schedule(delay);
     }
 
     function schedule(delay = 500) {
         if (timer || idle) return;
         timer = setTimeout(() => {
             timer = 0;
-            if (g.requestIdleCallback) idle = g.requestIdleCallback(scan, { timeout: 1000 });
-            else scan();
+            idle = g.requestIdleCallback(scan, { timeout: 1000 });
         }, delay);
     }
 
@@ -246,31 +275,48 @@
     g.NyFrost = {
         start() {
             if (observer) return;
-            schedule(0);
+            search(0);
+            sizes = new ResizeObserver(entries => {
+                entries.forEach(({ target }) => {
+                    const [w, h] = sizeOf.get(target);
+                    if (target.offsetWidth !== w || target.offsetHeight !== h) stale.add(target);
+                });
+                if (stale.size) schedule();
+            });
             // Pages render their panels late and replace them: look again after changes.
             // The season's own moving parts (the sign's clock, the logo's clap) change all the
             // time and never make a new panel: they are not a reason to look again.
             observer = new MutationObserver(records => {
-                if (records.some(record => !record.target.closest?.(SKIP + ', .season-logo')
-                    && !(record.type === 'attributes' && record.target.classList?.contains('ny-frosted')))) schedule();
+                records.forEach(({ type, target }) => {
+                    const panel = target.closest('.ny-frosted');
+                    if ((panel === target && type === 'attributes') || target.closest(SKIP + ', .season-logo')) return;
+                    if (panel) {
+                        stale.add(panel);
+                        schedule();
+                    } else {
+                        search();
+                    }
+                });
             });
             observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
             let theme = themeName();
             themeObserver = new MutationObserver(() => {
                 if (themeName() === theme) return;
                 theme = themeName();
-                document.querySelectorAll('.ny-frosted').forEach(repaint);
-                schedule();
+                repaint();
+                search();
             });
             themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         },
         stop() {
             observer?.disconnect();
             themeObserver?.disconnect();
-            observer = themeObserver = null;
+            sizes?.disconnect();
+            observer = themeObserver = sizes = null;
             clearTimeout(timer);
-            if (idle) g.cancelIdleCallback?.(idle);
+            g.cancelIdleCallback(idle);
             timer = idle = 0;
+            stale.clear();
             document.querySelectorAll('.ny-frosted').forEach(clear);
         }
     };

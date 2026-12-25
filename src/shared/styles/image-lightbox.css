@@ -2,30 +2,33 @@
 
 .image-lightbox-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
     background: var(--ui-color-scrim);
-    z-index: var(--z-top);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
+        display var(--motion-duration-fast) allow-discrete, overlay var(--motion-duration-fast) allow-discrete;
+}
+
+.image-lightbox-overlay[open] {
     display: flex;
     justify-content: center;
     align-items: center;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-in),
-        visibility 0s linear var(--motion-duration-fast);
+    opacity: 1;
+    transition-duration: var(--motion-duration-base);
+    transition-timing-function: var(--motion-ease-out);
+
+    @starting-style { opacity: 0; }
 }
 
-.image-lightbox-overlay.visible {
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transition-duration: var(--motion-duration-base), 0s;
-    transition-delay: 0s;
-    transition-timing-function: var(--motion-ease-out), linear;
-}
+.image-lightbox-overlay::backdrop { background: none; }
 
 /* One stage for every picture: 16:9, as large as the window allows while leaving
    room for the arrows, the close button and the counter around it. The picture is
@@ -58,9 +61,11 @@
     transition: background-image var(--motion-duration-menu) var(--motion-ease-out);
 }
 
-.image-lightbox-overlay.visible .image-lightbox-stage {
-    transform: translateY(0) scale(1);
+.image-lightbox-overlay[open] .image-lightbox-stage {
+    transform: none;
     transition: transform var(--motion-duration-base) var(--motion-ease-out);
+
+    @starting-style { transform: translateY(var(--motion-distance-enter)) scale(var(--motion-scale-enter)); }
 }
 
 .image-lightbox-image,
@@ -126,7 +131,7 @@
 .image-lightbox-nav {
     position: absolute;
     top: 50%;
-    transform: translateY(-50%);
+    translate: 0 -50%;
     background: #18181b;
     color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.15);
@@ -139,7 +144,6 @@
     align-items: center;
     transition: background-color var(--motion-duration-base) var(--motion-ease-out), border-color var(--motion-duration-base) var(--motion-ease-out);
     user-select: none;
-    z-index: calc(var(--z-top) + 1);
     padding: 0;
 }
 

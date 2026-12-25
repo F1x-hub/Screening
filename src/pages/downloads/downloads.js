@@ -254,12 +254,14 @@ import { i18n } from '../../shared/i18n/I18n.js';
         }
 
         async start() {
-            // Paint in the last known language at once; init() confirms it from storage.
-            i18n.restoreLanguage();
             this.translateStatic();
             await i18n.init();
             this.renderedLocale = i18n.currentLocale;
             this.translateStatic();
+            // «Back» from a film: the same filter, search and order, at the same place.
+            Object.assign(this.view, Utils.keepPlace(() => ({ view: this.view })).view);
+            this.elements.search.value = this.view.query;
+            this.elements.sort.value = this.view.sort;
             this.bindEvents();
             try { this.sortControl = window.SortControl?.enhance(this.elements.sort); } catch { /* the native select stays */ }
             if (this.elements.settingsLink) {
@@ -278,11 +280,10 @@ import { i18n } from '../../shared/i18n/I18n.js';
             });
         }
 
-        /** Markup texts (`data-i18n`) plus the few attributes one `data-i18n` cannot carry. */
+        /** The texts of the markup (`data-i18n`) and the tab's title. */
         translateStatic() {
             i18n.translatePage();
             document.title = t('page_title');
-            this.elements.search?.setAttribute('aria-label', t('controls.search_label'));
         }
 
         /**
@@ -424,7 +425,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
         }
 
         displayTitle(item) {
-            return this.metaFor(item)?.name || item.title || t('untitled');
+            return Utils.filmTitles(this.metaFor(item)).title || item.title || t('untitled');
         }
 
         async loadMetaCache() {
@@ -566,24 +567,14 @@ import { i18n } from '../../shared/i18n/I18n.js';
 
         /**
          * Where a title stopped: `{ season, episode, timestamp, duration, completed, resumable }`
-         * or null. Under a minute, or the last minute, is not a place to return to.
+         * or null. Under a minute, or in the credits, is not a place to return to: the film's
+         * page starts such a title over (getHeroWatchState).
          */
         positionFor(item) {
-            const record = this.positions.get(this.kinopoiskIdOf(item));
-            if (!record || typeof record !== 'object') return null;
-            const timestamp = Math.max(0, Math.floor(Number(record.timestamp) || 0));
-            const duration = Math.max(0, Number(record.duration) || 0);
-            const whole = value => (value !== null && value !== undefined && Number.isSafeInteger(Number(value)) ? Number(value) : null);
-            const ended = record.completed === true || (duration > 0 && timestamp >= duration - 60);
-            return { season: whole(record.season), episode: whole(record.episode), timestamp, duration, completed: ended, resumable: !ended && timestamp >= 60 };
-        }
-
-        /** The copy a series row plays: the episode the person stopped on, else the first one ready. */
-        seriesWatchRecord(item, records) {
-            const playable = records.filter(record => Model.canPlay(record) && Model.hasEpisode(record));
-            const position = this.positionFor(item);
-            const stopped = position && playable.find(record => record.seasonNumber === position.season && record.episodeNumber === position.episode);
-            return stopped || playable.find(record => record.status === 'complete') || playable[0] || null;
+            const progress = normalizeProgressRecord(this.positions.get(this.kinopoiskIdOf(item)));
+            if (!progress) return null;
+            const completed = ProgressService.isWatchedThrough(progress);
+            return { ...progress, completed, resumable: !completed && progress.timestamp >= 60 };
         }
 
         // ---------- URLs ----------
@@ -884,7 +875,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 ...this.view,
                 titleOf: (item) => {
                     const meta = this.metaFor(item);
-                    return [meta?.name || item.title, meta?.alternativeName].filter(Boolean);
+                    return [this.displayTitle(item), meta?.name, meta?.alternativeName].filter(Boolean);
                 }
             });
             this.selected = this.selecting ? Model.pruneSelection(this.selected, this.entries) : new Set();
@@ -1475,7 +1466,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
                 const text = collapsed ? t('card.show_episodes', { count: records.length }) : t('card.hide_episodes');
                 toggle.title = text;
                 toggle.append(icon(ICONS.chevron), el('span', 'dl-toggle__text', text));
-                const target = this.seriesWatchRecord(item, records);
+                const target = Model.copyToWatch(records, this.positionFor(item));
                 if (target) {
                     const code = `S${target.seasonNumber}E${target.episodeNumber}`;
                     actions.append(this.watchButton(item, target, { compact: false, title: `${title}, ${code}`, label: t('actions.watch_episode', { code }) }));

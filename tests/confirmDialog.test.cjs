@@ -71,24 +71,29 @@ async function main() {
     assert.equal(document.querySelectorAll('.confirm-dialog-overlay').length, 1, 'dialog DOM is created once');
 
     // 6. No native confirm() remains in extension sources, and every caller page loads the component.
-    const sourceFiles = [
-        'src/pages/admin/admin.js', 'src/pages/bookmarks/bookmarks.js',
-        'src/pages/settings/settings.js',
-        'src/popup/popup.js', 'src/pages/movie-details/UserRatingsPanel.js'
-    ];
+    const pagesOf = {
+        'src/pages/admin/admin.js': ['src/pages/admin/admin.html'],
+        'src/pages/bookmarks/bookmarks.js': ['src/pages/bookmarks/bookmarks.html'],
+        'src/pages/settings/settings.js': ['src/pages/settings/settings.html'],
+        // Deleting a rating is part of the shared rating dialog.
+        'src/shared/components/RatingDialog.js': [
+            'src/pages/movie-details/movie-details.html', 'src/pages/ratings/ratings.html', 'src/popup/popup.html'
+        ]
+    };
     assert.doesNotMatch(readMovieDetailsSource(), /[^.\w]confirm\(/, 'movie-details.js must not call window.confirm()');
-    for (const file of sourceFiles) {
+    for (const [file, pages] of Object.entries(pagesOf)) {
         const source = read(file);
         assert.doesNotMatch(source, /[^.\w]confirm\(/, `${file} must use ConfirmDialog instead of window.confirm()`);
         assert.match(source, /ConfirmDialog\.confirm\(/, `${file} uses ConfirmDialog`);
-        // UserRatingsPanel.js is part of the Movie Details page.
-        const html = read(file.replace('UserRatingsPanel.js', 'movie-details.js').replace(/\.js$/, '.html'));
-        assert.match(html, /<script[^>]+src="[^"]*shared\/components\/ConfirmDialog\.js"/, `${file.replace(/\.js$/, '.html')} loads ConfirmDialog.js`);
+        for (const page of pages) {
+            assert.match(read(page), /<script[^>]+src="[^"]*shared\/components\/ConfirmDialog\.js"/, `${page} loads ConfirmDialog.js`);
+        }
     }
 
     // 7. Styles live with the other modal primitives.
     const components = read('src/shared/styles/components.css');
-    assert.match(components, /\.modal-overlay\.confirm-dialog-overlay\[hidden\]\s*\{\s*display:\s*none;/);
+    // Closed is the hidden attribute (common.css); the shared rule only lets every window fade out.
+    assert.match(components, /\.modal-overlay:is\(\[hidden\][^{]*\{\s*opacity:\s*0;/);
     assert.match(components, /\.confirm-dialog__footer\s*\{/);
     // alert() hides Cancel through the hidden attribute; .btn sets display, so the
     // footer needs its own rule or the one-button alert shows two buttons.

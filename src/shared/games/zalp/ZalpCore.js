@@ -159,8 +159,9 @@ Z.audio = {
         if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
         this.env(g, t, a, peak, dur); s.connect(f).connect(g).connect(this.master);
     },
+    /** A hidden tab is silent but for the call back to the player. */
     play(name, k = 1) {
-        if (!this.ctx || this.muted) return;
+        if (!this.ctx || this.muted || (document.hidden && name !== 'call')) return;
         const t = this.ctx.currentTime + 0.01;
         switch (name) {
             case 'boom': {
@@ -178,6 +179,7 @@ Z.audio = {
             case 'land': this.hiss(t, 0.08, 'lowpass', 700, 200, 0.18); break;
             case 'splash': this.hiss(t, 0.7, 'lowpass', 2400, 300, 0.5, 0.8, 0.01); this.hiss(t + 0.05, 0.35, 'bandpass', 3000, 1200, 0.18, 1.2); break;
             case 'turn': this.tone('sine', 660, 660, t, 0.13, 0.14); this.tone('sine', 990, 990, t + 0.12, 0.2, 0.14); break;
+            case 'call': [784, 1046, 784, 1046].forEach((f, i) => this.tone('sine', f, f, t + i * 0.18, 0.3, 0.4)); break;
             case 'pickup': [523, 659, 784, 1046].forEach((f, i) => this.tone('triangle', f, f, t + i * 0.07, 0.16, 0.14)); break;
             case 'tick': this.tone('sine', 1300, 1300, t, 0.04, 0.09); break;
             case 'hit': this.tone('sine', 210, 80, t, 0.18, 0.6); this.hiss(t, 0.06, 'bandpass', 1500, 800, 0.4, 1.5); break;

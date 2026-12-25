@@ -15,7 +15,6 @@
        Small numbers (1-10) stay local to a component. */
     --z-floating: 900;     /* floating page controls under the navigation: back-to-top, live pill */
     --z-dropdown: 1000;    /* navigation bar and its menus, page dropdowns */
-    --z-fixed: 1030;       /* fixed widgets: report button */
     --z-popover: 1050;     /* popovers above the navigation: pickers, notices, selection popup */
     --z-modal: 10000;      /* modal overlays, dialogs, toasts */
     --z-top: 100000;       /* full-screen viewers: image lightbox */

@@ -11,11 +11,11 @@
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
     <link rel="stylesheet" href="../../shared/styles/admin.css">
-    <link rel="stylesheet" href="../../shared/styles/report-widget.css">
     <link rel="stylesheet" href="../../shared/styles/image-lightbox.css">
     <script src="../../shared/services/ThemeService.js"></script>
     <script src="../../shared/services/CursorService.js"></script>
     <script src="../../shared/services/DragScrollService.js"></script>
+    <script src="../../shared/services/PressService.js"></script>
     <script src="../../shared/services/SeasonalThemeService.js"></script>
     <link rel="icon" type="image/png" sizes="16x16" href="../../shared/assets/icons/app/favicon16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="../../shared/assets/icons/app/favicon32.png">
@@ -211,6 +211,10 @@
                                 </div>
                                 <div class="pane-actions">
                                     <span class="result-count" id="usersCount">0 пользователей</span>
+                                    <span class="result-count" id="usersAge"></span>
+                                    <button id="refreshUsersBtn" class="btn btn-sm" type="button">
+                                        <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg> Обновить
+                                    </button>
                                 </div>
                             </div>
 
@@ -302,10 +306,8 @@
                                                     <input type="checkbox" class="admin-checkbox" id="selectAllApprovalsCheckbox" title="Выбрать все">
                                                 </th>
                                                 <th>Пользователь</th>
-                                                <th>Email</th>
-                                                <th>ID</th>
-                                                <th>Дата регистрации</th>
-                                                <th>Статус</th>
+                                                <th class="col-extra">ID</th>
+                                                <th class="col-extra">Дата регистрации</th>
                                                 <th class="admin-text-right">Действия</th>
                                             </tr>
                                         </thead>
@@ -535,7 +537,7 @@
                                     </div>
                                 </div>
                                 <div id="tmdbManualMappingsList">
-                                    <div class="admin-note">Загрузка списка привязок...</div>
+                                    <div class="admin-note">Загрузка списка привязок…</div>
                                 </div>
                             </div>
 
@@ -580,7 +582,7 @@
                                     <p>Текущее потребление бесплатных лимитов проекта.</p>
                                 </div>
                                 <div class="pane-actions">
-                                    <span class="result-count" id="firestoreUsageUpdated">Ещё не загружено</span>
+                                    <span class="result-count" id="firestoreUsageUpdated">Загрузка…</span>
                                     <button id="refreshFirestoreUsageBtn" class="btn btn-sm" type="button">
                                         <svg data-icon="REFRESH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9A7 7 0 0 1 15.6 5.6L17 7M17 3V7H13M17 11A7 7 0 0 1 4.4 14.4L3 13M3 17V13H7"/></svg>
                                         Обновить
@@ -593,7 +595,7 @@
                                     <article class="card firestore-usage-card" data-usage-card="storage">
                                         <div class="firestore-usage-card-topline">
                                             <h3>Хранилище</h3>
-                                            <span class="tag" id="firestoreUsageStorageStatus">Ожидание</span>
+                                            <span class="tag" id="firestoreUsageStorageStatus">Загрузка…</span>
                                         </div>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageStorageValue">—</strong>
@@ -602,13 +604,13 @@
                                         <div class="firestore-usage-progress" role="progressbar" aria-label="Использование хранилища" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                             <span id="firestoreUsageStorageBar"></span>
                                         </div>
-                                        <p class="firestore-usage-card-note" id="firestoreUsageStorageNote">Метрика ещё не запрошена.</p>
+                                        <p class="firestore-usage-card-note" id="firestoreUsageStorageNote">Документы вместе с индексами.</p>
                                     </article>
 
                                     <article class="card firestore-usage-card" data-usage-card="reads">
                                         <div class="firestore-usage-card-topline">
                                             <h3>Чтения сегодня</h3>
-                                            <span class="tag" id="firestoreUsageReadsStatus">Ожидание</span>
+                                            <span class="tag" id="firestoreUsageReadsStatus">Загрузка…</span>
                                         </div>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageReadsValue">—</strong>
@@ -623,7 +625,7 @@
                                     <article class="card firestore-usage-card" data-usage-card="writes">
                                         <div class="firestore-usage-card-topline">
                                             <h3>Записи сегодня</h3>
-                                            <span class="tag" id="firestoreUsageWritesStatus">Ожидание</span>
+                                            <span class="tag" id="firestoreUsageWritesStatus">Загрузка…</span>
                                         </div>
                                         <div class="firestore-usage-value-row">
                                             <strong id="firestoreUsageWritesValue">—</strong>
@@ -650,7 +652,7 @@
                                 <section class="panel admin-card" id="sourceHealthCard" aria-labelledby="sourceHealthTitle">
                                     <div class="admin-card-head">
                                         <h3 id="sourceHealthTitle">Здоровье источников за 7 дней</h3>
-                                        <span class="result-count" id="sourceHealthMeta" aria-live="polite">Ещё не загружено</span>
+                                        <span class="result-count" id="sourceHealthMeta" aria-live="polite">Загрузка…</span>
                                     </div>
                                     <div class="users-table-container">
                                         <table class="users-table source-health-table">
@@ -707,7 +709,6 @@
                                 <div class="admin-note" id="providerKeysLoading" role="status" aria-live="polite" hidden>Загрузка ключей…</div>
                                 <div class="admin-alert" id="providerKeysError" role="alert" hidden></div>
                                 <div class="provider-keys-list" id="providerKeysList" aria-live="polite">
-                                    <div class="admin-note">Откройте раздел, чтобы загрузить реестр ключей.</div>
                                 </div>
                             </div>
                         </div>
@@ -905,7 +906,7 @@
                                             <span class="tag" id="commentReactionConfigStatus" role="status" aria-live="polite">Загрузка…</span>
                                         </div>
                                         <div class="comment-reaction-admin-list" id="commentReactionList" aria-live="polite">
-                                            <div class="admin-note">Откройте раздел, чтобы загрузить каталог.</div>
+                                            <div class="admin-note">Загрузка каталога…</div>
                                         </div>
                                     </div>
                                 </div>
@@ -931,14 +932,14 @@
                                     <div class="panel reports-column">
                                         <h3 class="reports-column-title">Ожидают решения <span class="tag" id="pendingReportsCount">0</span></h3>
                                         <div class="reports-list" id="pendingReportsList">
-                                            <div class="admin-note">Загрузка репортов...</div>
+                                            <div class="admin-note">Загрузка репортов…</div>
                                         </div>
                                     </div>
 
                                     <div class="panel reports-column">
                                         <h3 class="reports-column-title">Решённые <span class="tag" id="resolvedReportsCount">0</span></h3>
                                         <div class="reports-list" id="resolvedReportsList">
-                                            <div class="admin-note">Загрузка репортов...</div>
+                                            <div class="admin-note">Загрузка репортов…</div>
                                         </div>
                                     </div>
                                 </div>
@@ -998,7 +999,7 @@
                             <section class="panel admin-card" aria-labelledby="diagnosticsTopTitle">
                                 <div class="admin-card-head">
                                     <h3 id="diagnosticsTopTitle">Частые проблемные домены и источники</h3>
-                                    <span class="result-count" id="diagnosticsMeta" aria-live="polite">Ещё не загружено</span>
+                                    <span class="result-count" id="diagnosticsMeta" aria-live="polite">Загрузка…</span>
                                 </div>
                                 <div class="chips" id="diagnosticsTopTargets"></div>
                             </section>
@@ -1132,8 +1133,6 @@
     <script src="/src/shared/services/TelemetryService.js"></script>
     <script src="/src/shared/config/kinopoisk.config.js"></script>
     <script src="/src/shared/services/UserService.js"></script>
-    <script src="/src/shared/services/WatchlistService.js"></script>
-    <script src="/src/shared/services/WatchingService.js"></script>
     <script src="/src/shared/services/FavoriteService.js"></script>
     <script src="/src/shared/services/AdminService.js"></script>
     <script src="/src/shared/services/CollectionService.js"></script>
@@ -1150,7 +1149,6 @@
     <script src="/src/shared/services/KinopoiskService.js"></script>
     <script src="/src/shared/services/ImdbParsingService.js"></script>
     <script src="/src/shared/utils/Utils.js"></script>
-    <script src="/src/shared/utils/IconUtils.js"></script>
     <script src="/src/shared/utils/MigrationTool.js"></script>
     <script src="../../shared/components/BackToTop.js"></script>
     <script src="/src/shared/components/Navigation.js"></script>
@@ -1169,6 +1167,5 @@
     <script src="AdminDiagnostics.js"></script>
     <script src="AdminIdentityAi.js"></script>
     <script src="admin-live.js"></script>
-    <script defer src="../../shared/components/ReportWidget.js"></script>
 </body>
 </html>

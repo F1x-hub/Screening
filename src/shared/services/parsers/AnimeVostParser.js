@@ -5,9 +5,9 @@
  * Cloudflare) and plays 720p/480p MP4 streams from `video.animetop.info`
  * directly inside the extension's own video player.
  *
- * @extends BaseParserService
+ * @extends NativeStreamParser
  */
-class AnimeVostParser extends BaseParserService {
+class AnimeVostParser extends NativeStreamParser {
     constructor() {
         super({
             id: 'animevost',
@@ -23,10 +23,6 @@ class AnimeVostParser extends BaseParserService {
         this._playlistInFlight = new Map();
         /** @private @type {number} */
         this._renderSequence = 0;
-        /** @private @type {number|null} */
-        this._preferredHeight = null;
-        /** @private @type {number} */
-        this._preferenceRevision = 0;
     }
 
     getSupportedTypes() {
@@ -166,7 +162,8 @@ class AnimeVostParser extends BaseParserService {
         const isCurrent = () => renderId === this._renderSequence
             && (!options.isRequestCurrent || options.isRequestCurrent());
 
-        this.loadTitlePreferences(options.movieId);
+        await this.restoreTitleChoice(options.movieId, isCurrent);
+        if (!isCurrent()) return false;
 
         const isSeries = options.mediaType !== 'movie' && options.mediaType !== 'film' && !episodes[0].isMovie;
         const requestedEp = Number(options.episode ?? options.resolvedEpisodeNumber);
@@ -174,14 +171,11 @@ class AnimeVostParser extends BaseParserService {
             ? episodes.find(ep => ep.episodeNumber === requestedEp)
             : episodes[0];
 
-        if (!episode) {
-            container.innerHTML = `<div class="video-placeholder"><span>Серия ${AnimeVostParser.escapeHtml(requestedEp)} недоступна на AnimeVost</span></div>`;
-            delete container.__animevostNativeState;
-            return false;
+        const stream = episode && this.pickStream(episode.streams);
+        if (!stream) {
+            this.unmountNativeBridge(container);
+            return this.showMissingEpisode(container, options);
         }
-
-        const stream = this.pickStream(episode.streams);
-        if (!stream) return false;
 
         const state = {
             sources,
@@ -190,6 +184,7 @@ class AnimeVostParser extends BaseParserService {
             isSeries,
             streams: episode.streams,
             stream,
+            failures: new Map(),
             options: { ...options }
         };
         state.mountSources = this.buildMountSources(state);
@@ -198,25 +193,24 @@ class AnimeVostParser extends BaseParserService {
         const rendered = await super.renderPlayer(container, state.mountSources, state.mountOptions);
         if (!rendered || !isCurrent()) return false;
 
-        this.mountNativeBridge(container, state);
+        this.adoptMount(container, state);
         return true;
     }
 
     async applyEpisodeSelection(container, selection) {
-        const state = container?.__animevostNativeState;
+        const state = container?.__nativeStreamState;
         const episodeNumber = Number(selection?.episodeNumber);
-        if (!state || !state.isSeries || !Number.isFinite(episodeNumber)) return false;
+        if (!state?.isSeries || !Number.isFinite(episodeNumber)) return false;
 
         const episode = state.episodes.find(ep => ep.episodeNumber === episodeNumber);
         if (!episode) return false;
         if (episode.episodeNumber === state.episode?.episodeNumber && container.querySelector?.('video')) return true;
 
-        const stream = this.pickStream(episode.streams);
-        if (!stream) return false;
+        if (!episode.streams?.length) return false;
 
         state.episode = episode;
-        state.streams = episode.streams;
-        state.stream = stream;
+        state.failures = new Map();
+        this.takeStreams(container, state, episode.streams);
         state.options = {
             ...state.options,
             episode: episodeNumber,
@@ -234,33 +228,12 @@ class AnimeVostParser extends BaseParserService {
         return true;
     }
 
-    switchNativeQuality(container, height) {
-        const state = container?.__animevostNativeState;
-        const stream = state?.streams.find(s => s.height === Number(height));
-        if (!state || !stream || stream === state.stream) return false;
-
-        this._preferredHeight = stream.height;
-        this._preferenceRevision += 1;
-        this.persistTitlePreferences(state.options.movieId, { qualityHeight: stream.height });
-
-        state.stream = stream;
-        state.mountSources = this.buildMountSources(state);
-        this.swapNativeStream(container, state);
-        this.mountNativeBridge(container, state);
-        return true;
-    }
-
-    pickStream(streams) {
-        if (!Array.isArray(streams) || streams.length === 0) return null;
-        return streams.find(s => s.height === this._preferredHeight) || streams[0];
-    }
-
     /** @private */
     buildMountSources(state) {
         return [{
             name: state.episode.name,
             url: state.stream.url,
-            type: 'mp4',
+            type: 'video',
             parserId: this.id
         }];
     }
@@ -269,122 +242,13 @@ class AnimeVostParser extends BaseParserService {
     buildMountOptions(container, state) {
         return {
             ...state.options,
+            pageVideo: state.isSeries ? 'series' : 'film',
             [ANIMEVOST_RESOLVED_OPTION]: true,
             onSourceFallback: info => {
                 this.unmountNativeBridge(container);
                 state.options.onSourceFallback?.(info);
             }
         };
-    }
-
-    /** @private */
-    mountNativeBridge(container, state) {
-        this.unmountNativeBridge(container);
-        const doc = container.ownerDocument || (typeof document !== 'undefined' ? document : null);
-        if (!doc) return;
-        container.__animevostNativeState = state;
-
-        const video = container.querySelector?.('video');
-        if (video) {
-            if (state.isSeries) video.dataset.canonicalEpisodeNav = 'true';
-            else delete video.dataset.canonicalEpisodeNav;
-            video.dataset.progressOwner = 'canonical';
-        }
-
-        if (state.streams.length > 1) {
-            const bridge = doc.createElement('div');
-            bridge.className = 'player-surface__bridge';
-            bridge.hidden = true;
-            bridge.setAttribute('aria-hidden', 'true');
-            bridge.dataset.animevostBridge = 'true';
-
-            const list = doc.createElement('div');
-            list.dataset.playerQualitySource = this.id;
-            state.streams.forEach(stream => {
-                const item = doc.createElement('div');
-                item.dataset.qualityOption = String(stream.height);
-                item.textContent = `${stream.height}p`;
-                if (stream === state.stream) item.classList.add('active');
-                item.addEventListener('click', event => {
-                    event.stopPropagation?.();
-                    this.switchNativeQuality(container, stream.height);
-                });
-                list.appendChild(item);
-            });
-            bridge.appendChild(list);
-            container.appendChild(bridge);
-        }
-    }
-
-    /** @private */
-    unmountNativeBridge(container) {
-        if (!container) return;
-        container.querySelectorAll?.('[data-animevost-bridge]').forEach(node => node.remove());
-        delete container.__animevostNativeState;
-    }
-
-    /** @private */
-    swapNativeStream(container, state, { startAt = null, play = null } = {}) {
-        const video = container.querySelector?.('video');
-        if (!video || !state.stream || container.__animevostNativeState !== state
-            || (state.options.isRequestCurrent && !state.options.isRequestCurrent())) return false;
-
-        const resumeAt = startAt != null ? Math.max(0, Number(startAt) || 0) : (Number(video.currentTime) || 0);
-        const wasPlaying = play != null ? Boolean(play) : (!video.paused && !video.ended);
-        const url = state.stream.url;
-        const swapToken = {};
-        video._animevostSwapToken = swapToken;
-
-        if (video._animevostRestoreMetadata) {
-            video.removeEventListener('loadedmetadata', video._animevostRestoreMetadata);
-            video._animevostRestoreMetadata = null;
-        }
-        try { video._movieExtensionHls?.destroy?.(); } catch { /* ignore */ }
-        video._movieExtensionHls = null;
-        video._movieExtensionStreamFailed = false;
-
-        video.src = url;
-        video.load();
-
-        const isCurrent = () => container.__animevostNativeState === state
-            && container.querySelector?.('video') === video
-            && video._animevostSwapToken === swapToken
-            && state.stream?.url === url;
-
-        const restore = () => {
-            video.removeEventListener('loadedmetadata', restore);
-            if (video._animevostRestoreMetadata === restore) video._animevostRestoreMetadata = null;
-            if (!isCurrent()) return;
-            if (resumeAt > 0) {
-                try { video.currentTime = resumeAt; } catch { /* ignore */ }
-            }
-            if (wasPlaying) {
-                try { Promise.resolve(video.play?.()).catch(() => {}); } catch { /* ignore */ }
-            }
-        };
-        video._animevostRestoreMetadata = restore;
-        video.addEventListener('loadedmetadata', restore, { once: true });
-        return true;
-    }
-
-    // ─── Preferences ──────────────────────────────────────────────────
-
-    loadTitlePreferences(movieId) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs) return;
-        const revision = this._preferenceRevision;
-        Promise.resolve(prefs.load?.(movieId)).then(stored => {
-            if (revision !== this._preferenceRevision || !stored || !prefs.remembers?.(stored)) return;
-            if (Number.isFinite(Number(stored.qualityHeight)) && Number(stored.qualityHeight) > 0) {
-                this._preferredHeight = Number(stored.qualityHeight);
-            }
-        }).catch(() => {});
-    }
-
-    persistTitlePreferences(movieId, patch) {
-        const prefs = globalThis.WatchPreferences;
-        if (!movieId || !prefs?.patch) return;
-        Promise.resolve(prefs.patch(movieId, patch)).catch(() => {});
     }
 
     // ─── API Helpers ──────────────────────────────────────────────────
@@ -554,12 +418,6 @@ class AnimeVostParser extends BaseParserService {
             result.push({ height: entry.height, url });
         }
         return result;
-    }
-
-    static escapeHtml(value) {
-        return String(value ?? '').replace(/[&<>"']/g, ch => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[ch]));
     }
 }
 

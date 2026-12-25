@@ -27,7 +27,7 @@ const distDir = path.join(__dirname, '..', 'dist');
 const PAGES = [
     'home/home', 'movie-details/movie-details', 'search/search', 'catalog/catalog', 'ratings/ratings',
     'person-details/person-details', 'studio/studio', 'news/news', 'calendar/calendar',
-    'box-office/box-office', 'games/games', 'downloads/downloads', 'live/live'
+    'box-office/box-office', 'games/games', 'downloads/downloads', 'live/live', 'profile/profile'
 ].map(page => `src/pages/${page}.html`);
 const MIN_RUN = 5;
 

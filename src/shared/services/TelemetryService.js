@@ -19,9 +19,11 @@
     const BG_QUEUE_KEY = 'telemetryBgQueueV1';
     const DAY_MS = 86400000;
     const FLUSH_INTERVAL_MS = 30000;
-    const MAX_EVENTS_PER_BATCH = 10;
+    const FLUSH_AT_EVENTS = 10;
+    // The rules check every field of every event and stop at 1000 expressions: a report of four is refused.
+    const EVENTS_PER_REPORT = 3;
     const MAX_BUFFERED_EVENTS = 30;
-    const MAX_BATCHES_PER_SESSION = 15;
+    const MAX_REPORTS_PER_SESSION = 40;
     const MAX_EVENT_COUNT = 1000;
     const MAX_DETAIL_LEN = 240;
     const MAX_STACK_LEN = 400;
@@ -209,7 +211,7 @@
 
     function createCollector(deps = {}) {
         const buffer = new Map();
-        let batchesSent = 0;
+        let reportsSent = 0;
         let flushTimer = null;
         let flushing = false;
         let started = false;
@@ -279,7 +281,7 @@
 
         function enqueue(rawEvent) {
             try {
-                if (batchesSent >= MAX_BATCHES_PER_SESSION) return false;
+                if (reportsSent >= MAX_REPORTS_PER_SESSION) return false;
                 const event = normalizeEvent(rawEvent);
                 if (!event) return false;
 
@@ -294,7 +296,7 @@
                     if (buffer.size >= MAX_BUFFERED_EVENTS) return false;
                 }
                 buffer.set(key, event);
-                if (buffer.size >= MAX_EVENTS_PER_BATCH) {
+                if (buffer.size >= FLUSH_AT_EVENTS) {
                     void flush();
                 } else {
                     scheduleFlush();
@@ -316,7 +318,7 @@
 
         async function flush() {
             if (flushing || buffer.size === 0) return 'empty';
-            if (batchesSent >= MAX_BATCHES_PER_SESSION) {
+            if (reportsSent >= MAX_REPORTS_PER_SESSION) {
                 buffer.clear();
                 return 'capped';
             }
@@ -331,42 +333,47 @@
                 return 'unavailable';
             }
 
-            const entries = Array.from(buffer.entries()).slice(0, MAX_EVENTS_PER_BATCH);
-            const events = entries.map(([, item]) => ({ ...item }));
-            for (const [key] of entries) buffer.delete(key);
-
-            const payload = {
-                schema: 1,
-                userId,
-                createdAt: serverTimestamp(),
-                day: epochDay(now),
-                ver: getVersion(),
-                page: getPage(),
-                online: isOnline(),
-                events
-            };
-
             flushing = true;
-            try {
-                await db.collection(COLLECTION).add(payload);
-                batchesSent += 1;
-                lastFlushErrorAt = 0;
-                return 'sent';
-            } catch (error) {
-                lastFlushErrorAt = nowFn();
-                // Put events back if space permits so they can retry once auth/network settles
-                for (const [key, item] of entries) {
-                    if (!buffer.has(key) && buffer.size < MAX_BUFFERED_EVENTS) {
-                        buffer.set(key, item);
+            const sendReport = async (entries) => {
+                try {
+                    await db.collection(COLLECTION).add({
+                        schema: 1,
+                        userId,
+                        createdAt: serverTimestamp(),
+                        day: epochDay(now),
+                        ver: getVersion(),
+                        page: getPage(),
+                        online: isOnline(),
+                        events: entries.map(([, item]) => ({ ...item }))
+                    });
+                    return true;
+                } catch (error) {
+                    reportsSent -= 1;
+                    // A report the rules refused would be refused for ever and hold up the rest; any other waits for its turn.
+                    if (error?.code !== 'permission-denied') {
+                        for (const [key, item] of entries) {
+                            if (!buffer.has(key) && buffer.size < MAX_BUFFERED_EVENTS) buffer.set(key, item);
+                        }
                     }
+                    console.debug('[TelemetryService] Flush skipped:', error?.code || error?.message || 'error');
+                    return false;
                 }
-                console.debug('[TelemetryService] Flush skipped:', error?.code || error?.message || 'error');
-                return 'failed';
+            };
+            try {
+                // All at once: a page that is being closed has no time for one after another.
+                const reports = [];
+                while (buffer.size > 0 && reportsSent < MAX_REPORTS_PER_SESSION) {
+                    const entries = Array.from(buffer.entries()).slice(0, EVENTS_PER_REPORT);
+                    for (const [key] of entries) buffer.delete(key);
+                    reportsSent += 1;
+                    reports.push(sendReport(entries));
+                }
+                const sent = (await Promise.all(reports)).every(Boolean);
+                lastFlushErrorAt = sent ? 0 : nowFn();
+                return sent ? 'sent' : 'failed';
             } finally {
                 flushing = false;
-                if (buffer.size > 0 && batchesSent < MAX_BATCHES_PER_SESSION) {
-                    scheduleFlush();
-                }
+                if (buffer.size > 0 && reportsSent < MAX_REPORTS_PER_SESSION) scheduleFlush();
             }
         }
 
@@ -488,7 +495,7 @@
                 if (items.length === 0) return 0;
                 await storage.remove(BG_QUEUE_KEY);
                 let added = 0;
-                for (const item of items.slice(0, MAX_EVENTS_PER_BATCH)) {
+                for (const item of items.slice(0, MAX_BUFFERED_EVENTS)) {
                     if (enqueue({
                         category: 'runtime',
                         target: item?.target || 'background.js',

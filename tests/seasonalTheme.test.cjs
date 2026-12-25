@@ -105,19 +105,13 @@ assert.ok(!root.classList.contains('season-halloween'));
 assert.strictEqual(root.dataset.season, undefined);
 
 // The opt-out persists through the synchronous mirror.
-service.setEnabled(false);
-assert.strictEqual(localStorage.getItem(service.MIRROR_KEY), '0');
+const switchDecor = isOn => localStorage.setItem(service.MIRROR_KEY, isOn ? '1' : '0');
+switchDecor(false);
+assert.strictEqual(service.isEnabled(), false);
 assert.strictEqual(service.getActiveDecor(at(10, 20)), null);
 service.apply({ date: at(10, 20) });
 assert.ok(!root.classList.contains('season-halloween'));
-
-// Settings preview is page-local and does not touch storage.
-service.preview(true);
-assert.strictEqual(service.isEnabled(), true);
-assert.strictEqual(localStorage.getItem(service.MIRROR_KEY), '0');
-service.preview(null);
-assert.strictEqual(service.isEnabled(), false);
-service.setEnabled(true);
+switchDecor(true);
 assert.strictEqual(service.isEnabled(), true);
 
 const logo = service.getLogoMarkup('nav-logo-image');
@@ -240,10 +234,10 @@ for (const [, reference] of sideArt.matchAll(/url\(#(\w+)\)/g)) {
     // Off-season and opt-out both hide the banner.
     banner.render(at(12, 1));
     assert.strictEqual(bannerRoot.hidden, true);
-    service.setEnabled(false);
+    switchDecor(false);
     banner.render(at(10, 20));
     assert.strictEqual(bannerRoot.hidden, true);
-    service.setEnabled(true);
+    switchDecor(true);
 
     // Dismissal lasts for this season's year only.
     banner.render(at(10, 20));
@@ -284,36 +278,31 @@ for (const [, reference] of sideArt.matchAll(/url\(#(\w+)\)/g)) {
     assert.ok(dayTimer, 'apply() schedules the next day');
     assert.ok(Math.abs(dayTimer.ms - (nextMidnight - clock + 500)) < 1000, `the day timer waits until just after midnight (${dayTimer.ms} ms)`);
 
-    // A season script that fails to load is tried again on the next call, from the script that failed.
+    // A season's scripts are fetched together and run in order. When one fails, the next call takes the list again.
     const appended = [];
     const savedHead = globalThis.document.head;
     const savedCreate = globalThis.document.createElement;
     globalThis.document.head = { appendChild: script => appended.push(script) };
     globalThis.document.createElement = () => ({ remove() {} });
+    const names = scripts => scripts.map(script => script.src.match(/newyear\/(\w+)\.js$/)[1]);
     try {
+        const newYear = service.SEASONS.find(item => item.id === 'newyear');
         const first = service.loadRuntime('newyear');
-        await new Promise(resolve => setImmediate(resolve));
-        assert.strictEqual(appended.length, 1);
+        assert.deepStrictEqual(names(appended), [...newYear.runtime], 'every script is asked for at once');
+        assert.ok(appended.every(script => script.async === false), 'scripts run in the declared order');
         appended[0].onload();
-        await new Promise(resolve => setImmediate(resolve));
-        assert.strictEqual(appended.length, 2);
         appended[1].onerror();
-        await assert.rejects(first, /Could not load src\/shared\/seasonal\/newyear\/tree\.js/);
-        const second = service.loadRuntime('newyear');
-        assert.notStrictEqual(second, first, 'a failed load is not cached');
-        await new Promise(resolve => setImmediate(resolve));
-        assert.match(appended[2].src, /newyear\/tree\.js$/, 'scripts already loaded are not fetched again');
-        appended[0].fired = appended[1].fired = true;
-        let settled = false;
-        second.then(() => { settled = true; });
-        for (let index = 2; index < 40 && !settled; index++) {
-            await new Promise(resolve => setImmediate(resolve));
-            appended.forEach(script => { if (!script.fired) { script.fired = true; script.onload(); } });
-        }
-        assert.ok(settled, 'the second load finishes');
-        const runtimeCount = service.SEASONS.find(item => item.id === 'newyear').runtime.length;
-        assert.strictEqual(appended.length, runtimeCount + 1, 'only the failed script is fetched twice');
-        assert.strictEqual(service.loadRuntime('newyear'), second, 'a finished load is cached');
+        await assert.rejects(first, new RegExp(`Could not load src/shared/seasonal/newyear/${newYear.runtime[1]}\\.js`));
+
+        // Home's sign stands on what every page loads.
+        appended.length = 0;
+        const sign = service.loadRuntime('newyear', 'sign');
+        assert.deepStrictEqual(names(appended), [...newYear.runtime, ...newYear.sign], 'the failed list is loaded again, then the sign');
+        appended.forEach(script => script.onload());
+        await sign;
+        await service.loadRuntime('newyear');
+        assert.strictEqual(service.loadRuntime('newyear', 'sign'), sign, 'a finished load is kept');
+        assert.strictEqual(appended.length, newYear.runtime.length + newYear.sign.length, 'nothing is fetched twice');
     } finally {
         globalThis.document.head = savedHead;
         globalThis.document.createElement = savedCreate;

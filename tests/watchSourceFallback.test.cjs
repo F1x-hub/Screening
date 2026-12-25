@@ -5,6 +5,7 @@
  *   offered by name on the run's summary, «Ни один источник не запустился»;
  * - a failure reported while the run is switching is handled once the switch settles;
  * - «Попробовать другой источник» skips what already failed for this title;
+ * - a source that lacks the chosen episode is passed by under that reason, not as a dead one;
  * - a frame that missed its load timeout shows where the run goes next, not an error,
  *   and is counted as a failed start when the run moves on;
  * - the empty and final screens tell a missing title from a missing network, and their
@@ -39,7 +40,11 @@ function harness({ values = ['parser:exfs', 'parser:animego', 'parser:rutube', '
         setTimeout(callback, delay = 0) { const id = nextId++; timers.set(id, { at: now + delay, callback }); return id; },
         clearTimeout(id) { timers.delete(id); },
         addEventListener() {}, removeEventListener() {},
-        Utils: { showToast: (message, type) => toasts.push({ message, type }) },
+        Utils: { showToast(message, type) {
+            const toast = { message, type, dismissed: false };
+            toasts.push(toast);
+            return { dismiss() { toast.dismissed = true; } };
+        } },
         PlayerMetrics: { record: async (type, options) => { records.push({ type, ...options }); return true; }, attach: () => () => {} },
         PlayerDiagnostics: { safeSourceId: value => String(value || '').replace(/^parser:/, '') || 'unknown' }
     };
@@ -117,6 +122,8 @@ test('silent sources are not switched to: the run ends in an honest summary that
     assert.deepEqual(h.changes.map(change => change.value), ['parser:animego'], 'Rutube and Veoveo are never mounted by themselves');
     const summary = h.overlay();
     assert.equal(summary.message, 'Ни один источник не запустился.', 'not the last source\'s own reason');
+    assert.deepEqual(h.toasts.map(toast => [toast.message, toast.dismissed]),
+        [['«exfs» не запустился. Пробуем «animego» (2 из 4).', true]], '«Пробуем…» does not stand beside the summary');
     assert.deepEqual(summary.buttons, ['Открыть «rutube»', 'Открыть «veoveo»', 'Искать источники заново']);
     assert.equal(summary.buttons.includes('Попробовать другой источник'), false, 'there is no other source to try');
     assert.equal(h.manager.watchRunSummaryRequestId, 2, 'the page knows not to cover the summary with the source\'s card');
@@ -124,6 +131,14 @@ test('silent sources are not switched to: the run ends in an honest summary that
     await h.flush();
     assert.deepEqual(h.changes.at(-1), { value: 'parser:veoveo', userInitiated: true }, 'a silent source is the viewer\'s own choice');
     assert.match(h.toasts.at(-1).message, /нажмите ▶ в плеере источника/);
+});
+
+test('sources that fail one after another leave one notice on the screen, about the newest', async () => {
+    const h = harness({ values: ['parser:exfs', 'parser:kinogo', 'parser:alloha', 'parser:collaps'] });
+    for (let requestId = 1; requestId <= 3; requestId++) {
+        assert.equal(await h.manager.handleWatchSourceFailure(h.manager.activeSourceValue, requestId, 'provider-unreachable'), true);
+    }
+    assert.deepEqual(h.toasts.map(toast => toast.dismissed), [true, true, false]);
 });
 
 test('without a network the summary says so and «Повторить» searches again', async () => {
@@ -167,6 +182,52 @@ test('«Попробовать другой источник» skips what alread
     assert.deepEqual([...h.manager.watchFailedSources.get('42')], ['parser:exfs']);
 });
 
+test('a source without the chosen episode is passed by in these words, and the summary says so', async () => {
+    const values = ['parser:exfs', 'parser:kinogo', 'parser:animego', 'parser:collaps'];
+    // What a parser's showMissingEpisode comes to on the page (createSourceLifecycleOptions).
+    const lacks = value => async function() { this.noteEpisodeMissing(value); return false; };
+    const at = episodeNumber => ({ kinopoiskId: '42', seasonNumber: 1, episodeNumber });
+    const make = missing => {
+        const h = harness({ values, film: false });
+        h.manager.playbackController.getSelection = () => at(5);
+        for (const value of missing) h.manager.mounts[value] = lacks(value);
+        return h;
+    };
+
+    const some = make(['parser:kinogo', 'parser:collaps']);
+    assert.equal(await some.manager.handleWatchSourceFailure('parser:exfs', 1, 'no-playback'), true);
+    assert.deepEqual(some.toasts.map(toast => toast.message), [
+        '«exfs» не запустился. Пробуем «collaps» (2 из 4).',
+        'На «collaps» этой серии нет. Пробуем «kinogo» (3 из 4).',
+        'На «kinogo» этой серии нет. Пробуем «animego» (4 из 4).'
+    ]);
+    assert.deepEqual(some.records.filter(record => record.type === 'fallback').map(record => record.providerId), ['exfs'],
+        'a missing episode is no fault of the source');
+    assert.equal(await some.manager.handleWatchSourceFailure('parser:animego', some.manager.sourceSwitchRequestId, 'media-error'), false);
+    assert.equal(some.overlay().message, 'Часть источников не запустилась, а на других этой серии нет.');
+    assert.deepEqual(some.overlay().buttons, ['Искать источники заново']);
+
+    // The viewer stands on the card of a source without the episode and presses «другой источник».
+    const none = make(values);
+    none.manager.noteEpisodeMissing('parser:exfs');
+    none.manager.noteEpisodeMissing('parser:animego');
+    none.manager.tryOtherWatchSource();
+    await none.flush();
+    assert.deepEqual(none.changes.map(change => change.value), ['parser:collaps', 'parser:kinogo'], 'a source known to lack it is not opened again');
+    assert.equal(none.toasts[0].message, 'На «exfs» этой серии нет. Пробуем «collaps» (3 из 4).');
+    assert.equal(none.overlay().message, 'Этой серии нет ни в одном проверенном источнике.');
+
+    // Another episode, or a new search, asks every source again.
+    none.manager.playbackController.getSelection = () => at(4);
+    assert.equal(none.manager.lacksEpisode('parser:exfs'), false);
+    none.manager.playbackController.getSelection = () => at(5);
+    assert.equal(none.manager.lacksEpisode('parser:exfs'), true);
+    none.manager.handleWatchClick = async () => {};
+    none.overlay().click('Искать источники заново');
+    await none.flush();
+    assert.equal(none.manager.lacksEpisode('parser:exfs'), false);
+});
+
 test('a frame that never loads: the switch is shown at once, made 5 s later and counted as a failed start', async () => {
     const h = harness();
     h.manager.playerMetricsAttempt = { requestId: 1, providerId: 'exfs', startAt: 0, complete: false, attached: false, awaitPlayback: true, value: 'parser:exfs', movieId: '42' };
@@ -205,6 +266,13 @@ test('nothing found: the empty screen names the kind of title or the network, an
     series.manager.showNoWatchSource();
     assert.equal(series.overlay().message, 'Этого сериала нет ни в одном источнике.');
 
+    // A special is asked of the torrents only: a new search would find nothing.
+    const special = harness({ film: false, online: false });
+    special.manager.playbackController = { getSelection: () => ({ seasonNumber: 0, episodeNumber: 3 }) };
+    special.manager.showNoWatchSource();
+    assert.equal(special.overlay().message, 'Спецвыпусков в онлайн-источниках нет.');
+    assert.deepEqual(special.overlay().buttons, []);
+
     const offline = harness({ online: false });
     offline.manager.showNoWatchSource();
     assert.match(offline.overlay().message, /Проверьте интернет/);
@@ -237,9 +305,11 @@ test('nothing found: the empty screen names the kind of title or the network, an
 test('the availability check asks both titles at once and tells failed searches from a missing title', async () => {
     const method = getMovieDetailsMethod('probeSourceAvailability');
     assert.match(method, /^probeSourceAvailability\(movieId = /, 'probeSourceAvailability signature');
-    const context = { setTimeout, clearTimeout, Promise, Map, Set, String, Boolean };
+    // The 20 s limit of a search must not keep this process alive once every case has passed.
+    const timer = (run, ms) => { const id = setTimeout(run, ms); return ms > 1000 ? id.unref() : id; };
+    const context = { setTimeout: timer, clearTimeout, Promise, Map, Set, String, Boolean };
     vm.createContext(context);
-    vm.runInContext(`class Page { ${method} }\nthis.Page = Page;`, context);
+    vm.runInContext(`class Page { ${method}\n${['sourceQuery', 'seasonNames'].map(getMovieDetailsMethod).join('\n')} }\nthis.Page = Page;`, context);
     const make = parsers => Object.assign(new context.Page(), {
         selectedMovie: { kinopoiskId: 42, name: 'Фильм', alternativeName: 'Film', year: 2020, type: 'film' },
         parserRegistry: { get: id => parsers[id] }, getParserSelectorIds: () => new Set(Object.keys(parsers)),
@@ -264,6 +334,36 @@ test('the availability check asks both titles at once and tells failed searches 
     const missing = make({ a: { id: 'a', cachedSearch: async () => null }, b: { id: 'b', cachedSearch: async () => { throw new Error('x'); } } });
     await missing.probeSourceAvailability();
     assert.equal(missing.sourceProbeAllFailed, false, 'a provider that answered «no such film» is an answer');
+
+    // The first film shown may be a copy; the whole one is asked for again only when it is looked for by other data.
+    const answers = [];
+    const later = make({
+        title: { id: 'title', cachedSearch: async title => { answers.push(title); return { url: 'x' }; } },
+        number: { id: 'number', cachedSearch: async (_title, _year, { tmdbId }) => { answers.push(tmdbId); return tmdbId ? { url: 'y' } : null; } }
+    });
+    later.selectedMovie = { kinopoiskId: 42, name: 'Фильм', year: 2020, type: 'film' };
+    const first = later.probeSourceAvailability();
+    later.selectedMovie = { ...later.selectedMovie, description: 'whole' };
+    assert.equal(later.probeSourceAvailability(), first, 'the same data: the same search');
+    await first;
+    assert.deepEqual([...later.sourceAvailability], [['title', 'found'], ['number', 'missing']]);
+    later.selectedMovie = { ...later.selectedMovie, tmdbId: 7 };
+    const second = later.probeSourceAvailability();
+    assert.notEqual(second, first);
+    assert.deepEqual([...later.sourceAvailability], [['title', 'found']], 'a found source stays in the list meanwhile');
+    await second;
+    assert.deepEqual([...later.sourceAvailability], [['title', 'found'], ['number', 'found']]);
+    assert.deepEqual(answers, ['Фильм', null, 'Фильм', 7]);
+
+    // Whoever waits for the first verdict gets the one of the better search.
+    later.sourceProbePromise = null;
+    later.selectedMovie = { kinopoiskId: 42, name: 'Фильм', year: 2020, type: 'film' };
+    const early = later.probeSourceAvailability();
+    later.selectedMovie = { ...later.selectedMovie, tmdbId: 7 };
+    void later.probeSourceAvailability();
+    await early;
+    assert.equal(later.sourceAvailability.get('number'), 'found');
+    assert.equal(later.sourceProbeDone, true);
 });
 
 test('«Смотреть» waits for a better-ranked source at most 2.5 s once one is found', async () => {

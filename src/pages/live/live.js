@@ -90,7 +90,7 @@
     }
 
     // Empty-state text is re-rendered on a language switch; data-i18n is not used for
-    // dynamic text because Navigation's translatePage() would overwrite it.
+    // dynamic text because translatePage() would put the markup's own back.
     let emptyKeys = null;
 
     function playbackIdentity() {
@@ -410,7 +410,7 @@
         try {
             const raw = localStorage.getItem(VOLUME_KEY);
             const value = raw === null ? NaN : Number(raw);
-            return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 1;
+            return value > 0 && value <= 1 ? value : 1;
         } catch { return 1; }
     }
 
@@ -425,6 +425,7 @@
         els.mute.setAttribute('aria-label', muted ? t('unmute') : t('mute'));
         const volume = String(muted ? 0 : relay.video.volume);
         if (els.volume.value !== volume) els.volume.value = volume;
+        els.volume.style.setProperty('--range-fill', `${volume * 100}%`);
     }
 
     function toggleSound() {
@@ -432,7 +433,7 @@
         if (!relay.watching || !video) return;
         if (video.muted || video.volume === 0) {
             video.muted = false;
-            if (video.volume === 0) video.volume = 0.5;
+            if (video.volume === 0) video.volume = savedVolume();
             video.play().catch(() => {});
         } else {
             video.muted = true;
@@ -447,7 +448,8 @@
         video.volume = value;
         video.muted = value === 0;
         if (value > 0) video.play().catch(() => {});
-        try { localStorage.setItem(VOLUME_KEY, String(value)); } catch { /* storage blocked */ }
+        // One volume for every player; a mute is not kept.
+        if (value > 0) try { localStorage.setItem(VOLUME_KEY, String(value)); } catch { /* storage blocked */ }
         renderSound();
     }
 
@@ -575,7 +577,7 @@
         } catch (error) {
             console.warn('[Live] Could not join the relay:', error);
             els.notice.hidden = false;
-            els.notice.textContent = error?.message || t('relay_connect_failed');
+            els.notice.textContent = t('relay_connect_failed');
         }
         renderRelayButtons();
         renderSound();

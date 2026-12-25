@@ -1,32 +1,8 @@
 # Remaining work
 
 What is still open after the first-load fixes and the removal of the old list pages.
-Last reviewed on 2026-12-08. Delete an entry once it is done; `CHANGELOG.md`
+Last reviewed on 2026-12-25. Delete an entry once it is done; `CHANGELOG.md`
 records what was finished. Sections go from the most urgent to the least.
-
-## Do first
-
-- **Find out why `tests/hdrezkaProviderBrowser.cjs` still fails now and then.** `pretest`
-  starts with it, so one failure stops the whole of `npm test`. Of the three failures seen
-  before 2026-11-18, all in the manual «Повторить поиск HDRezka» step, one is explained and
-  fixed: under load the first video data came after the 5 s readiness timeout, and the test
-  counted the 12 s grace wait that starts then as an automatic fallback (in the product the
-  late video stayed «unavailable» and was replaced; that is fixed too). The other two, the
-  click timing out and the wait for the video to play, are not explained. One thing to
-  check for the click: `populateSourceSelector()` builds the «Повторить поиск HDRezka»
-  button anew on every call, and `refreshHdrezkaAccessActions()` calls it on every error
-  state of the HDRezka lifecycle, so a late state can detach the button the test is about
-  to press.
-
-  | Load | Failures before the fix | After it |
-  | --- | --- | --- |
-  | none | 0 of 10 | 0 of 2 |
-  | 3 parallel copies | 1 of 12 | 1 of 12 |
-  | 5 parallel copies | 1 of 10 | not measured |
-
-  The failure after the fix was new: the browser closed while the test took a screenshot of an
-  error scenario (`page.screenshot: Target page, context or browser has been closed`,
-  line 551). Parallel copies also write the same screenshot files under `artifacts/`.
 
 ## Bugs users can see
 
@@ -37,20 +13,13 @@ records what was finished. Sections go from the most urgent to the least.
   and does not press twice, so the cause and whether a second press helps are unknown. It
   may be a press during a re-render, a watch run ending silently, or a regression from the
   film page's loading changes in 1.5.0.
-- **Collections can be missing from the card menu on Ratings.** For a user with a
-  collection, the section appeared in 1 load of 10. The list may be read before the
-  session is known; this has not been confirmed.
-- **A rating deleted in another tab can still show in the film page's dialog.** A read
-  returns `null` both for a missing rating and for a failed read, and the dialog keeps
-  the rating it knows.
-- **Settings sections grow after the first paint, and a name only Firestore knows moves
-  the navigation bar once.** Both are described under "Known open defects" in
-  [`tests/e2e/README.md`](../tests/e2e/README.md).
-- **Probably fixed, check at 390px: the film page was wider than a narrow window.** Its tab
-  row («О фильме», «Актёры», «Награды»…) was 477px wide and pushed the whole column 46px to
-  the left. Since the lower-sections redesign (c95cf5e) `.tab-buttons` scrolls sideways
-  (`overflow-x: auto`), which should stop that; nobody has looked at 390px since. Delete
-  this entry after that look, or record the new width.
+- **The Kinopoisk API is used in version 1.4, its documentation describes 1.5.** No end date
+  for 1.4 is known. A move touches `KINOPOISK_CONFIG.BASE_URL`,
+  `KinopoiskService._fetchWithRotation` and `KINOPOISK_API_PREFIX` of the `kinopoiskProxy` function, needs
+  a comparison of the answers with a working key and a deployment. The service also advises
+  `eu-api.poiskkino.dev` for requests from abroad, and the proxy runs in us-central1.
+- **A name only Firestore knows moves the navigation bar once.** It is described under "Known
+  open defects" in [`tests/e2e/README.md`](../tests/e2e/README.md).
 - **A prolific Kinopoisk person's later films get their year over several visits.**
   `/v1.4/person/{id}` lists the films without year or type. The person's own Kinopoisk
   page fills them in for its first 50 films at once; the rest come from the film pages
@@ -78,7 +47,7 @@ records what was finished. Sections go from the most urgent to the least.
 
   | Source | Player | Forward presses inside loaded data |
   | --- | --- | --- |
-  | HDRezka, Rutube, AnimeGo | the extension's hls.js | all, 2–20 ms each; 300 s stay behind |
+  | Rutube, AnimeGo | the extension's hls.js | all, 2–20 ms each; 300 s stay behind |
   | Seasonvar | the extension's page, a plain MP4 | all; one seek of 1.1 s at 0.1 s presses |
   | Collaps, KinoGo, Ex-FS | Venom frame, with the keeper | all at 5 s, 1 s and 0.1 s; at 0.25–0.5 s two of four in about one phase of three |
   | Alloha | its own frame player, with the keeper | all |
@@ -99,21 +68,20 @@ records what was finished. Sections go from the most urgent to the least.
     that flush back made the frame start over («Загрузка плеера…») in two runs of three, so
     the keeper lets it pass. The owner accepted jumps back as they are.
   - The extension's loader was never seen in a frame, even on 700 ms reloads; what a viewer
-    sees there was not checked. Torrents were not run (same hls.js settings as HDRezka).
+    sees there was not checked. Torrents were not run (same hls.js settings as Rutube).
 
   The script needs `npm run live:bridge`; `--detail` prints the seconds kept behind before
   each jump, the loaded ranges and what the player did to its buffer.
-- **Two overlapping starts of one source may leave an empty player.** When a newer
-  `switchProvider` supersedes a mount still in flight, `PlaybackController` unmounts the
-  stale one with `element: mountResult?.element` (about line 1147), but only the removed
-  VidSrc adapter read that element: KinoGo, Rutube, Seasonvar and the Kinopoisk-ID adapters
-  clear the whole container, the newer player with it. Seen on 2026-11-27 only with a stub
-  parser under JSDOM (the first call rejects `STALE_PLAYBACK_REQUEST`, the second resolves,
-  no frame is left); not tried with real parsers or in a browser. The test that covered
-  this for VidSrc went with VidSrc.
+- **`PlaybackController.play`, `switchProvider` and the adapters' `mount` have no caller but tests.** The
+  page opens every source by `changeVideoSource` since 2026-12-25. Remove them together with the tests
+  that call them (`movieDetailsPhase3C/3E/3G`, `playbackControllerPhase3A`,
+  `playbackSwitchPendingProgress`, `playerEpisodeProviderRuntimeAcceptanceAudit`,
+  `broadcastEpisodePlayback`, `wave4SourcesAndPlayerReliability`), keeping what those tests say
+  about `applySelection` and the progress.
 - **A Live broadcast of a special (season 0) has no source that can play it.** VidSrc was
   the one adapter that declared `supportsBroadcastSelection` for S0; it was removed on
-  2026-11-27, and Seasonvar refuses season 0.
+  2026-11-27, and Seasonvar refuses season 0. The admin's series editor therefore offers no specials;
+  one already in the programme still opens and moves.
 - **The language list in very short windows.** Below about 400px high, the upper option
   can sit under the header when the page is scrolled to the end; scrolling up reveals
   it. This comes from the geometry, and no test covers it.
@@ -205,14 +173,7 @@ have been measured only in the rig so far.
 - **Rutube plays one video per series.** Its search takes the title only, so on Breaking Bad
   S1E2 it played the 58-minute S1E1; the hint now says the video was found by title. A search
   that names the season and episode was not built.
-- **A balancer move loses the positions kept in its frames.** They live in that site's storage,
-  and the page's own position (`watching_progress_`) is never sent to a frame. Sending it at the
-  start would keep a viewer's place across moves.
 - **The start picture of Seasonvar** is 722×406: the one stream it serves.
-- **`movieExtension_videoVolume` is 0 in the owner's browser**, so players on the extension's
-  own pages (Rutube, Seasonvar, HDRezka, AnimeGo) start muted while provider frames, with
-  their own storage, do not. Only the mute button and the volume slider write that value,
-  so this is probably a choice made once and forgotten. Worth asking before changing it.
 
 ## Rig reliability
 
@@ -258,8 +219,8 @@ Each of these needs a decision first.
   [`.agents/rules/visual-design.md`](../.agents/rules/visual-design.md).
 - **The old `watchlist` collection.** Films saved by the removed buttons on external
   sites stay there and do not appear in Bookmarks; nobody has counted them. Moving or
-  deleting them is a write to the production database. `WatchlistService` still has
-  users: the navigation count, Profile, Search and `RatingService`.
+  deleting them is a write to the production database. The extension no longer reads that
+  collection or the old `watching` one.
 - **`web_accessible_resources`** still exposes `libs/*.js`, `src/shared/firestore.js`,
   the shared services and several pages to every site through `<all_urls>`. The removed
   site scripts loaded those files into host pages. What is left may need far less, but

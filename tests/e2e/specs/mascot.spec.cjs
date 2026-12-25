@@ -226,6 +226,20 @@ test('an empty list makes the mascot sad, and a full one does not', async ({ pag
     await expect.poll(() => mascotState(page).then(s => s.flags.empty)).toBe(false);
 });
 
+test('a full bar leaves the mascot no place, and he comes back with it', async ({ page, extension }) => {
+    await openHomeWithMascot(page, extension, 'dark');
+    const logoWidth = width => page.evaluate(value => {
+        document.getElementById('navLogo').style.width = value;
+        dispatchEvent(new Event('resize'));
+    }, width);
+    const menu = await box(page, '#navMenu'), logo = await box(page, '#navLogo');
+    await logoWidth(`${menu.left - logo.left - 20}px`);
+    await expect(page.locator('.mascot-sprite')).toBeHidden();
+    await expect(page.locator('.mascot-hit')).toBeHidden();
+    await logoWidth('');
+    await expect(page.locator('.mascot-sprite')).toBeVisible();
+});
+
 test('the mascot stays away while the switch is off', async ({ page, extension }) => {
     await page.goto(extension.url(HOME));
     await expect(page.locator('#films-grid .movie-card-component')).toHaveCount(SECTIONS.films.length);

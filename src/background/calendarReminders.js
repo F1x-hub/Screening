@@ -22,6 +22,13 @@
             .filter(item => item && item.airDate === today && item.id && !notified.has(item.id));
     }
 
+    /** The account's list with what this browser has not sent there yet (CalendarReminderService.js). */
+    function withChanges(remote, copy) {
+        const changes = copy?.userId === remote.userId ? copy.changes : null;
+        if (!changes) return remote;
+        return { ...remote, changes, items: [...remote.items.filter(item => !Object.hasOwn(changes, item.id)), ...Object.values(changes).filter(Boolean)] };
+    }
+
     /** The next CHECK_HOUR:00 local time, as a timestamp. */
     function nextCheckTime(now = new Date()) {
         const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), CHECK_HOUR, 0, 0, 0);
@@ -65,8 +72,8 @@
         try {
             const remote = fetchImpl ? await fetchAccountReminders(chromeApi, fetchImpl) : null;
             if (remote && (remote.userId !== list?.userId || remote.updatedAtMs >= (Number(list?.updatedAtMs) || 0))) {
-                list = remote;
-                await chromeApi.storage.local.set({ [LOCAL_KEY]: remote });
+                list = withChanges(remote, list);
+                await chromeApi.storage.local.set({ [LOCAL_KEY]: list });
             }
         } catch (error) {
             console.warn('[Calendar] Reminders could not be read from the account:', error);

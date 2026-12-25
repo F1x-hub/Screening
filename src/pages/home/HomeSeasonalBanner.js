@@ -83,7 +83,7 @@
                 return;
             }
             const request = ++this.signRequest;
-            service.loadRuntime(season.id)
+            service.loadRuntime(season.id, 'sign')
                 .then(() => {
                     if (request !== this.signRequest || !global.NewYearScene) return;
                     this.sign = new global.NewYearScene(this.signHost, {

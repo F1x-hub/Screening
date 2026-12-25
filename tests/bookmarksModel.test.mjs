@@ -4,6 +4,11 @@
  */
 import assert from 'node:assert/strict';
 import * as Model from '../src/pages/bookmarks/bookmarksModel.js';
+import Utils from '../src/shared/utils/Utils.js';
+import progressModule from '../src/shared/services/ProgressService.js';
+
+globalThis.Utils = Utils;
+globalThis.ProgressService = progressModule.ProgressService;
 
 const item = (id, fields = {}) => Model.toItem(id, { status: 'watched', movieTitle: `Title ${id}`, ...fields }, null);
 
@@ -25,6 +30,22 @@ const item = (id, fields = {}) => Model.toItem(id, { status: 'watched', movieTit
     );
     const outside = Model.toItem(2, null, { name: 'Бегущий по лезвию' });
     assert.deepEqual([outside.title, outside.status, outside.inBookmarks], ['Бегущий по лезвию', null, false]);
+    assert.equal(Model.toItem(3, null).title, '', 'a film without a name is not named by its number');
+
+    // A film card: the first usable address, names of genres, nothing empty; both sources give one.
+    const safe = url => (String(url).startsWith('https://ok/') ? url : '');
+    assert.deepEqual(Model.filmCard({
+        name: 'Начало', alternativeName: 'Inception', year: 2010, type: 'movie', isSeries: false, genres: [{ name: 'фантастика' }, 'боевик', {}],
+        posterUrl: 'https://bad/1.jpg', poster: { url: 'https://ok/2.jpg' }, backdrop: { url: null }, movieLength: 148, kpRating: 0, rating: { kp: 8.7, imdb: 8.8 }
+    }, safe), {
+        name: 'Начало', alternativeName: 'Inception', year: 2010, type: 'movie', genres: ['фантастика', 'боевик'],
+        posterUrl: 'https://ok/2.jpg', movieLength: 148, kpRating: 8.7, imdbRating: 8.8
+    });
+    assert.deepEqual(Model.filmCard({ kinopoiskId: 5, name: 'Аркейн', genres: [], posterUrl: null, year: 2021, mediaType: 'tv', ratingKp: 8.9 }),
+        { name: 'Аркейн', year: 2021, type: 'tv-series', kpRating: 8.9 });
+    assert.deepEqual(Model.filmCard({}), {});
+    const posters = [[{ posterPath: 'https://bad/a.jpg' }, 'https://ok/film.jpg'], [{ posterPath: 'https://ok/own.jpg' }, 'https://ok/own.jpg'], [{}, 'https://ok/film.jpg']];
+    for (const [bookmark, poster] of posters) assert.equal(Model.toItem(1, bookmark, { posterUrl: 'https://ok/film.jpg' }, 0, safe).poster, poster);
 
     assert.equal(Model.toMillis(5), 5);
     assert.equal(Model.toMillis({ toMillis: () => 7 }), 7);
@@ -73,13 +94,17 @@ const item = (id, fields = {}) => Model.toItem(id, { status: 'watched', movieTit
     assert.equal(Model.inCollection(collections[1], '3'), true);
     assert.deepEqual(Model.collectionsOf(collections, 1).map(entry => entry.id), ['a']);
 
-    const picker = Model.pickerList(collections, 1);
-    assert.equal(picker.list[0].id, 'a', 'collections holding the film come first');
-    assert.equal(picker.canCreate, false);
-    assert.equal(Model.pickerList(collections, 1, 'Драмы').canCreate, true);
-    assert.equal(Model.pickerList(collections, 1, 'аниме').canCreate, false, 'an existing name is not offered again');
-
-    assert.deepEqual(Model.missingIds([1, '1', 2, 3], new Map([['2', {}]])), ['1', '3']);
+    const order = Model.pickerOrder(collections, 1);
+    assert.deepEqual(order.slice(0, 2), ['a', 'b'], 'collections holding the film come first');
+    assert.equal(Model.pickerOrder(collections)[0], 'b');
+    const picker = changed => Model.pickerList(changed, '', order).list.map(entry => entry.id);
+    assert.deepEqual(picker(collections), order);
+    // A tick changes the collection, not its place under the pointer; a new collection comes first.
+    assert.deepEqual(picker(collections.map(entry => (entry.id === 'c' ? { ...entry, movieIds: [1], updatedAt: 9000 } : entry))), order);
+    assert.deepEqual(picker([...collections, { id: 'new', name: 'Новая', movieIds: [], updatedAt: 1 }]), ['new', ...order]);
+    assert.equal(Model.pickerList(collections).canCreate, false);
+    assert.equal(Model.pickerList(collections, 'Драмы').canCreate, true);
+    assert.equal(Model.pickerList(collections, 'аниме').canCreate, false, 'an existing name is not offered again');
 }
 
 // «Продолжить»: progress, calendar labels, limits.
@@ -124,6 +149,13 @@ const item = (id, fields = {}) => Model.toItem(id, { status: 'watched', movieTit
     const quiet = { ...calendar, nextEvent: () => null };
     assert.equal(Model.continueCards(items, progress, quiet, { now }).some(card => card.item.id === '11'), false);
 
+    // So does a film in its credits; one watched again is where it is, not finished.
+    const film = (timestamp, fields = {}) => Model.continueCards([watching(13, { type: 'movie', releaseYear: 2020 })], { 13: { timestamp, duration: 7200, ...fields } }, null, { now })
+        .map(card => [card.variant, card.pct, card.leftMin]);
+    assert.deepEqual(film(7000), []);
+    assert.deepEqual(film(1800, { completed: true }), [['movie', 25, 90]]);
+    assert.deepEqual(film(0), [['fresh', 0, 0]]);
+
     // A throwing calendar helper does not break the block.
     const broken = { events, missedEpisodes: () => { throw new Error('x'); }, nextEvent: () => { throw new Error('x'); } };
     assert.equal(Model.continueCards(items, progress, broken, { now })[0].newCount, 0);
@@ -137,9 +169,11 @@ const item = (id, fields = {}) => Model.toItem(id, { status: 'watched', movieTit
     assert.deepEqual(Model.playTarget({ item: seriesItem, progress: { season: 2, episode: 4, completed: true } }), { season: 2, episode: 5 }, 'finished: the next one');
     assert.deepEqual(Model.playTarget({ item: seriesItem, progress: { season: 2, episode: 6, completed: true }, seasonEpisodes: 6 }), { season: 3, episode: 1 }, 'last of the season: the next season');
     assert.deepEqual(Model.playTarget({ item: seriesItem, progress: { episode: 2 } }), { season: 1, episode: 2 });
+    assert.deepEqual(Model.playTarget({ item: seriesItem, progress: { season: 2, episode: 4, timestamp: 2300, duration: 2400 } }), { season: 2, episode: 5 }, 'left in the credits: the next one, as on the film page');
 
-    assert.deepEqual(Model.progressShare({ completed: true }), { pct: 100, leftMin: 0 });
-    assert.deepEqual(Model.progressShare(null), { pct: 0, leftMin: 0 });
+    assert.deepEqual(Model.progressShare({ completed: true }), { pct: 100, leftMin: 0, finished: true });
+    assert.deepEqual(Model.progressShare(null, { kind: 'movie', length: 120 }), { pct: 0, leftMin: 0, finished: false });
+    assert.deepEqual(Model.progressShare({ timestamp: 1800 }, { kind: 'movie', length: 120 }), { pct: 25, leftMin: 90, finished: false }, 'the catalogue gives the length');
     assert.equal(Model.daysUntil('2026-12-02', now), 0);
     assert.equal(Model.daysUntil('2026-12-05T00:00:00Z', now), 3);
     assert.equal(Model.daysUntil('soon', now), null);

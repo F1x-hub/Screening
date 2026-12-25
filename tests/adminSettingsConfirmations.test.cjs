@@ -12,6 +12,9 @@ const adminHtml = read('src/pages/admin/admin.html');
 const adminJs = read('src/pages/admin/admin.js');
 const adminCss = read('src/shared/styles/admin.css');
 const settingsJs = read('src/pages/settings/settings.js');
+const mediaPlayerPaneJs = read('src/pages/settings/MediaPlayerPane.js');
+const settingsSources = [settingsJs, mediaPlayerPaneJs, ...['UpdatesPane.js', 'NewsSettingsPane.js', 'TvLoginPanel.js']
+    .map(name => read(`src/pages/settings/${name}`))].join('\n');
 
 function createWindow() {
     const dom = new JSDOM('<!doctype html><body><button id="trigger" class="btn-delete">Удалить</button><button id="bulkDeleteBtn">Удалить</button></body>', {
@@ -53,9 +56,12 @@ function createAdminPanel(window) {
         userToDelete: null,
         bulkDeleteInFlight: false,
         providerKeyActionRequest: false,
+        pendingUsers: [],
+        selectedApprovalIds: new Set(),
+        ratings: [],
+        cacheService: { dropRatingsOf() {} },
         errors: [],
         successes: [],
-        loadUsers: async () => {},
         updateSelectionUI() {}
     });
     // Admin reports results through the shared toast; record them by type.
@@ -108,7 +114,7 @@ async function testAdminUserDelete() {
     await tick();
     assert.deepEqual(deleted, [['u1', 'admin-1']]);
     assert.equal(button.disabled, true, 'the row button is busy while the deletion runs');
-    assert.equal(button.textContent, 'Удаление...');
+    assert.equal(button.textContent, 'Удаление…');
     // A second click while the deletion runs is ignored.
     await panel.showDeleteConfirmation({ id: 'u1', displayName: 'Анна' }, button);
     assert.equal(window.ConfirmDialog.isOpen(), false, 'no second dialog while a deletion runs');
@@ -143,6 +149,7 @@ async function testAdminBulkDelete() {
         cacheService: {
             checkWriteAccess: () => ({ canWrite: true }),
             buildRatingsMap: () => new Map(),
+            ratingsReadAt: () => 1,
             saveRatingsToCache: (ratings) => calls.push(['cache', ratings.map((r) => r.id)])
         },
         adminService: {
@@ -222,26 +229,15 @@ async function testSettingsDialogs() {
         'settings.updates.playback_confirm_button': 'Да, обновить',
         'settings.updates.playback_decline_button': 'Нет, подождать'
     };
-    window.i18n = { get: (key) => strings[key] || key };
-    const source = settingsJs.replace(/\r\n/g, '\n');
-    window.eval(`window.__settingsDialogs = (() => {
-${extractFunction(source, 'showJackettDeleteDialog')}
-${extractFunction(source, 'showPlaybackUpdateDialog')}
-return { showJackettDeleteDialog, showPlaybackUpdateDialog };
+    window.i18n = { get: (key, values = {}) => (strings[key] || key).replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole) };
+    window.eval(`window.__showPlaybackUpdateDialog = (() => {
+${extractFunction(settingsJs.replace(/\r\n/g, '\n'), 'showPlaybackUpdateDialog')}
+return showPlaybackUpdateDialog;
 })();`);
-    const { showJackettDeleteDialog, showPlaybackUpdateDialog } = window.__settingsDialogs;
-
-    const jackett = showJackettDeleteDialog({ name: 'RuTracker' });
-    let dialog = dialogParts(window);
-    assert.equal(dialog.title, 'Удалить RuTracker?');
-    assert.equal(dialog.message, 'Jackett удалит индексер из настроенных источников. Скачанные файлы MediaPlayer не затрагиваются.');
-    assert.equal(dialog.confirm.textContent, 'Удалить');
-    assert.ok(dialog.confirm.classList.contains('btn-danger'));
-    dialog.confirm.click();
-    assert.equal(await jackett, true);
+    const showPlaybackUpdateDialog = window.__showPlaybackUpdateDialog;
 
     const playback = showPlaybackUpdateDialog('1.6.0');
-    dialog = dialogParts(window);
+    const dialog = dialogParts(window);
     assert.equal(dialog.title, 'Сейчас идёт воспроизведение');
     assert.equal(dialog.message, 'Обновление до версии 1.6.0 может прервать просмотр.');
     assert.equal(dialog.confirm.textContent, 'Да, обновить');
@@ -260,13 +256,9 @@ function testMarkupContract() {
         'admin.js must not keep the removed dialog code');
     assert.doesNotMatch(adminCss, /\.delete-modal|\.deletion-stats|\.bulk-delete-preview|\.rating-preview/,
         'admin.css must not keep styles of the removed dialogs');
-    assert.doesNotMatch(settingsJs, /jackett-delete-dialog-overlay|update-playback-dialog-overlay/,
-        'Settings must not build its own yes/no overlays');
-    // The unsaved-changes prompt is a two-way choice without a "stay" answer, and
-    // the Jackett add and config dialogs are forms: they stay page-owned.
-    assert.match(settingsJs, /function showUnsavedDialog\(/);
-    assert.match(settingsJs, /function showJackettIndexerAddDialog\(/);
-    assert.match(settingsJs, /function showJackettIndexerConfigDialog\(/);
+    assert.doesNotMatch(settingsSources, /dialog-overlay/, 'Settings must not build its own yes/no overlays');
+    assert.doesNotMatch(settingsJs, /beforeunload|showUnsavedDialog/, 'Settings apply at once: leaving the page asks nothing');
+    assert.match(mediaPlayerPaneJs, /ConfirmDialog\.confirm\(\{[\s\S]{0,300}?danger: true/, 'an indexer is deleted only after a question');
 }
 
 // Both pages report results through the shared Utils.showToast with a real type.
@@ -276,14 +268,14 @@ function testToastContract() {
     for (const [name, html] of [['admin.html', adminHtml], ['settings.html', settingsHtml]]) {
         assert.match(html, /<script[^>]+src="[^"]*shared\/utils\/Utils\.js"/, `${name} loads Utils.js`);
     }
-    assert.doesNotMatch(settingsJs, /function showToast\(|className = 'toast|--filter-exclude-border/,
+    assert.doesNotMatch(settingsSources, /function showToast\(|className = 'toast|--filter-exclude-border/,
         'Settings must not build its own toast');
     assert.doesNotMatch(settingsCss, /^\.toast\s*\{/m, 'settings.css must not keep the old toast style');
     assert.doesNotMatch(adminJs, /showSuccessMessage|admin-success|this\.showError\(/,
         'Admin must not keep its own success/error banners');
-    for (const source of [settingsJs, adminJs]) {
+    for (const source of [settingsSources, adminJs]) {
         for (const call of source.matchAll(/Utils\.showToast\((?:[^;]|\n)*?\);/g)) {
-            assert.match(call[0], /, '(success|error|warning|info)'\);$/, `toast without a type: ${call[0]}`);
+            assert.match(call[0], /, '(success|error|warning|info)'(?:\)+;$|, )/, `toast without a type: ${call[0]}`);
         }
     }
     assert.match(settingsJs, /Utils\.showToast\(i18n\.get\('settings\.save_failed'\), 'error'\)/,

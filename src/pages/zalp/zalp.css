@@ -572,6 +572,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    margin-block: -5px;
+    padding-block: 5px;
     font-size: var(--font-size-md);
     font-weight: 500;
     list-style: none;
@@ -588,7 +590,7 @@
 }
 
 .zl-help[open] summary {
-    margin-bottom: 12px;
+    margin-bottom: 7px;
 }
 
 .zl-help[open] summary svg {

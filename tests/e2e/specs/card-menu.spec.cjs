@@ -1,6 +1,6 @@
 /**
  * The ⋮ menu of the poster card on Home, in the catalogue and on the studio page: the cards are drawn without
- * the viewer's bookmarks, so the menu reads the film's own when it opens.
+ * the viewer's bookmarks, so the menu reads the film's own, and the collections, when it opens.
  */
 const { test, expect, emulator, setTheme, waitForStillness } = require('../lib/fixtures.cjs');
 const { SECTIONS, kinopoiskIdFor } = require('../lib/catalog.cjs');
@@ -32,7 +32,7 @@ for (const [name, url, grid] of [
 
         await card.locator('.mc-menu-btn').click();
         await expect(menu).toBeVisible();
-        await expect(item('toggle-favorite')).toBeFocused();
+        await expect(card.locator('.mc-menu-btn')).toBeFocused();
         await expect(item('toggle-watching')).toHaveAttribute('data-is-watching', 'true');
         await expect(item('toggle-favorite')).toHaveAttribute('data-is-favorite', 'true');
         for (const theme of ['dark', 'light']) {
@@ -54,13 +54,26 @@ for (const [name, url, grid] of [
         expect([saved.isFavorite, saved.notes]).toEqual([true, 'моя заметка']);
         await expect(page).toHaveURL(new RegExp(url.split('?')[0]));
 
-        // Taking the status off deletes the bookmark; one with a note is asked about.
-        await card.locator('.mc-menu-btn').click();
-        await expect(card.locator('.mc-menu-btn[aria-busy]')).toHaveCount(0);
-        await item('toggle-watchlist').click();
-        const dialog = page.getByRole('alertdialog', { name: 'Убрать из закладок?' });
-        await dialog.locator('[data-confirm-dialog="cancel"]').click();
-        await expect(dialog).toBeHidden();
+        // The heart does not depend on the status: without the status the film stays for its heart.
+        const press = async action => {
+            await card.locator('.mc-menu-btn').click();
+            await expect(card.locator('.mc-menu-btn[aria-busy]')).toHaveCount(0);
+            await item(action).click();
+        };
+        // Notices stand in a stack: the newest is the last.
+        const undo = page.getByRole('button', { name: 'Отменить' }).last();
+        await press('toggle-watchlist');
+        await expect.poll(async () => (await bookmark(movieId))?.status).toBe(null);
+        expect((await bookmark(movieId)).isFavorite).toBe(true);
+        await undo.click();
+        await expect.poll(async () => (await bookmark(movieId))?.status).toBe('plan_to_watch');
+
+        // Without both the bookmark goes, and «Отменить» brings it back with its note.
+        await press('toggle-watchlist');
+        await press('toggle-favorite');
+        await expect.poll(() => bookmark(movieId)).toBe(undefined);
+        await undo.click();
+        await expect.poll(async () => (await bookmark(movieId))?.isFavorite).toBe(true);
         expect((await bookmark(movieId)).notes).toBe('моя заметка');
 
         // A film with no bookmark, from the keyboard.
@@ -69,10 +82,54 @@ for (const [name, url, grid] of [
         await second.locator('.mc-menu-btn').focus();
         await page.keyboard.press('ArrowDown');
         await expect(second.locator('.mc-menu-dropdown [data-action="toggle-favorite"]')).toBeFocused();
-        await second.locator('[data-action="toggle-watchlist"]').focus();
+        await page.keyboard.press('Escape');
+        await expect(second.locator('.mc-menu-btn')).toBeFocused();
         await page.keyboard.press('Enter');
+        for (let step = 0; step < 3; step += 1) await page.keyboard.press('ArrowDown');
+        await expect(second.locator('[data-action="toggle-watchlist"]')).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(second.locator('.mc-menu-btn')).toBeFocused();
         const added = () => bookmark(kinopoiskIdFor(other.id));
         await expect.poll(async () => (await added())?.status).toBe('plan_to_watch');
         expect((await added()).movieTitle).toBe(other.title);
     });
 }
+
+test('the menu puts the film into a collection, on a narrow page too', async ({ page, extension }) => {
+    const list = `users/${extension.user.uid}/collections/evenings`;
+    await emulator.putDocument(list, { id: 'evenings', name: 'Зимние вечера', icon: '❄️', movieIds: [], createdAt: new Date() });
+    const inList = async () => ((await emulator.listDocuments(`users/${extension.user.uid}/collections`)).find(doc => doc.name === 'Зимние вечера')?.movieIds || []).map(Number);
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto(extension.url('src/pages/home/home.html'));
+    const card = page.locator(`#films-grid .movie-card-component[data-tmdb-id="${film.id}"]`);
+    const menu = card.locator('.mc-menu-dropdown');
+    const collection = menu.getByRole('menuitemcheckbox', { name: 'Зимние вечера' });
+    await expect(card).toBeVisible();
+    await waitForStillness(page);
+
+    // The second click of a double one neither closes the menu nor chooses what has opened under it.
+    await card.locator('.mc-menu-btn').dblclick();
+    await expect(menu).toBeVisible();
+    await expect(collection).toHaveAttribute('aria-checked', 'false');
+    const [box, view] = [await menu.boundingBox(), page.viewportSize()];
+    expect([box.x >= 0, box.y >= 0, box.x + box.width <= view.width, box.y + box.height <= view.height]).toEqual([true, true, true, true]);
+
+    // A double click on an item acts once and does not open the film under it.
+    await collection.dblclick();
+    await expect(menu).toBeHidden();
+    await expect.poll(inList).toEqual([movieId]);
+    await expect(page).toHaveURL(/home\.html/);
+    expect((await emulator.listDocuments('favorites')).length).toBe(0);
+
+    // Every other card knows the collection at once; the undo takes the film out again.
+    await card.locator('.mc-menu-btn').click();
+    await expect(collection).toHaveAttribute('aria-checked', 'true');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Отменить' }).last().click();
+    await expect.poll(inList).toEqual([]);
+
+    // A press elsewhere closes the menu and presses nothing else.
+    await card.locator('.mc-menu-btn').click();
+    await page.mouse.click(2, 60);
+    await expect(menu).toBeHidden();
+});

@@ -153,7 +153,7 @@ class AniLibertyAdapter extends (typeof BasePlaybackAdapter !== 'undefined' ? Ba
     }
 
     unmount(context = {}) {
-        this._safeUnmountMedia(context, video => video._anilibertyStopStallWatch?.());
+        this._safeUnmountMedia(context);
     }
 }
 

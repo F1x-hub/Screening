@@ -177,6 +177,9 @@ async function runTests() {
     const tvSimilar = await tmdb.getSimilar(94997, 'tv');
     assert.strictEqual(tvSimilar.length, 1);
     assert.strictEqual(tvSimilar[0].tmdbId, 71912);
+    assert.deepStrictEqual(await tmdb.getSimilar(1, 'movie'), [], 'TMDB does not know the film');
+    tmdb._fetchWithRotation = async () => ({ ok: false, status: 400 });
+    await assert.rejects(tmdb.getRecommendations(19995, 'movie'), /HTTP 400/, 'a failure is not «nothing similar»');
     console.log('  ✅ TMDBService recommendation & similar endpoints passed');
 
     // ----------------------------------------------------
@@ -432,6 +435,41 @@ async function runTests() {
     assert.strictEqual(parserResults[0].tmdbId, null);
     assert.strictEqual(parserResults[0].kpRating, 7.1);
     console.log('  ✅ Kinopoisk /like/ parser-first path bypasses TMDB and preserves source order');
+
+    // Test 3D: a slow page. TMDB's list is asked for beside it, and its films get their Kinopoisk IDs only
+    // when the page has given too few.
+    const openSlowly = async (parsedFilms, tmdbFilms = async () => [{ tmdbId: 101, name: 'Rec 1', mediaType: 'movie', genreIds: [28] }]) => {
+        const steps = [];
+        const service = new RecommendationService({
+            kinopoiskService: {
+                scrapeSimilarMoviesOffscreen: async () => {
+                    await new Promise(resolve => setTimeout(resolve, 60));
+                    steps.push('page');
+                    return parsedFilms && parsedFilms.map(kinopoiskId => ({ kinopoiskId, name: `Parsed ${kinopoiskId}`, mediaType: 'movie' }));
+                }
+            },
+            tmdbService: {
+                getRecommendations: async () => { steps.push('recommendations'); return tmdbFilms(); },
+                getSimilar: async () => { steps.push('similar'); return [{ tmdbId: 102, name: 'Sim 1', mediaType: 'movie', genreIds: [28] }]; }
+            },
+            idMappingService: {
+                ...mockIdMapper,
+                resolveBatch: async items => { steps.push('ids'); return mockIdMapper.resolveBatch(items); }
+            }
+        });
+        service.PARSER_HEAD_START_MS = 10;
+        const films = await service.getRecommendationsForMovie({ tmdbId: 999, kinopoiskId: 888, mediaType: 'movie' }, { forceRefresh: true })
+            .then(found => found.map(film => film.kinopoiskId), error => error.message);
+        assert.strictEqual(service.inFlightRequests.size, 0);
+        return { steps, films };
+    };
+    assert.deepStrictEqual(await openSlowly([1, 2, 3, 888, 4]), { steps: ['recommendations', 'page'], films: [1, 2, 3, 4] });
+    assert.deepStrictEqual(await openSlowly(null), { steps: ['recommendations', 'page', 'ids', 'similar', 'ids'], films: [50101, 50102] });
+    assert.deepStrictEqual((await openSlowly([1, 50101])).films, [1, 50101, 50102], 'the few of Kinopoisk stay in front');
+    const refused = async () => { throw new Error('TMDB is silent'); };
+    assert.strictEqual((await openSlowly(null, refused)).films, 'TMDB is silent');
+    assert.deepStrictEqual((await openSlowly([1, 2, 3, 4], refused)).films, [1, 2, 3, 4], 'nobody needed TMDB');
+    console.log('  ✅ A slow page: TMDB is listed beside it and mapped only when needed');
 
     // ----------------------------------------------------
     // TEST 4: Self-Exclusion & Deduplication

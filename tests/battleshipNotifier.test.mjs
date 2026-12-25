@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
+import Utils from '../src/shared/utils/Utils.js';
 
 const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
 globalThis.window = dom.window;
 const { document } = dom.window;
 
+globalThis.Utils = { avatarHtml: Utils.avatarHtml, removeAfterExit: node => node.remove() };
 const { BattleshipNotifier, NOTIFIED_STORAGE_KEY, battleshipEvents, pruneNotified } = await import('../src/shared/components/BattleshipNotifier.js');
 
 const NOW = 1_000_000;
@@ -54,7 +56,8 @@ const storage = {
     get: async key => stored[key] ?? null,
     set: async (key, value) => { stored[key] = JSON.parse(JSON.stringify(value)); }
 };
-// A Battleship page somewhere shows the game OPENED.
+// A Battleship page somewhere has the game OPENED; later its answer changes.
+let answer = { gameId: 'OPENED' };
 const channelFactory = () => {
     const listeners = new Set();
     return {
@@ -62,7 +65,7 @@ const channelFactory = () => {
         removeEventListener: (type, listener) => listeners.delete(listener),
         postMessage(message) {
             if (message.type === 'ping') {
-                setTimeout(() => listeners.forEach(listener => listener({ data: { type: 'pong', id: message.id, gameId: 'OPENED' } })), 5);
+                setTimeout(() => listeners.forEach(listener => listener({ data: { type: 'pong', id: message.id, ...answer } })), 5);
             }
         },
         close() {}
@@ -125,6 +128,30 @@ await notifier.flushing;
 notices = [...document.querySelectorAll('.battleship-notice')];
 assert.deepEqual(notices.map(notice => notice.dataset.key), [`turn:MYTURN:${NOW}`]);
 assert.match(notices[0].textContent, /Глеб/);
+
+// The move was made in another tab: its notice has nothing to lead to any more.
+const played = JSON.parse(JSON.stringify(next));
+played.games.MYTURN.turnUid = 'other';
+snapshotListener(snapshot(played));
+await notifier.flushing;
+assert.equal(document.querySelectorAll('.battleship-notice').length, 0);
+
+// On the game's own page a challenge comes over a game, not over the lobby and not over itself.
+const challenge = async (gameId, page) => {
+    answer = page;
+    const data = JSON.parse(JSON.stringify(played));
+    data.invites = { [gameId]: { fromName: 'Жанна', rematch: true, createdAtMs: NOW, expiresAtMs: NOW + 60_000 } };
+    snapshotListener(snapshot(data));
+    await notifier.flushing;
+    const shown = [...document.querySelectorAll('.battleship-notice')].map(notice => notice.dataset.key);
+    snapshotListener(snapshot(played));
+    await notifier.flushing;
+    return shown;
+};
+assert.deepEqual(await challenge('DURING', { gameId: 'bot', shown: ['bot'], lobby: false }), ['invite:DURING']);
+assert.deepEqual(await challenge('LISTED', { gameId: null, shown: [], lobby: true }), []);
+assert.deepEqual(await challenge('AGAINX', { gameId: 'OPENED', shown: ['OPENED', 'AGAINX'], lobby: false }), [], 'the board offers this rematch itself');
+assert.deepEqual(await challenge('HIDDEN', { gameId: 'HIDDEN', shown: [], lobby: false }), ['invite:HIDDEN'], 'a hidden tab does not tell');
 
 notifier.stop();
 assert.equal(snapshotListener, null, 'stop() ends the listener');

@@ -53,17 +53,11 @@ export class AchievementService {
             .filter(rating => rating?.id && [rating.comment, rating.review].some(text => typeof text === 'string' && text.trim()))
             .map(rating => String(rating.id));
         const documentId = firebase.firestore.FieldPath.documentId();
-        const countWhere = (collection, field, value, extra = null) => this.safe(collection, async () => {
-            let query = this.db.collection(collection).where(field, '==', value);
-            if (extra) query = query.where(extra[0], '==', extra[1]);
-            // An aggregation bills one read per thousand matches instead of every document.
-            if (typeof query.count === 'function') return Number((await query.count().get()).data().count) || 0;
-            return (await query.get()).size;
-        }, 0);
+        const countBookmarks = status => this.safe('favorites', () => this.profileService.favoriteService.getFavoritesCount(uid, status), 0);
         const missing = knownMovies ? movieIds.filter(id => !knownMovies[id] && !knownMovies[Number(id)]) : movieIds;
 
         const [loadedMovies, reactionSummaries, reactionsGiven, marathonItems, marathonCurrent, watchlistCount, watchingCount, collections] = await Promise.all([
-            this.safe('movies', () => missing.length ? this.profileService.movieCacheService.getBatchCachedMovies(missing, { localMaxAgeMs: this.profileService.constructor.MOVIE_LOCAL_MAX_AGE_MS }) : {}, {}),
+            this.safe('movies', () => this.profileService.movieCacheService.getLibraryFilms(missing), {}),
             this.safe('reactions', async () => {
                 const snapshots = await Promise.all(chunk(reactableIds, IN_QUERY_CHUNK).map(part => this.db
                     .collection('commentReactionSummaries').where(documentId, 'in', part).get()));
@@ -80,8 +74,8 @@ export class AchievementService {
                 const snapshot = await this.db.collection('randomMarathons').doc('current').get();
                 return snapshot.exists ? snapshot.data() : null;
             }, undefined),
-            countWhere('favorites', 'userId', uid, ['status', 'plan_to_watch']),
-            countWhere('favorites', 'userId', uid, ['status', 'watching']),
+            countBookmarks('plan_to_watch'),
+            countBookmarks('watching'),
             this.safe('collections', async () => (await this.db.collection('users').doc(uid)
                 .collection('collections').get()).docs.map(doc => doc.data()), [])
         ]);

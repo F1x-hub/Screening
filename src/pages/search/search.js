@@ -1,77 +1,54 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 
-function searchTraceNow() {
-    return typeof performance !== 'undefined' && typeof performance.now === 'function'
-        ? performance.now()
-        : Date.now();
-}
-
-function createSearchTraceId(generation) {
-    return `search-${Date.now()}-${generation}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function searchTraceDurationMs(startedAt) {
-    return Math.round((searchTraceNow() - startedAt) * 10) / 10;
-}
+/** Films in one page of the API, which goes on where Kinopoisk's own list ends. */
+const PAGE_SIZE = 30;
+/** Kinopoisk's own list shorter than this holds every title that fits the words. */
+const WHOLE_LIST_BELOW = 20;
+/** The last page the API gives on its free plan. */
+const LAST_PAGE = 10;
+/** Pages in a row without a new film after which the list is taken for finished. */
+const EMPTY_PAGES = 3;
+/** Times the list may ask the API for more between two scrolls: every page costs the daily quota. */
+const READS_PER_SCROLL = 2;
+/** Cards drawn at once. */
+const CHUNK_SIZE = 12;
+/** What a card shows of a film: it stays as shown when the rest of the film comes. */
+const SHOWN_FIELDS = ['name', 'alternativeName', 'year', 'posterUrl', 'kpRating'];
 
 /**
  * SearchManager - Controller for the movie search page
- * Handles movie search, filtering, and rating functionality
+ *
+ * Kinopoisk's own search answers in half a second with titles, years, posters and scores: the cards
+ * are drawn from that (`drawNext`) and get their genres when the whole films come from the API
+ * (`completeFound`). Words the search does not know, filters and later pages are the API's.
  */
 class SearchManager {
     constructor() {
         this.elements = this.initializeElements();
         this.currentQuery = '';
-        this.currentPage = 1;
-        this.currentResults = [];
         this.currentUser = null;
         this.searchHistoryService = new SearchHistoryService();
-        this.isHistoryDropdownOpen = false;
-        this.availableCollections = []; // Store for menu
-        this.cardActions = null; // MovieCardActions, bound with the grid listeners
 
-        // Infinite Scroll State
-        this.CHUNK_SIZE = 12;
-        this.scrapedPool = [];
-        this.renderedMovieIds = new Set();
-        this.hasMore = false;
-        this.isLoadingMore = false;
-        this.consecutiveAutoLoads = 0;
-        this.MAX_CONSECUTIVE_AUTO_LOADS = 2;
-        this.isCircuitBreakerTripped = false;
-        this.lastLoadMoreTime = 0;
-        this.MIN_LOAD_MORE_INTERVAL_MS = 400;
-        this.apiFallbackPage = 1;
-        this.observer = null;
-        this._isSearching = false;
         this.searchGeneration = 0;
-        this.activeSearchController = null;
-        this.activeSearchTraceId = null;
-        this.activeSearchTraceStartedAt = null;
+        this.searchController = null;
+        this.observer = null;
+        this.isNearEnd = false; // the end of the list is in view or close to it
+        this.shownMovies = []; // films of the cards on screen, in order
+        this.pool = []; // films found that wait for their turn
+        this.foundKey = null; // where this tab keeps the list for «Back»
+        this.startState = this.elements.resultsGrid.firstElementChild; // the invitation of the markup
 
         // UI State Manager (for search results area)
-        const _psm = Utils.createPageStateManager({
-            loader: document.querySelector('.search-loading-state'),
-            errorScreen: document.querySelector('.error-message'),
-            errorMessage: document.querySelector('.error-message'),
-            contentContainer: document.getElementById('resultsGrid')
-        });
-        // Add setLoading convenience wrapper
-        this.page = Object.assign(_psm, {
-            setLoading(isLoading) {
-                if (isLoading) this.showLoader();
-                else this.showContent(); // restores contentContainer visibility
-            }
+        this.page = Utils.createPageStateManager({
+            contentContainer: document.getElementById('resultsGrid'),
+            onRetry: () => this.initializeUI(this.currentQuery)
         });
 
         this.setupEventListeners();
+        void MovieCard.showOwnScores(this.elements.resultsGrid);
+        this.left = Utils.keepPlace(() => ({ found: this.foundKey }));
+        window.addEventListener('popstate', () => this.returnToSearch());
         this.init();
-        
-        // Standardized movie card navigation
-        Utils.bindMovieCardNavigation(this.elements.resultsGrid);
-        
-        // Tab navigation & Menu delegation
-        Utils.bindTabsAndMenus(document);
         
         // Spoiler reveal logic
         Utils.bindSpoilerReveal(document);
@@ -80,7 +57,7 @@ class SearchManager {
     async init() {
         await i18n.init();
         i18n.translatePage();
-        await this.initializeUI();
+        await this.initializeUI('', this.left);
         
         // Listen for language changes
         chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -115,10 +92,6 @@ class SearchManager {
 
     initializeElements() {
         return {
-            // Navigation
-            backBtn: document.getElementById('backBtn'),
-            settingsBtn: document.getElementById('settingsBtn'),
-            
             // Search
             searchInput: document.getElementById('searchInput'),
             searchBtn: document.getElementById('searchBtn'),
@@ -132,8 +105,8 @@ class SearchManager {
             searchInputWrapper: document.querySelector('.search-input-wrapper'),
             searchHistoryDropdown: document.getElementById('searchHistoryDropdown'),
             searchHistoryList: document.getElementById('searchHistoryList'),
-            searchHistoryEmpty: document.getElementById('searchHistoryEmpty'),
             clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+            searchEarlier: document.getElementById('searchEarlier'),
             
             // Filters
             yearFromFilter: document.getElementById('yearFromFilter'),
@@ -153,21 +126,17 @@ class SearchManager {
     }
 
     setupEventListeners() {
-        // Navigation (optional elements for router compatibility)
-        if (this.elements.backBtn) {
-            this.elements.backBtn.addEventListener('mousedown', () => this.goBack());
-        }
-        if (this.elements.settingsBtn) {
-            this.elements.settingsBtn.addEventListener('mousedown', () => this.openSettings());
-        }
-        
         // Search
         if (this.elements.searchInput) {
             this.elements.searchInput.addEventListener('keypress', (e) => {
                 if (e.key === 'Enter') this.performSearch();
             });
-            this.elements.searchInput.addEventListener('focus', () => this.showSearchHistory());
-            this.elements.searchInput.addEventListener('input', (e) => this.handleSearchInput(e));
+            for (const type of ['focus', 'click']) {
+                this.elements.searchInput.addEventListener(type, () => {
+                    if (this.elements.searchHistoryDropdown.hidden) void this.showSearchHistory('');
+                });
+            }
+            this.elements.searchInput.addEventListener('input', () => this.showSearchHistory(this.elements.searchInput.value));
         }
         this.elements.clearSearchInputBtn?.addEventListener('click', () => {
             this.elements.searchInput.value = '';
@@ -177,22 +146,26 @@ class SearchManager {
             this.elements.searchBtn.addEventListener('click', () => this.performSearch());
         }
         
-        // Search History
-        if (this.elements.clearHistoryBtn) {
-            this.elements.clearHistoryBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.clearSearchHistory();
-            });
-        }
-        
-        // Click outside to close dropdown
-        document.addEventListener('mousedown', (e) => {
-            if (!this.elements.searchInputWrapper?.contains(e.target)) {
-                this.hideSearchHistory();
-            }
+        this.elements.clearHistoryBtn?.addEventListener('click', () => this.clearSearchHistory());
+        this.elements.searchHistoryList?.addEventListener('click', event => {
+            const row = event.target.closest('.search-history__item');
+            if (event.target.closest('.search-history__remove')) void this.removeHistoryItem(row);
+            else if (row) void this.selectHistoryItem(row.querySelector('b').textContent);
         });
+        this.elements.searchEarlier?.addEventListener('click', event => {
+            const chip = event.target.closest('.chip');
+            if (chip) void this.selectHistoryItem(chip.textContent);
+        });
+        if (this.elements.searchInputWrapper) {
+            Utils.closeOnLeave(this.elements.searchInputWrapper, () => this.hideSearchHistory());
+        }
         if (this.elements.toggleFiltersBtn) {
             this.elements.toggleFiltersBtn.addEventListener('click', () => this.toggleFilters());
+            this.elements.filters?.addEventListener('keydown', event => {
+                if (event.key !== 'Escape' || event.defaultPrevented) return;
+                this.toggleFilters();
+                this.elements.toggleFiltersBtn.focus();
+            });
         }
         if (this.elements.clearFiltersBtn) {
             this.elements.clearFiltersBtn.addEventListener('click', () => this.clearFilters());
@@ -203,86 +176,51 @@ class SearchManager {
         // Every choice and year commit inside the panel bubbles a change event.
         this.elements.filters?.addEventListener('change', () => this.updateFiltersCount());
         
-        // Infinite scroll observer & scroll event listener (circuit breaker reset)
         this.setupIntersectionObserver();
         window.addEventListener('scroll', () => {
-            this.consecutiveAutoLoads = 0;
+            this.readsSinceScroll = 0;
+            if (this.isNearEnd) this.loadMoreResults();
         }, { passive: true });
 
-        // Status and collection items in the card menu: the shared quick-action handler (on click)
-        if (typeof MovieCardActions !== 'undefined') {
-            this.cardActions = this.createCardActions().bind(this.elements.resultsGrid);
-        }
-
-        // Delegation for the remaining MovieCard actions
-        this.elements.resultsGrid.addEventListener('mousedown', (e) => {
-            // If it's not a left click, let the browser handle it (e.g. middle click for new tab)
-            if (e.button !== 0) return;
-
-            const target = e.target;
-            const actionBtn = target.closest('[data-action]');
-            
-            if (!actionBtn) return;
-            
-            const action = actionBtn.getAttribute('data-action');
-            const movieId = actionBtn.getAttribute('data-movie-id');
-            const ratingId = actionBtn.getAttribute('data-rating-id');
-
-            if (action === 'open-review' && movieId) {
-                const params = new URLSearchParams({ movieId: String(movieId) });
-                if (ratingId) params.set('reviewId', String(ratingId));
-                window.location.href = chrome.runtime.getURL(
-                    `src/pages/movie-details/movie-details.html?${params.toString()}`
-                );
+        // Statuses, the heart and collections of the card menu
+        const film = movieId => this.shownMovies.find(movie => String(movie.kinopoiskId) === String(movieId)) || null;
+        new MovieCardActions({
+            getUser: () => this.currentUser,
+            getMovie: film,
+            wholeMovie: async movieId => {
+                await this.completing;
+                return film(movieId);
             }
-        });
-
-        // Card menus: close on outside click, toggle on the menu button
-        document.addEventListener('mousedown', (e) => {
-            // Close menus if clicking outside
-            if (!e.target.closest('.mc-menu-btn') && !e.target.closest('.mc-menu-dropdown')) {
-                document.querySelectorAll('.mc-menu-dropdown.active').forEach(menu => {
-                    menu.classList.remove('active');
-                });
-            }
-
-            if (e.target.closest('.mc-menu-btn')) {
-                e.stopPropagation();
-                const btn = e.target.closest('.mc-menu-btn');
-                const menu = btn.nextElementSibling;
-                if (menu && menu.classList.contains('mc-menu-dropdown')) {
-                    // Close other menus
-                    document.querySelectorAll('.mc-menu-dropdown.active').forEach(m => {
-                        if (m !== menu) m.classList.remove('active');
-                    });
-                    menu.classList.toggle('active');
-                }
-            }
-        });
-
-
+        }).bind(this.elements.resultsGrid);
     }
 
-    async initializeUI() {
-        // Keep the search page usable when an optional Firestore read is slow or offline.
-        this.showInitialLoading();
-        let routeOwnsResults = false;
+    /** «Back» between the searches of this page. */
+    returnToSearch() {
+        this.stopSearch();
+        this.elements.resultsHeader.style.display = 'none';
+        this.elements.searchInput.value = this.currentQuery = '';
+        void this.initializeUI('', Utils.returnToPlace());
+    }
 
+    /**
+     * @param {string} [typed] - words to go on with after a sign-in or a failure, before those of the address
+     * @param {{found?: string}} [left] - what the history entry holds: the list found earlier
+     */
+    async initializeUI(typed = '', left = {}) {
         try {
             const urlParams = new URLSearchParams(window.location.search);
             const movieId = urlParams.get('movieId');
-            const query = urlParams.get('q') || urlParams.get('query');
+            const query = typed || urlParams.get('q') || urlParams.get('query');
             const legacyCatalogType = urlParams.get('type');
 
             // Handle legacy redirects immediately without blocking on Firebase Auth.
             if (urlParams.has('sourceUrl')) {
                 urlParams.delete('sourceUrl');
                 const rest = urlParams.toString();
-                window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+                window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
             }
 
             if (!movieId && !query && legacyCatalogType) {
-                routeOwnsResults = true;
                 const category = typeof window.normalizeCatalogCategory === 'function'
                     ? window.normalizeCatalogCategory(legacyCatalogType)
                     : 'films';
@@ -292,7 +230,6 @@ class SearchManager {
             }
 
             if (movieId) {
-                routeOwnsResults = true;
                 let redirectUrl = chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${movieId}`);
                 if (urlParams.get('autoplay') === 'true') {
                     redirectUrl += '&autoplay=true';
@@ -301,44 +238,49 @@ class SearchManager {
                 return;
             }
 
-            if (!window.firebaseManager) {
-                await this.waitForFirebaseManager();
-            }
+            if (query) {
+                this.elements.searchInput.value = query;
+                this.currentQuery = query;
+                // A list kept for «Back» is drawn at once.
+                if (!left.found) this.showSearchLoading();
+            } else this.showStart();
 
-            await firebaseManager.waitForAuthReady();
-            if (!firebaseManager.isAuthenticated()) {
-                Utils.showToast(i18n.get('search.error_login'), 'error');
-                return;
-            }
-
-            this.currentUser = firebaseManager.getCurrentUser();
-            if (typeof CollectionService !== 'undefined') {
-                this.collectionService = new CollectionService();
-                void this.loadCollectionsWithTimeout().catch((error) => {
-                    console.error('[SearchInit] Failed to refresh collections:', error);
-                });
-            }
-
+            if (!window.firebaseManager) await this.waitForFirebaseManager();
             this.initializeFilters();
             this.loadFilterState();
             this.updateFiltersCount();
+            if (!await this.mayStart(query)) return;
 
-            if (query) {
-                routeOwnsResults = true;
-                this.elements.searchInput.value = query;
-                this.currentQuery = query;
-                this.currentPage = 1;
-                await this.searchMovies();
-                return;
-            }
+            if (!query) {
+                // The page is opened to type a title. The list of earlier searches waits for a press or a letter.
+                if (document.activeElement === document.body) {
+                    this.elements.searchInput.focus();
+                    this.hideSearchHistory();
+                }
+            } else if (!this.showFound(left.found)) await this.searchMovies();
         } catch (error) {
             console.error('[SearchInit] Failed to initialize search page:', error);
-            Utils.showToast(i18n.get('search.error_generic'), 'error');
-        } finally {
-            if (!routeOwnsResults && this.searchGeneration === 0) {
-                this.hideInitialLoading();
-            }
+            this.page.showError(error);
         }
+    }
+
+    /** A sign-in this browser keeps is enough to begin: the search goes on while it is being confirmed. */
+    async mayStart(query) {
+        const isKept = Boolean(await firebaseManager.savedUserId());
+        const confirmed = this.requireUser(query);
+        if (!isKept) return confirmed;
+        confirmed.catch(error => console.warn('[Search] The sign-in was not confirmed:', error));
+        return true;
+    }
+
+    /** Search works for an account: a guest is asked to sign in, and the page goes on with the typed words. */
+    async requireUser(query) {
+        this.currentUser = await firebaseManager.getVisitor();
+        if (this.currentUser) return true;
+        this.stopSearch();
+        this.page.showSignIn(query ? 'search.guest_query' : 'search.guest',
+            () => this.initializeUI(this.elements.searchInput.value.trim()));
+        return false;
     }
 
     waitForFirebaseManager(timeoutMs = 3000) {
@@ -361,74 +303,6 @@ class SearchManager {
         });
     }
 
-    async loadCollectionsWithTimeout(timeoutMs = 3000) {
-        const collectionsPromise = this.collectionService.getCollections()
-            .catch((error) => {
-                console.warn('[SearchInit] Failed to load collections:', error);
-                return [];
-            });
-        let timeoutId = null;
-        const timeoutPromise = new Promise((resolve) => {
-            timeoutId = setTimeout(() => resolve(null), timeoutMs);
-        });
-
-        const collections = await Promise.race([collectionsPromise, timeoutPromise]);
-        if (timeoutId) clearTimeout(timeoutId);
-        if (collections === null) {
-            console.warn('[SearchInit] Collections timed out; continuing without them');
-            collectionsPromise
-                .then((lateCollections) => {
-                    this.applyAvailableCollections(lateCollections);
-                })
-                .catch((error) => {
-                    console.error('[SearchInit] Failed to apply late collections:', error);
-                });
-            return;
-        }
-        this.applyAvailableCollections(collections);
-    }
-
-    applyAvailableCollections(collections) {
-        this.availableCollections = Array.isArray(collections) ? collections : [];
-        this.refreshCollectionMenus();
-    }
-
-    refreshCollectionMenus() {
-        if (!this.availableCollections.length || !Array.isArray(this.currentResults?.docs)) return;
-
-        this.currentResults.docs.forEach((movie) => {
-            const card = this.getSearchMovieCard(movie?.kinopoiskId);
-            const menu = card?.querySelector('.mc-menu');
-            if (!menu) return;
-
-            const templateCard = MovieCard.create({
-                movie,
-                id: null,
-                isFavorite: false,
-                rating: 0,
-                comment: ''
-            }, this.getSearchCardOptions(movie));
-            const freshCollections = templateCard.querySelector('.mc-menu-collections');
-            if (!freshCollections) return;
-
-            const freshDivider = freshCollections.previousElementSibling?.classList.contains('mc-menu-divider')
-                ? freshCollections.previousElementSibling
-                : null;
-            const existingCollections = menu.querySelector('.mc-menu-collections');
-            if (existingCollections) {
-                const existingDivider = existingCollections.previousElementSibling?.classList.contains('mc-menu-divider')
-                    ? existingCollections.previousElementSibling
-                    : null;
-                if (existingDivider && freshDivider) existingDivider.replaceWith(freshDivider);
-                existingCollections.replaceWith(freshCollections);
-                return;
-            }
-
-            if (freshDivider) menu.appendChild(freshDivider);
-            menu.appendChild(freshCollections);
-        });
-    }
-
     initializeFilters() {
         this._filterLocale = i18n.currentLocale;
         const previous = new Map();
@@ -437,8 +311,6 @@ class SearchManager {
                 previous.set(item.dataset.filterId, item.dataset.filterState));
         }
         const options = DiscoveryFilters.getOptions(i18n);
-        const labels = this.getFilterStateLabels();
-        const legendLabels = this.getFilterStateLegendLabels();
         let legendId = null;
         for (const [name, prefix, container, captionKey] of [
             ['genres', 'genre', this.elements.genreCheckboxes, 'search.genres'],
@@ -450,18 +322,9 @@ class SearchManager {
                 FilterChoice.setState(item, previous.get(id) || 'neutral');
                 return item;
             }));
-            FilterChoice.enhanceGroup(container, {
-                label: i18n.get(captionKey), labels,
-                legendLabels,
-                showLegend: legendId === null, legendId, compactLimit: 6,
-                moreLabel: i18n.get('filter_controls.more'), lessLabel: i18n.get('filter_controls.less')
-            });
+            FilterChoice.enhanceGroup(container, { label: i18n.get(captionKey), showLegend: legendId === null, legendId, compactLimit: 6 });
             legendId ||= container.querySelector('.filter-choices__legend')?.id || null;
-            FilterChoice.enhanceSummary(container, {
-                empty: i18n.get('filter_controls.any'),
-                include: i18n.get('filter_controls.included_count'),
-                exclude: i18n.get('filter_controls.excluded_count')
-            });
+            FilterChoice.enhanceSummary(container);
         }
         this.yearRange = RangeControl.enhance(this.elements.yearFromFilter, this.elements.yearToFilter, {
             fromLabel: `${i18n.get('search.year_range')} ${i18n.get('search.from')}`,
@@ -470,56 +333,44 @@ class SearchManager {
         this.yearRange.syncFromNative();
     }
 
-    getFilterStateLabels() {
-        return Object.fromEntries(['neutral', 'include', 'exclude'].map(state =>
-            [state, i18n.get(`random.tag_states.${state}`)]));
-    }
-
-    getFilterStateLegendLabels() {
-        return Object.fromEntries(['neutral', 'include', 'exclude'].map(state =>
-            [state, i18n.get(`random.tag_state_legend.${state}`)]));
-    }
-
     createCheckboxItem(id, value, label) {
-        const item = FilterChoice.create({ id, value, label, className: 'checkbox-item',
-            labels: this.getFilterStateLabels() });
+        const item = FilterChoice.create({ id, value, label, className: 'checkbox-item' });
         item.dataset.filterId = id;
         item.dataset.filterValue = value;
         return item;
     }
 
     setupIntersectionObserver() {
-        const options = {
-            root: null, // Viewport
-            rootMargin: '200px',
-            threshold: 0.1
-        };
-        
-        this.observer = new IntersectionObserver((entries) => {
-            const entry = entries[0];
-            if (entry && entry.isIntersecting && this.hasMore && !this.isLoadingMore && !this.isCircuitBreakerTripped) {
-                this.loadMoreResults();
-            }
-        }, options);
-        
-        if (this.elements.infiniteScrollTrigger) {
-            this.observer.observe(this.elements.infiniteScrollTrigger);
+        this.observer = new IntersectionObserver(entries => {
+            this.isNearEnd = entries.at(-1).isIntersecting;
+            if (this.isNearEnd) this.loadMoreResults();
+        }, { rootMargin: '600px' });
+    }
+
+    /** The line under the list: more is on its way, or that was all. */
+    showListEnd() {
+        this.retryBanner?.remove();
+        if (this.hasMore()) {
+            this.showTrigger();
+            this.hideEndOfResults();
+        } else {
+            this.hideTrigger();
+            this.showEndOfResults();
         }
     }
 
     showTrigger() {
         const el = this.elements.infiniteScrollTrigger;
-        if (!el) return;
-        if (this.observer) this.observer.unobserve(el);
+        // Watched anew, the end of a list that has grown and is still in view is told of again.
+        this.observer.unobserve(el);
         el.style.display = 'flex';
-        if (this.observer) this.observer.observe(el);
+        this.observer.observe(el);
     }
 
     hideTrigger() {
-        const el = this.elements.infiniteScrollTrigger;
-        if (!el) return;
-        if (this.observer) this.observer.unobserve(el);
-        el.style.display = 'none';
+        this.observer.unobserve(this.elements.infiniteScrollTrigger);
+        this.elements.infiniteScrollTrigger.style.display = 'none';
+        this.isNearEnd = false;
     }
 
     showEndOfResults() {
@@ -538,421 +389,214 @@ class SearchManager {
         const query = this.elements.searchInput.value.trim();
         if (!query) {
             Utils.showToast(i18n.get('search.error_query'), 'warning');
+            this.elements.searchInput.focus();
             return;
         }
 
-        const submitTraceId = createSearchTraceId(this.searchGeneration + 1);
-        const submitStartedAt = searchTraceNow();
-        this.logSearchTrace(submitTraceId, this.searchGeneration + 1, submitStartedAt, 'search-submit:start', { query });
-        
-        // Hide search history dropdown
         this.hideSearchHistory();
-        
-        // Add to search history
-        const historyStartedAt = searchTraceNow();
-        await this.searchHistoryService.addToHistory(query);
-        this.logSearchTrace(submitTraceId, this.searchGeneration + 1, submitStartedAt, 'search-history:end', {
-            stageDurationMs: searchTraceDurationMs(historyStartedAt)
-        });
-        
         this.currentQuery = query;
-        this.currentPage = 1;
-        await this.searchMovies({ traceId: submitTraceId, startedAt: submitStartedAt });
+        try {
+            if (!await this.mayStart(query)) {
+                window.navigation?.showAuthModal?.('login');
+                return;
+            }
+        } catch (error) {
+            this.page.showError(error);
+            return;
+        }
+        void this.searchHistoryService.addToHistory(query);
+        this.writeQueryToUrl(query);
+        await this.searchMovies();
+    }
+
+    /** A search after another one is a step of «Back». */
+    writeQueryToUrl(query) {
+        const url = new URL(window.location.href);
+        const earlier = url.searchParams.get('q');
+        if (earlier === query) return;
+        url.searchParams.delete('query');
+        url.searchParams.set('q', query);
+        window.history[earlier ? 'pushState' : 'replaceState']({}, '', url);
+    }
+
+    /** Keeps the found list for «Back» from a film: what is on screen, what waits, where the pages stopped. */
+    keepFound() {
+        const found = JSON.stringify({
+            shown: this.shownMovies, pool: this.pool, filters: this.filters, resultsFiltered: this.resultsFiltered,
+            total: this.total, apiPage: this.apiPage, isListOver: this.isListOver
+        });
+        try {
+            sessionStorage.setItem(this.foundKey, found);
+        } catch {
+            // This tab's room is over: earlier searches give way.
+            Object.keys(sessionStorage).filter(key => key.startsWith('search_found_')).forEach(key => sessionStorage.removeItem(key));
+            try { sessionStorage.setItem(this.foundKey, found); } catch { /* «Back» searches again. */ }
+        }
+        // The next search may start from the keyboard, with no click or scroll to save this one.
+        Utils.savePlace();
+    }
+
+    /** @returns {boolean} false: nothing is kept under this key */
+    showFound(key) {
+        const kept = key && sessionStorage.getItem(key);
+        if (!kept) return false;
+        const { shown, ...list } = JSON.parse(kept);
+        this.startList({ ...list, foundKey: key });
+        this.drawNext(shown);
+        // The page was left before the rest of these films had come.
+        const partial = [...shown, ...this.pool].filter(movie => movie.isPartial);
+        if (partial.length) {
+            const items = partial.map(movie => ({ id: movie.kinopoiskId, type: movie.isSeries ? 'series' : 'film' }));
+            const wholeFilms = firebaseManager.getKinopoiskService().getMoviesByIdsBatch(items, { signal: this.searchController.signal });
+            this.completing = this.completeFound(wholeFilms, partial, this.searchGeneration);
+        }
+        return true;
     }
 
     isCurrentSearchGeneration(generation) {
         return generation === this.searchGeneration;
     }
 
-    logSearchTrace(traceId, generation, startedAt, stage, details = {}) {
-        console.info('[SearchTrace]', {
-            traceId,
-            generation,
-            stage,
-            elapsedMs: searchTraceDurationMs(startedAt),
-            ...details
-        });
+    /** What the list on screen still waits for does not matter any more. */
+    stopSearch() {
+        this.searchGeneration += 1;
+        this.searchController?.abort();
+        this.retryBanner?.remove();
     }
 
-    async searchMovies(traceContext = null) {
-        const searchGeneration = ++this.searchGeneration;
-        this.activeSearchController?.abort();
+    /** An empty list in place of the last one; `state`: what is known of it already. */
+    startList(state) {
+        this.stopSearch();
+        this.searchController = new AbortController();
+        Object.assign(this, {
+            shownMovies: [], pool: [],
+            total: 0, // all the API has found; Kinopoisk's own list does not tell
+            apiPage: 0, // the last page of the API that was read
+            isListOver: true, // no later pages
+            completing: null, isLoadingMore: false, readsSinceScroll: 0
+        }, state);
+    }
 
-        const searchController = typeof AbortController === 'function'
-            ? new AbortController()
-            : null;
-        this.activeSearchController = searchController;
+    hasMore() {
+        return this.pool.length > 0 || !this.isListOver;
+    }
+
+    async searchMovies() {
         const query = this.currentQuery;
-        const searchTraceId = traceContext?.traceId || createSearchTraceId(searchGeneration);
-        const searchStartedAt = traceContext?.startedAt || searchTraceNow();
-        this.activeSearchTraceId = searchTraceId;
-        this.activeSearchTraceStartedAt = searchStartedAt;
-        this._isSearching = true;
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'search:start', {
-            query,
-            hasAbortController: Boolean(searchController)
-        });
+        const filters = this.getSelectedFilters();
+        this.startList({ filters, resultsFiltered: this.countActiveFilters(filters) > 0, foundKey: `search_found_${Date.now()}` });
+        const generation = this.searchGeneration;
+        const { signal } = this.searchController;
+        this.elements.resultsHeader.style.display = 'none';
+        this.showSearchLoading();
 
         try {
-            // Reset infinite scroll state
-            this.currentResults = { docs: [], total: 0, pages: 0 };
-            this.scrapedPool = [];
-            this.renderedMovieIds.clear();
-            this.hasMore = false;
-            this.isLoadingMore = false;
-            this.consecutiveAutoLoads = 0;
-            this.isCircuitBreakerTripped = false;
-            this.apiFallbackPage = 1;
-            
-            this.elements.resultsHeader.style.display = 'none';
-            this.hideTrigger();
-            this.hideEndOfResults();
-            this.showSearchLoading();
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'search:state-reset');
-            
-            // Wait for firebaseManager to be ready
-            const firebaseWaitStartedAt = searchTraceNow();
-            const firebaseWasReady = Boolean(window.firebaseManager);
-            if (!firebaseWasReady) {
-                await this.waitForFirebaseManager();
-            }
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'firebase:ready', {
-                stageDurationMs: searchTraceDurationMs(firebaseWaitStartedAt),
-                wasAlreadyReady: firebaseWasReady
-            });
-            
+            if (!window.firebaseManager) await this.waitForFirebaseManager();
             const kinopoiskService = firebaseManager.getKinopoiskService();
-            
-            // Check if API is configured
-            if (!kinopoiskService.isConfigured()) {
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'provider-config:missing');
-                Utils.showToast(i18n.get('search.error_api'), 'error');
-                return;
-            }
-            
-            // Get current filters
-            const filters = this.getSelectedFilters();
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'filters:ready', {
-                filterKeys: Object.keys(filters || {}).filter(key => key !== 'signal')
-            });
+            if (!kinopoiskService.isConfigured()) throw new AppError('KINOPOISK_AUTH', { retryable: false });
 
-            // Search movies (first page / scrape candidates pool)
-            const providerStartedAt = searchTraceNow();
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'provider-search:start', {
-                provider: 'kinopoisk',
-                query
-            });
-            let searchResults = await kinopoiskService.searchMovies(
-                query,
-                1,
-                30,
-                {
-                    ...filters,
-                    signal: searchController?.signal,
-                    searchTraceId,
-                    searchTraceStartedAt: searchStartedAt,
-                    deferEntityResolution: true
-                }
-            );
-            if (searchResults?.entityResolutionDeferred && searchResults.entityResolutionPromise) {
-                const enrichmentStartedAt = searchTraceNow();
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'entity-enrichment:wait-for-render', {
-                    candidateCount: searchResults.docs?.length || 0
-                });
-                const enrichedMovies = await searchResults.entityResolutionPromise;
-                if (!this.isCurrentSearchGeneration(searchGeneration)) return;
+            // Genres and countries come with the whole films alone.
+            const cardsFirst = [filters.genresInclude, filters.genresExclude, filters.countriesInclude, filters.countriesExclude].every(chosen => !chosen.length);
+            const answer = await kinopoiskService.searchMovies(query, 1, PAGE_SIZE, { ...filters, signal, cardsFirst });
+            if (!this.isCurrentSearchGeneration(generation)) return;
 
-                const resolvedDocs = Array.isArray(enrichedMovies) ? enrichedMovies : [];
-                searchResults = {
-                    ...searchResults,
-                    docs: resolvedDocs,
-                    total: resolvedDocs.length,
-                    totalScraped: resolvedDocs.length,
-                    entityResolutionDeferred: false
-                };
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'entity-enrichment:ready-for-render', {
-                    stageDurationMs: searchTraceDurationMs(enrichmentStartedAt),
-                    resolvedCount: resolvedDocs.length,
-                    status: resolvedDocs.length > 0 ? 'fulfilled' : 'empty'
-                });
-            }
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'provider-search:end', {
-                provider: 'kinopoisk',
-                stageDurationMs: searchTraceDurationMs(providerStartedAt),
-                searchSource: searchResults?.searchSource || null,
-                resultCount: searchResults?.docs?.length || 0,
-                total: searchResults?.totalScraped || searchResults?.total || 0,
-                entityResolutionDeferred: searchResults?.entityResolutionDeferred === true
-            });
-
-            if (!this.isCurrentSearchGeneration(searchGeneration)) return;
-            
             // Catalogue stubs (cancelled projects, fan shorts) give a viewer nothing to open.
-            const foundDocs = searchResults?.docs || [];
-            const realDocs = kinopoiskService.withoutEmptyRecords?.(foundDocs, query) ?? foundDocs;
-            if (realDocs.length !== foundDocs.length) {
-                const hidden = foundDocs.length - realDocs.length;
-                searchResults = {
-                    ...searchResults,
-                    docs: realDocs,
-                    total: Math.max(realDocs.length, (searchResults.total || 0) - hidden),
-                    totalScraped: searchResults.totalScraped ? searchResults.totalScraped - hidden : searchResults.totalScraped
-                };
+            const useful = kinopoiskService.withoutEmptyRecords(answer.docs, query);
+            if (answer.searchSource === 'api-fallback') {
+                this.total = answer.total - (answer.docs.length - useful.length);
+                this.apiPage = 1;
+                this.isListOver = answer.pages <= 1;
+            } else {
+                this.isListOver = answer.docs.length < WHOLE_LIST_BELOW;
             }
-
-            // Apply client-side filtering (for filters not supported by API)
-            let filteredDocs = searchResults?.docs || [];
-            if (searchResults && searchResults.docs) {
-                filteredDocs = this.applyClientSideFilters(searchResults.docs, filters);
-            }
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'client-filter:end', {
-                inputCount: searchResults?.docs?.length || 0,
-                outputCount: filteredDocs.length
-            });
-            
-            this.currentResults = {
-                ...searchResults,
-                docs: filteredDocs,
-                total: searchResults?.totalScraped || searchResults?.total || filteredDocs.length
-            };
-            
-            if (filteredDocs.length === 0) {
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'results:empty');
-                this.displayEmptyResults(searchResults?.docs?.length || 0);
+            this.pool = this.applyClientSideFilters(useful, filters);
+            if (!this.pool.length) {
+                this.displayEmptyResults(useful.length);
                 return;
             }
-            
-            // Show results header
-            this.elements.resultsHeader.style.display = 'block';
-            this.resultsFiltered = this.countActiveFilters(filters) > 0;
-            this.renderResultsCount(filteredDocs.length);
-            this.elements.resultsGrid.classList.remove('single-item');
-            
-            // Kinopoisk-ordered candidate pools: hidden-page scrapes and the GraphQL search.
-            const isScrapeSource = /scrape|graphql/.test(searchResults?.searchSource || '');
-            const renderStartedAt = searchTraceNow();
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'cards-render:start', {
-                source: isScrapeSource ? 'scrape-pool' : 'api',
-                chunkSize: this.CHUNK_SIZE,
-                orderedResultCount: filteredDocs.length
-            });
-            if (isScrapeSource) {
-                this.scrapedPool = [...filteredDocs];
-                const firstChunk = this.scrapedPool.splice(0, this.CHUNK_SIZE);
-                
-                // If there are more items in scrape pool or potential API fallback
-                const hasFilters = filters.yearFrom || (filters.genresInclude && filters.genresInclude.length > 0) || (filters.countriesInclude && filters.countriesInclude.length > 0);
-                // Scraper returns up to 25-30 top matches. If total scraped is < 20 (e.g. 11), all matches are already in memory.
-                this.hasMore = this.scrapedPool.length > 0 || (filteredDocs.length >= 20 && !hasFilters);
-                
-                await this.renderMovieCardsChunk(firstChunk, false, searchGeneration, searchTraceId);
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'cards-render:end', {
-                    stageDurationMs: searchTraceDurationMs(renderStartedAt),
-                    renderedCount: firstChunk.length,
-                    hasMore: this.hasMore
-                });
-            } else {
-                // Direct API search
-                const firstChunk = filteredDocs.slice(0, this.CHUNK_SIZE);
-                if (filteredDocs.length > this.CHUNK_SIZE) {
-                    this.scrapedPool = filteredDocs.slice(this.CHUNK_SIZE);
-                }
-                this.hasMore = filteredDocs.length > this.CHUNK_SIZE || (searchResults.pages && searchResults.pages > 1);
-                
-                await this.renderMovieCardsChunk(firstChunk, false, searchGeneration, searchTraceId);
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'cards-render:end', {
-                    stageDurationMs: searchTraceDurationMs(renderStartedAt),
-                    renderedCount: firstChunk.length,
-                    hasMore: this.hasMore
-                });
-            }
-            
+            this.drawNext();
+            if (answer.wholeFilms) this.completing = this.completeFound(answer.wholeFilms, answer.docs, generation);
         } catch (error) {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'search:error', {
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error),
-                isCurrentGeneration: this.isCurrentSearchGeneration(searchGeneration)
-            });
-            if (!this.isCurrentSearchGeneration(searchGeneration)) return;
-            if (error?.name === 'AbortError') return;
+            if (!this.isCurrentSearchGeneration(generation)) return;
             console.error('Search error:', error);
-            
-            let errorMessage = i18n.get('search.error_generic');
-            const errorMessageText = error?.message || '';
-            if (errorMessageText.includes('DAILY_LIMIT_REACHED') || errorMessageText.includes('403')) {
-                this.isCircuitBreakerTripped = true;
-                this.hasMore = false;
-                errorMessage = i18n.get('search.error_forbidden');
-            } else if (errorMessageText.includes('500')) {
-                if (this.hasCyrillic(query)) {
-                    errorMessage = i18n.get('search.error_cyrillic').replace('{query}', query);
-                } else {
-                    errorMessage = i18n.get('search.error_server');
-                }
-            } else if (errorMessageText.includes('404')) {
-                errorMessage = i18n.get('search.error_not_found');
-            } else if (errorMessageText.includes('network') || errorMessageText.includes('fetch')) {
-                errorMessage = i18n.get('search.error_network');
-            }
-            
-            Utils.showToast(errorMessage, 'error');
+            this.page.showError(error, { context: { operation: 'search', category: 'provider' } });
         } finally {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'search:complete', {
-                status: this.isCurrentSearchGeneration(searchGeneration) ? 'active' : 'stale',
-                resultCount: this.currentResults?.docs?.length || 0
-            });
-            if (this.isCurrentSearchGeneration(searchGeneration)) {
-                this.hideSearchLoading();
-                if (!this.elements.resultsGrid.querySelector('.movie-card-component, .empty-state')) {
-                    this.displayEmptyResults();
-                }
-                this.page.setLoading(false);
-                this._isSearching = false;
-                if (this.activeSearchController === searchController) {
-                    this.activeSearchController = null;
-                }
-            }
+            if (this.isCurrentSearchGeneration(generation)) this.hideSearchLoading();
         }
     }
 
-    async loadMoreResults() {
-        if (this.isLoadingMore || !this.hasMore || this.isCircuitBreakerTripped) return;
+    /**
+     * The rest of the films drawn from Kinopoisk's short answer has come: their cards get what they
+     * lacked, and those waiting for their turn become whole.
+     */
+    async completeFound(wholeFilms, found, generation) {
+        const whole = new Map((await wholeFilms).map(movie => [movie.kinopoiskId, movie]));
+        if (!whole.size || !this.isCurrentSearchGeneration(generation)) return;
+        for (const movie of found) {
+            const shown = Object.fromEntries(SHOWN_FIELDS.filter(name => movie[name]).map(name => [name, movie[name]]));
+            Object.assign(movie, whole.get(movie.kinopoiskId), shown, { isPartial: false });
+        }
+        // A film the API does not know has no page to open; a seeming stub may have turned out a film.
+        const known = firebaseManager.getKinopoiskService()
+            .withoutEmptyRecords(found.filter(movie => whole.has(movie.kinopoiskId)), this.currentQuery);
+        this.pool = this.pool.filter(movie => !found.includes(movie));
+        this.pool = [...this.newFilms(this.applyClientSideFilters(known, this.filters)), ...this.pool];
+        this.shownMovies.filter(movie => whole.has(movie.kinopoiskId)).forEach(movie => MovieCard.complete(this.cardOf(movie), movie));
+        this.renderResultsCount();
+        this.keepFound();
+        this.showListEnd();
+    }
 
-        const searchGeneration = this.searchGeneration;
-        const query = this.currentQuery;
-        const searchTraceId = this.activeSearchTraceId;
-        const searchStartedAt = this.activeSearchTraceStartedAt || searchTraceNow();
-        const loadMoreStartedAt = searchTraceNow();
-        
-        const now = performance.now();
-        if (now - this.lastLoadMoreTime < this.MIN_LOAD_MORE_INTERVAL_MS) return;
-        
-        if (this.consecutiveAutoLoads >= this.MAX_CONSECUTIVE_AUTO_LOADS) {
-            console.warn('SearchManager: Circuit breaker tripped after consecutive auto-loads without scroll');
+    /** Those of the films that are not in the list yet. */
+    newFilms(movies) {
+        const listed = new Set([...this.shownMovies, ...this.pool].map(movie => movie.kinopoiskId));
+        return movies.filter(movie => !listed.has(movie.kinopoiskId) && listed.add(movie.kinopoiskId));
+    }
+
+    /** The next portion of the list: films already found, then the later pages of the API. */
+    async loadMoreResults() {
+        if (this.isLoadingMore || !this.hasMore()) return;
+        if (this.pool.length) {
+            this.drawNext();
             return;
         }
-        
-        this.consecutiveAutoLoads++;
-        this.lastLoadMoreTime = now;
+        if (this.readsSinceScroll >= READS_PER_SCROLL) return;
+        this.readsSinceScroll += 1;
         this.isLoadingMore = true;
-        this.showTrigger();
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:start', {
-            query,
-            poolCountBefore: this.scrapedPool.length,
-            renderedCount: this.renderedMovieIds.size
-        });
-        
+        const generation = this.searchGeneration;
         try {
-            // Priority 1: Serve from in-memory pool (scraped candidates)
-            if (this.scrapedPool.length > 0) {
-                const nextChunk = this.scrapedPool.splice(0, this.CHUNK_SIZE);
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:pool-chunk', {
-                    stageDurationMs: searchTraceDurationMs(loadMoreStartedAt),
-                    chunkCount: nextChunk.length,
-                    poolCountAfter: this.scrapedPool.length
-                });
-                if (this.scrapedPool.length === 0) {
-                    const filters = this.getSelectedFilters();
-                    const hasFilters = filters.yearFrom || (filters.genresInclude && filters.genresInclude.length > 0) || (filters.countriesInclude && filters.countriesInclude.length > 0);
-                    // For scrape queries with < 20 items or active filters, all items are exhausted
-                    if (this.renderedMovieIds.size < 20 || hasFilters) {
-                        this.hasMore = false;
-                    }
-                }
-                if (this.isCurrentSearchGeneration(searchGeneration)) {
-                    await this.renderMovieCardsChunk(nextChunk, true, searchGeneration, searchTraceId);
-                }
-                return;
-            }
-            
-            // Priority 2: API Fallback for additional pages
-            const kinopoiskService = firebaseManager?.getKinopoiskService();
-            if (!kinopoiskService || !kinopoiskService.isConfigured()) {
-                this.hasMore = false;
-                this.hideTrigger();
-                this.showEndOfResults();
-                return;
-            }
-            
-            this.apiFallbackPage++;
-            const filters = this.getSelectedFilters();
-            const fallbackStartedAt = searchTraceNow();
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:api-start', {
-                page: this.apiFallbackPage,
-                query
-            });
-            const fallbackResults = await kinopoiskService.searchMovies(
-                query,
-                this.apiFallbackPage,
-                this.CHUNK_SIZE,
-                {
-                    ...filters,
-                    skipScraper: true,
-                    signal: this.activeSearchController?.signal,
-                    searchTraceId,
-                    searchTraceStartedAt: searchStartedAt
-                }
-            );
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:api-end', {
-                stageDurationMs: searchTraceDurationMs(fallbackStartedAt),
-                page: this.apiFallbackPage,
-                resultCount: fallbackResults?.docs?.length || 0
-            });
-
-            if (!this.isCurrentSearchGeneration(searchGeneration)) return;
-            
-            let docs = fallbackResults?.docs || [];
-            if (docs.length > 0) {
-                docs = kinopoiskService.withoutEmptyRecords?.(docs, query, { laterPage: true }) ?? docs;
-                docs = this.applyClientSideFilters(docs, filters);
-                // Deduplicate against already rendered movie IDs
-                const uniqueNewMovies = docs.filter(m => !this.renderedMovieIds.has(m.kinopoiskId) && !this.renderedMovieIds.has(String(m.kinopoiskId)));
-                
-                if (uniqueNewMovies.length > 0) {
-                    this.hasMore = fallbackResults.docs.length >= this.CHUNK_SIZE && (fallbackResults.pages ? this.apiFallbackPage < fallbackResults.pages : true);
-                    await this.renderMovieCardsChunk(uniqueNewMovies, true, searchGeneration, searchTraceId);
-                    this.renderResultsCount(this.renderedMovieIds.size);
-                } else if (fallbackResults.docs.length >= this.CHUNK_SIZE) {
-                    this.hasMore = this.apiFallbackPage < (fallbackResults.pages || 10);
-                } else {
-                    this.hasMore = false;
-                }
-            } else {
-                this.hasMore = false;
-            }
-            
-            if (!this.hasMore) {
-                this.hideTrigger();
-                this.showEndOfResults();
-            }
+            await this.readPages(generation);
+            if (!this.isCurrentSearchGeneration(generation)) return;
+            if (this.pool.length) this.drawNext();
+            else this.showListEnd();
         } catch (error) {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:error', {
-                stageDurationMs: searchTraceDurationMs(loadMoreStartedAt),
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error),
-                isCurrentGeneration: this.isCurrentSearchGeneration(searchGeneration)
-            });
-            if (!this.isCurrentSearchGeneration(searchGeneration)) return;
-            if (error?.name === 'AbortError') return;
+            if (!this.isCurrentSearchGeneration(generation)) return;
             console.error('Error loading more search results:', error);
-            const errorMessage = error?.message || '';
-            if (errorMessage.includes('DAILY_LIMIT_REACHED') || errorMessage.includes('403')) {
-                this.isCircuitBreakerTripped = true;
-                this.hasMore = false;
-                Utils.showToast(i18n.get('search.error_forbidden'), 'error');
-            }
             this.hideTrigger();
-        } finally {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'load-more:complete', {
-                stageDurationMs: searchTraceDurationMs(loadMoreStartedAt),
-                status: this.isCurrentSearchGeneration(searchGeneration) ? 'active' : 'stale',
-                renderedCount: this.renderedMovieIds.size,
-                hasMore: this.hasMore
+            this.retryBanner = Utils.retryBanner('errors.more_failed', () => {
+                this.readsSinceScroll = 0;
+                this.showListEnd();
             });
-            if (this.isCurrentSearchGeneration(searchGeneration)) {
-                this.isLoadingMore = false;
-            }
+            this.elements.resultsGrid.after(this.retryBanner);
+        } finally {
+            if (this.isCurrentSearchGeneration(generation)) this.isLoadingMore = false;
         }
+    }
+
+    /** Reads pages of the API until one of them brings a film that is not in the list yet. */
+    async readPages(generation) {
+        const kinopoiskService = firebaseManager.getKinopoiskService();
+        const { signal } = this.searchController;
+        for (let read = 0; read < EMPTY_PAGES && !this.pool.length && !this.isListOver; read += 1) {
+            const { docs, pages } = await kinopoiskService.searchMovies(this.currentQuery, this.apiPage + 1, PAGE_SIZE,
+                { ...this.filters, skipScraper: true, signal });
+            if (!this.isCurrentSearchGeneration(generation)) return;
+            this.apiPage += 1;
+            this.isListOver = !docs.length || this.apiPage >= Math.min(pages, LAST_PAGE);
+            const useful = kinopoiskService.withoutEmptyRecords(docs, this.currentQuery, { laterPage: true });
+            this.pool = this.newFilms(this.applyClientSideFilters(useful, this.filters));
+        }
+        if (!this.pool.length) this.isListOver = true;
     }
 
     /** @param {number} hiddenCount - titles the query found but the filters left out */
@@ -974,286 +618,33 @@ class SearchManager {
         this.elements.resultsGrid.querySelector('.empty-state-btn')?.addEventListener('click', () => this.clearFilters());
         // The filters hid everything: the count above says 0. Nothing found at all has no count.
         this.elements.resultsHeader.style.display = hiddenCount > 0 ? 'block' : 'none';
-        if (hiddenCount > 0) {
-            this.resultsFiltered = true;
-            this.renderResultsCount(0);
-        }
+        if (hiddenCount > 0) this.renderResultsCount();
         this.hideTrigger();
         this.hideEndOfResults();
     }
 
-    async renderMovieCardsChunk(
-        movies,
-        append = true,
-        searchGeneration = this.searchGeneration,
-        searchTraceId = this.activeSearchTraceId
-    ) {
-        if (!this.isCurrentSearchGeneration(searchGeneration)) return;
-
-        const renderStartedAt = searchTraceNow();
-        const searchStartedAt = this.activeSearchTraceStartedAt || renderStartedAt;
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'cards-render:method-start', {
-            append,
-            movieCount: movies?.length || 0
-        });
-
-        if (!movies || movies.length === 0) {
-            if (!append) this.displayEmptyResults();
-            return;
-        }
-        
-        if (!append) {
+    /** Draws the next films of the list under those on screen. */
+    drawNext(movies = this.pool.splice(0, CHUNK_SIZE)) {
+        const { resultsGrid, resultsHeader } = this.elements;
+        const isFirst = !this.shownMovies.length;
+        if (isFirst) {
             this.hideSearchLoading();
-            this.elements.resultsGrid.innerHTML = '';
+            resultsGrid.classList.remove('single-item');
+            resultsGrid.replaceChildren();
         }
-        
-        // Register rendered IDs for deduplication
-        movies.forEach(m => {
-            if (m.kinopoiskId) {
-                this.renderedMovieIds.add(m.kinopoiskId);
-                this.renderedMovieIds.add(String(m.kinopoiskId));
-                this.renderedMovieIds.add(Number(m.kinopoiskId));
-            }
-        });
-        
-        const fragment = document.createDocumentFragment();
-        
-        movies.forEach((movie, idx) => {
-            // Clean title
-            if (movie.name) movie.name = Utils.cleanTitle(movie.name);
-            if (movie.nameRu) movie.nameRu = Utils.cleanTitle(movie.nameRu);
-            if (movie.nameEn) movie.nameEn = Utils.cleanTitle(movie.nameEn);
-
-            // Prepare data for MovieCard
-            const cardData = {
-                movie: movie,
-                id: null,
-                isFavorite: false,
-                rating: 0,
-                comment: '',
-            };
-            
-            // Options for MovieCard
-            const cardOptions = {
-                ...this.getSearchCardOptions(movie),
-                lazyPoster: append || idx >= 8
-            };
-            
-            const cardElement = MovieCard.create(cardData, cardOptions);
-            
-            // Make entire card clickable
-            cardElement.style.cursor = 'var(--cursor-pointer, pointer)';
-            cardElement.setAttribute('data-action', 'view-details');
-            cardElement.setAttribute('data-movie-id', movie.kinopoiskId);
-            cardElement.dataset.personalState = this.currentUser ? 'pending' : 'not-required';
-            
-            fragment.appendChild(cardElement);
-        });
-        
-        this.elements.resultsGrid.appendChild(fragment);
-        this.hideSearchLoading();
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'cards-render:dom-appended', {
-            stageDurationMs: searchTraceDurationMs(renderStartedAt),
-            movieCount: movies.length,
-            personalHydrationScheduled: Boolean(this.currentUser && window.firebaseManager)
-        });
-        
-        // Update trigger / end of results indicator visibility
-        if (this.hasMore) {
-            this.showTrigger();
-            this.hideEndOfResults();
-        } else {
-            this.hideTrigger();
-            this.showEndOfResults();
-        }
-
-        // Personal state is optional and must never delay the ordered card render.
-        if (this.currentUser && window.firebaseManager) {
-            this.hydratePersonalState(movies, searchGeneration, searchTraceId).catch(error => {
-                console.error('Error hydrating search personal state:', error);
-            });
-        } else {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:skipped', {
-                reason: this.currentUser ? 'firebase-not-ready' : 'unauthenticated'
-            });
-        }
+        resultsGrid.append(...movies.map((movie, index) => {
+            movie.name = Utils.cleanTitle(movie.name);
+            return MovieCard.create({ movie }, { variant: 'search', ratingBadges: 'single', lazyPoster: !isFirst || index >= 8 });
+        }));
+        this.shownMovies.push(...movies);
+        resultsHeader.style.display = 'block';
+        this.renderResultsCount();
+        this.keepFound();
+        this.showListEnd();
     }
 
-    getSearchMovieCard(movieId) {
-        const normalizedMovieId = String(Number(movieId));
-        return Array.from(this.elements.resultsGrid.querySelectorAll('.movie-card-component'))
-            .find(card => String(Number(card.dataset.movieId)) === normalizedMovieId) || null;
-    }
-
-    getSearchCardOptions(movie) {
-        const collections = this.availableCollections || [];
-        return {
-            variant: 'search',
-            ratingBadges: 'single',
-            showFavorite: true,
-            showWatching: true,
-            showWatched: true,
-            showWatchlist: true,
-            showUserInfo: false,
-            showAverageRating: true,
-            showThreeDotMenu: true,
-            showEditRating: false,
-            showAddToCollection: false,
-            availableCollections: collections,
-            movieCollections: collections
-                .filter(c => c.movieIds && (c.movieIds.includes(Number(movie.kinopoiskId)) || c.movieIds.includes(String(movie.kinopoiskId))))
-                .map(c => c.id)
-        };
-    }
-
-    getProviderRating(movie, provider) {
-        if (!movie) return 0;
-
-        if (provider === 'kp') {
-            return Number(
-                movie.kpRating
-                ?? movie.ratingKp
-                ?? movie.ratingKinopoisk
-                ?? (typeof movie.rating === 'object' ? movie.rating?.kp : movie.rating)
-                ?? 0
-            ) || 0;
-        }
-
-        return Number(
-            movie.imdbRating
-            ?? movie.ratingImdb
-            ?? (typeof movie.rating === 'object' ? movie.rating?.imdb : 0)
-            ?? 0
-        ) || 0;
-    }
-
-    applyPersonalRating(movie, rating) {
-        const card = this.getSearchMovieCard(movie?.kinopoiskId);
-        if (!card) return;
-
-        const userRating = Number(rating?.rating) || 0;
-        MovieCard.updateCompactRatings(card, {
-            kpRating: this.getProviderRating(movie, 'kp'),
-            imdbRating: this.getProviderRating(movie, 'imdb'),
-            userRating,
-            showUnavailable: false
-        });
-
-        if (userRating > 0) {
-            card.dataset.userRating = String(userRating);
-        } else {
-            delete card.dataset.userRating;
-        }
-
-        const favoriteButton = card.querySelector('[data-action="toggle-favorite"]');
-        if (favoriteButton) {
-            favoriteButton.setAttribute('data-rating-id', rating?.id || '');
-        }
-    }
-
-    async hydratePersonalState(movies, searchGeneration, searchTraceId = this.activeSearchTraceId) {
-        if (!this.currentUser || !this.isCurrentSearchGeneration(searchGeneration)) return;
-
-        const searchStartedAt = this.activeSearchTraceStartedAt || searchTraceNow();
-        const hydrationStartedAt = searchTraceNow();
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:start', {
-            movieCount: movies.length
-        });
-
-        const movieIds = movies
-            .map(movie => Number(movie?.kinopoiskId))
-            .filter(movieId => Number.isInteger(movieId) && movieId > 0);
-        if (movieIds.length === 0) {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:skipped', {
-                reason: 'no-valid-movie-ids'
-            });
-            return;
-        }
-
-        const ratingService = firebaseManager.getRatingService();
-        const ratingsStartedAt = searchTraceNow();
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-ratings:start', {
-            movieCount: movieIds.length,
-            uniqueMovieCount: new Set(movieIds).size
-        });
-        const ratingsPromise = typeof ratingService.getUserRatingsForMovies === 'function'
-            ? ratingService.getUserRatingsForMovies(this.currentUser.uid, movieIds)
-            : Promise.reject(new Error('Batch personal-rating API is unavailable'));
-        const tracedRatingsPromise = ratingsPromise.then(result => {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-ratings:end', {
-                stageDurationMs: searchTraceDurationMs(ratingsStartedAt),
-                ratingCount: result instanceof Map ? result.size : null,
-                status: 'fulfilled'
-            });
-            return result;
-        }, error => {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-ratings:error', {
-                stageDurationMs: searchTraceDurationMs(ratingsStartedAt),
-                status: 'rejected',
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error)
-            });
-            throw error;
-        });
-
-        const bookmarksStartedAt = searchTraceNow();
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-bookmarks:start', {
-            movieCount: movieIds.length
-        });
-        const bookmarksPromise = this.updateButtonStates(movies, searchGeneration, searchTraceId).then(result => {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-bookmarks:end', {
-                stageDurationMs: searchTraceDurationMs(bookmarksStartedAt),
-                status: result === true ? 'fulfilled' : 'degraded'
-            });
-            return result;
-        }, error => {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-bookmarks:error', {
-                stageDurationMs: searchTraceDurationMs(bookmarksStartedAt),
-                status: 'rejected',
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error)
-            });
-            throw error;
-        });
-
-        const [ratingsResult, bookmarksResult] = await Promise.allSettled([
-            tracedRatingsPromise,
-            bookmarksPromise
-        ]);
-
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:complete', {
-            stageDurationMs: searchTraceDurationMs(hydrationStartedAt),
-            ratingsStatus: ratingsResult.status,
-            bookmarksStatus: bookmarksResult.status
-        });
-
-        if (!this.isCurrentSearchGeneration(searchGeneration)) {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:stale');
-            return;
-        }
-
-        const ratingsReady = ratingsResult.status === 'fulfilled' && ratingsResult.value instanceof Map;
-        if (ratingsReady) {
-            movies.forEach(movie => {
-                const rating = ratingsResult.value.get(String(Number(movie.kinopoiskId))) || null;
-                this.applyPersonalRating(movie, rating);
-            });
-        } else {
-            console.warn('SearchManager: Personal ratings hydration degraded:', ratingsResult.reason);
-        }
-
-        const bookmarksReady = bookmarksResult.status === 'fulfilled' && bookmarksResult.value === true;
-        movies.forEach(movie => {
-            const card = this.getSearchMovieCard(movie?.kinopoiskId);
-            if (card) {
-                card.dataset.personalState = ratingsReady && bookmarksReady ? 'ready' : 'degraded';
-            }
-        });
-        this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'personal-hydration:dom-patched', {
-            ratingsReady,
-            bookmarksReady,
-            movieCount: movies.length
-        });
+    cardOf(movie) {
+        return this.elements.resultsGrid.querySelector(`.movie-card-component[data-movie-id="${movie.kinopoiskId}"]`);
     }
 
     toggleFilters() {
@@ -1308,11 +699,14 @@ class SearchManager {
         else this.elements.toggleFiltersBtn.removeAttribute('aria-label');
     }
 
-    renderResultsCount(fitting) {
+    renderResultsCount() {
+        const listed = this.shownMovies.length + this.pool.length;
         const [before, after = ''] = i18n.get(this.resultsFiltered ? 'search.found_filtered' : 'search.found_count').split('{count}');
         const count = document.createElement('b');
-        count.textContent = String(this.resultsFiltered ? fitting : this.currentResults.total);
-        this.elements.resultsInfo.replaceChildren(before, count, after);
+        count.textContent = String(this.resultsFiltered ? listed : Math.max(listed, this.total));
+        const { resultsInfo } = this.elements;
+        // Read out by screen readers when it changes.
+        if (resultsInfo.textContent !== `${before}${count.textContent}${after}`) resultsInfo.replaceChildren(before, count, after);
     }
 
     getSelectedFilters() {
@@ -1351,14 +745,6 @@ class SearchManager {
         });
         
         return filters;
-    }
-
-    goBack() {
-        window.close();
-    }
-
-    openSettings() {
-        Utils.showToast('Settings feature coming soon!', 'info');
     }
 
     /**
@@ -1480,203 +866,70 @@ class SearchManager {
         }
     }
 
-    showLoading(show) {
-        // No-op: Using modal loader in results grid instead
-    }
-
-    getSearchLoadingMarkup() {
-        return `
-            <div class="search-loading-state app-loader app-loader--section" role="status" aria-live="polite">
-                <div class="app-loader__indicator" aria-hidden="true"></div>
-                <p class="app-loader__label">Ищем фильмы…</p>
-            </div>
-        `;
-    }
-
     showSearchLoading() {
-        const resultsGrid = this.elements.resultsGrid;
-        if (!resultsGrid) return;
+        const { resultsGrid } = this.elements;
+        this.page.showContent();
+        this.hideTrigger();
+        this.hideEndOfResults();
+        resultsGrid.classList.remove('single-item');
+        if (!resultsGrid.hasAttribute('aria-busy')) resultsGrid.innerHTML = MovieCard.skeletons(i18n.get('search.loading'));
+        resultsGrid.setAttribute('aria-busy', 'true');
+    }
 
+    /** Takes the waiting cards away, unless something stands in their place already. */
+    hideSearchLoading() {
+        const { resultsGrid } = this.elements;
+        if (!resultsGrid.hasAttribute('aria-busy')) return;
+        resultsGrid.removeAttribute('aria-busy');
+        resultsGrid.replaceChildren();
+    }
+
+    /** The page before anything is asked: the invitation its markup came with. */
+    showStart() {
+        const { resultsGrid } = this.elements;
+        void this.showEarlierSearches();
+        if (this.startState.isConnected && resultsGrid.style.display !== 'none') return;
+        this.hideSearchLoading();
         this.hideTrigger();
         this.hideEndOfResults();
         resultsGrid.classList.add('single-item');
-        resultsGrid.setAttribute('aria-busy', 'true');
-
-        const existingLoader = resultsGrid.querySelector('.search-loading-state');
-        if (!existingLoader) {
-            resultsGrid.innerHTML = this.getSearchLoadingMarkup();
-        }
-
-        const loaderDiagnostics = {
-            action: existingLoader ? 'reuse' : 'show',
-            generation: this.searchGeneration,
-            traceId: this.activeSearchTraceId || null,
-            elapsedMs: this.activeSearchTraceStartedAt
-                ? searchTraceDurationMs(this.activeSearchTraceStartedAt)
-                : null
-        };
-        if (this.activeSearchTraceId && this.activeSearchTraceStartedAt) {
-            this.logSearchTrace(
-                this.activeSearchTraceId,
-                this.searchGeneration,
-                this.activeSearchTraceStartedAt,
-                `loader:${loaderDiagnostics.action}`
-            );
-        } else {
-            console.info('[SearchLoader]', loaderDiagnostics);
-        }
+        resultsGrid.replaceChildren(this.startState);
+        i18n.translatePage(resultsGrid);
+        this.page.showContent();
     }
 
-    hideSearchLoading() {
-        const resultsGrid = this.elements.resultsGrid;
-        if (!resultsGrid) return;
-
-        const hadLoader = Boolean(resultsGrid.querySelector('.search-loading-state'));
-        resultsGrid.removeAttribute('aria-busy');
-        resultsGrid.querySelector('.search-loading-state')?.remove();
-        if (resultsGrid.querySelector('.movie-card-component')) {
-            resultsGrid.classList.remove('single-item');
-        }
-
-        if (hadLoader) {
-            const loaderDiagnostics = {
-                action: 'hide',
-                generation: this.searchGeneration,
-                traceId: this.activeSearchTraceId || null,
-                elapsedMs: this.activeSearchTraceStartedAt
-                    ? searchTraceDurationMs(this.activeSearchTraceStartedAt)
-                    : null
-            };
-            if (this.activeSearchTraceId && this.activeSearchTraceStartedAt) {
-                this.logSearchTrace(
-                    this.activeSearchTraceId,
-                    this.searchGeneration,
-                    this.activeSearchTraceStartedAt,
-                    'loader:hide'
-                );
-            } else {
-                console.info('[SearchLoader]', loaderDiagnostics);
-            }
-        }
+    /** The last searches, one press away in the invitation. */
+    async showEarlierSearches() {
+        const history = (await this.searchHistoryService.getHistory()).slice(0, 5);
+        this.elements.searchEarlier.innerHTML = history.map(({ query }) =>
+            `<button type="button" class="chip">${window.Icons?.CLOCK || ''}<span>${this.escapeHtml(query)}</span></button>`).join('');
+        this.elements.searchEarlier.hidden = !history.length;
     }
 
-    showInitialLoading() {
-        this.showSearchLoading();
-    }
-
-    hideInitialLoading() {
-        // Restore default empty state in results grid
-        const resultsGrid = this.elements.resultsGrid;
-        if (resultsGrid) {
-            resultsGrid.removeAttribute('aria-busy');
-            resultsGrid.classList.add('single-item');
-            resultsGrid.innerHTML = `
-                <div class="empty-state">
-                    <div class="empty-state-icon"><svg data-icon="SEARCH" aria-hidden="true" width="40" height="40" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></div>
-                    <h3 class="empty-state-title" data-i18n="search.empty_title">${i18n.get('search.empty_title')}</h3>
-                    <p class="empty-state-text" data-i18n="search.empty_text">${i18n.get('search.empty_text')}</p>
-                </div>
-            `;
-        }
-    }
-
-    applyBookmarkStates(movies, bookmarksMap) {
-        movies.forEach(movie => {
-            const movieId = Number(movie?.kinopoiskId);
-            if (!Number.isInteger(movieId) || movieId <= 0) return;
-
-            const card = this.getSearchMovieCard(movieId);
-            if (!card) return;
-
-            const bookmark = bookmarksMap?.[String(movieId)] || bookmarksMap?.[movieId] || null;
-            MovieCard.setStatusButtons(card, bookmark?.status || null);
-            MovieCard.setFavoriteButton(card, bookmark?.isFavorite === true);
-        });
-    }
-
-    async updateButtonStates(
-        movies = null,
-        searchGeneration = this.searchGeneration,
-        searchTraceId = this.activeSearchTraceId
-    ) {
-        if (!this.currentUser || !this.isCurrentSearchGeneration(searchGeneration)) return false;
-
-        const searchStartedAt = this.activeSearchTraceStartedAt || searchTraceNow();
-        const batchStartedAt = searchTraceNow();
-
-        const targetMovies = Array.isArray(movies) && movies.length > 0
-            ? movies
-            : (this.currentResults?.docs || []);
-        const movieIds = targetMovies
-            .map(movie => Number(movie?.kinopoiskId))
-            .filter(movieId => Number.isInteger(movieId) && movieId > 0);
-
-        if (movieIds.length === 0) return true;
-
-        try {
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'bookmark-batch:start', {
-                movieCount: movieIds.length,
-                uniqueMovieCount: new Set(movieIds).size
-            });
-            const favoriteService = firebaseManager.getFavoriteService();
-            const bookmarksMap = await favoriteService.getBookmarksBatch(this.currentUser.uid, movieIds);
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'bookmark-batch:end', {
-                stageDurationMs: searchTraceDurationMs(batchStartedAt),
-                bookmarkCount: Object.keys(bookmarksMap || {}).length
-            });
-
-            if (!this.isCurrentSearchGeneration(searchGeneration)) {
-                this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'bookmark-batch:stale');
-                return false;
-            }
-            this.applyBookmarkStates(targetMovies, bookmarksMap || {});
-            return true;
-        } catch (error) {
-            console.error('Error updating button states:', error);
-            this.logSearchTrace(searchTraceId, searchGeneration, searchStartedAt, 'bookmark-batch:error', {
-                stageDurationMs: searchTraceDurationMs(batchStartedAt),
-                errorName: error?.name || 'Error',
-                errorMessage: error?.message || String(error)
-            });
-            return false;
-        }
-    }
-
-    // Search History Methods
-    async showSearchHistory() {
-        if (!this.elements.searchHistoryDropdown) return;
-
-        const history = await this.searchHistoryService.getFormattedHistory();
-        
-        if (history.length === 0) {
-            this.elements.searchHistoryList.style.display = 'none';
-            this.elements.searchHistoryEmpty.style.display = 'flex';
-        } else {
-            this.elements.searchHistoryEmpty.style.display = 'none';
-            this.elements.searchHistoryList.style.display = 'block';
-            this.renderSearchHistory(history);
-        }
-
-        this.elements.searchHistoryDropdown.style.display = 'block';
-        this.isHistoryDropdownOpen = true;
+    /**
+     * The searches made before, in a list under the field: all of them when the field is pressed or
+     * gets the focus, the fitting ones while a title is typed. Without any the list stays closed.
+     * @param {string} [words] - the list keeps its own when they are left out
+     */
+    async showSearchHistory(words = this.historyWords) {
+        this.historyWords = words;
+        const history = await this.searchHistoryService.getHistory();
+        // The focus may have moved on while the list was read.
+        if (words !== this.historyWords || !this.elements.searchInputWrapper.contains(document.activeElement)) return;
+        const typed = words.trim().toLowerCase();
+        const fitting = history.filter(item => item.query.toLowerCase().includes(typed));
+        this.renderSearchHistory(fitting);
+        this.elements.searchHistoryDropdown.hidden = !fitting.length;
     }
 
     hideSearchHistory() {
-        if (!this.elements.searchHistoryDropdown) return;
-
-        this.elements.searchHistoryDropdown.style.display = 'none';
-        this.isHistoryDropdownOpen = false;
+        this.historyWords = null;
+        if (this.elements.searchHistoryDropdown) this.elements.searchHistoryDropdown.hidden = true;
     }
 
     renderSearchHistory(history) {
-        if (!this.elements.searchHistoryList) return;
-
-        this.elements.searchHistoryList.innerHTML = '';
-
-        history.forEach(item => {
-            const historyItem = document.createElement('div');
-            historyItem.className = 'search-history__item';
-            historyItem.innerHTML = `
+        this.elements.searchHistoryList.innerHTML = history.map(item => `
+            <div class="search-history__item" data-item-id="${this.escapeHtml(item.id)}">
                 <button type="button" class="menu-item search-history__query">
                     ${window.Icons?.CLOCK || ''}
                     <span>
@@ -1684,78 +937,50 @@ class SearchManager {
                         <small>${this.escapeHtml(i18n.formatRelativeTime(item.timestamp))}</small>
                     </span>
                 </button>
-                <button type="button" class="icon-btn icon-btn--sm search-history__remove" data-item-id="${item.id}" title="${this.escapeHtml(i18n.get('search.remove_from_history'))}">
+                <button type="button" class="icon-btn icon-btn--sm search-history__remove" title="${this.escapeHtml(i18n.get('search.remove_from_history'))}">
                     ${window.Icons?.CLOSE || '×'}
                 </button>
-            `;
-
-            // Click on item to select it
-            historyItem.querySelector('.search-history__query').addEventListener('click', () => this.selectHistoryItem(item.query));
-
-            // Delete item
-            const deleteBtn = historyItem.querySelector('.search-history__remove');
-            deleteBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.removeHistoryItem(item.id);
-            });
-
-            this.elements.searchHistoryList.appendChild(historyItem);
-        });
+            </div>
+        `).join('');
     }
 
     async selectHistoryItem(query) {
         this.elements.searchInput.value = query;
-        this.hideSearchHistory();
-        
-        // Automatically perform search
         await this.performSearch();
     }
 
-    async removeHistoryItem(itemId) {
-        await this.searchHistoryService.removeFromHistory(itemId);
-        
-        // Refresh the dropdown if it's open
-        if (this.isHistoryDropdownOpen) {
-            await this.showSearchHistory();
-        }
+    async removeHistoryItem(row) {
+        const place = [...row.parentNode.children].indexOf(row);
+        const removed = await this.searchHistoryService.removeFromHistory(row.dataset.itemId);
+        await this.forgetSearches(removed, i18n.get('search.history_removed').replace('{query}', row.querySelector('b').textContent));
+        // The removed row had the focus: the next one takes it.
+        const { children } = this.elements.searchHistoryList;
+        (children[Math.min(place, children.length - 1)]?.querySelector('.search-history__remove') || this.elements.searchInput).focus();
     }
 
     async clearSearchHistory() {
-        await this.searchHistoryService.clearHistory();
-        
-        // Refresh the dropdown if it's open
-        if (this.isHistoryDropdownOpen) {
-            await this.showSearchHistory();
-        }
+        await this.forgetSearches(await this.searchHistoryService.clearHistory(), i18n.get('search.history_cleared'));
+        this.elements.searchInput.focus();
     }
 
-    handleSearchInput(e) {
-        // Optional: Filter history based on current input
-        // For now, just show all history when focused
+    /** Shows the list without the removed searches; the toast puts them back. */
+    async forgetSearches(removed, message) {
+        await Promise.all([this.showSearchHistory(), this.showEarlierSearches()]);
+        if (!removed.length) return;
+        this.historyToast?.dismiss();
+        this.historyToast = Utils.showToast(message, 'info', 3000, {
+            actionLabel: i18n.get('confirm_dialog.undo'),
+            onAction: async () => {
+                await this.searchHistoryService.restore(removed);
+                await Promise.all([this.showSearchHistory(), this.showEarlierSearches()]);
+                this.elements.searchInput.focus();
+            }
+        });
     }
 
     escapeHtml(text) {
         // Quote-safe: the result also goes into attribute values.
         return Utils.escapeHtml(text);
-    }
-
-    /**
-     * Check if string contains Cyrillic characters
-     * @param {string} str - String to check
-     * @returns {boolean} - True if contains Cyrillic
-     */
-    hasCyrillic(str) {
-        return /[а-яё]/i.test(str);
-    }
-
-    /** Card menu quick actions; bookmarks are created from the search result's film data. */
-    createCardActions() {
-        return new MovieCardActions({
-            getUser: () => this.currentUser,
-            getMovie: movieId => this.currentResults?.docs?.find(movie => String(movie.kinopoiskId) === String(movieId)) || null,
-            getCollectionService: () => this.collectionService || null,
-            getCollections: () => this.availableCollections
-        });
     }
 }
 

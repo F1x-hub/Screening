@@ -52,7 +52,7 @@ test('the renderer puts that address into the frame', t => {
     const { dom, w, parser } = environment();
     t.after(() => dom.window.close());
     const host = w.document.getElementById('host');
-    parser.renderPlayer(host, [{ url: EXFS, type: 'iframe' }], { season: 2, episode: 4, lifecycle: false, frameHello: false });
+    parser.renderPlayer(host, [{ url: EXFS, type: 'iframe' }], { season: 2, episode: 4, lifecycle: false });
     const frame = new URL(host.querySelector('iframe').src);
     assert.equal(frame.searchParams.get('season'), '2');
     assert.equal(frame.searchParams.get('episode'), '4');

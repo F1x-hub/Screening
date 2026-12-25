@@ -7,6 +7,16 @@
     function normalize(error, context = {}) {
         if (error instanceof AppError) return error;
 
+        // Firestore's own code: the read never reached the server.
+        if (error?.code === 'unavailable') {
+            return new AppError('SERVER_UNAVAILABLE', {
+                category: 'network',
+                retryable: true,
+                context,
+                cause: error
+            });
+        }
+
         const resolved = registry.resolve(error, context);
         if (resolved instanceof AppError) return resolved;
 

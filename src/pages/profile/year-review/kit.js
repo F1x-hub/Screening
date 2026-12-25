@@ -271,7 +271,7 @@ export class SceneKit {
     }
 
     genreLabel(name) {
-        const text = String(name || '');
+        const text = Utils.genreName(name);
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
 

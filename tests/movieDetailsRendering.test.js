@@ -115,12 +115,6 @@ class KinopoiskServiceStub {
     getPersonsByProfession() { return []; }
     formatPersonNames() { return ''; }
     formatCurrency(val) { return val ? `$${val}` : ''; }
-    formatDate(dateStr) {
-        if (!dateStr) return '';
-        const d = new Date(dateStr);
-        if (isNaN(d.getTime())) return dateStr;
-        return `${d.getDate().toString().padStart(2, '0')}.${(d.getMonth() + 1).toString().padStart(2, '0')}.${d.getFullYear()}`;
-    }
 }
 
 const escapeHtmlHelper = (t) => {
@@ -133,13 +127,22 @@ const escapeHtmlHelper = (t) => {
         .replace(/'/g, '&#039;');
 };
 
-const utilsContext = vm.createContext({ module: { exports: {} } });
+const utilsContext = vm.createContext({ module: { exports: {} }, window: { i18n, Icons: { CHEVRON_DOWN: '' } } });
 vm.runInContext(fs.readFileSync(new URL('../src/shared/utils/Utils.js', import.meta.url), 'utf8'), utilsContext);
 const utilsStub = {
+    avatarHtml: utilsContext.module.exports.avatarHtml,
+    formatDecimal: utilsContext.module.exports.formatDecimal,
+    filmTitles: utilsContext.module.exports.filmTitles,
+    formatGenres: utilsContext.module.exports.formatGenres,
+    formatMoney: utilsContext.module.exports.formatMoney,
     selectRussianPlural: utilsContext.module.exports.selectRussianPlural,
     formatCompactNumber: utilsContext.module.exports.formatCompactNumber,
+    pictureAt: utilsContext.module.exports.pictureAt,
+    foldHtml: utilsContext.module.exports.foldHtml,
+    resolveTmdbImageUrl: utilsContext.module.exports.resolveTmdbImageUrl,
     createPageStateManager: () => ({}),
     escapeHtml: escapeHtmlHelper,
+    profileUrl: userId => `profile.html?userId=${userId}`,
     normalizeRatingComment: (v) => {
         if (v === null || v === undefined) return '';
         if (typeof v === 'string') return v.trim();
@@ -160,16 +163,6 @@ const source = stripImports(readMovieDetailsSource());
 assert(
     source.includes('(resolvedTmdbId && renderedTmdbId !== resolvedTmdbId)'),
     'Recovered TMDB identity must invalidate an already-painted KP-only instant cache'
-);
-assert(
-    source.includes('(resolvedLogoUrl && renderedLogoUrl !== resolvedLogoUrl)'),
-    'Recovered provider logo must invalidate an already-painted text-title instant cache'
-);
-const malformedWatchingEyePath = 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8z';
-assert(!source.includes(malformedWatchingEyePath), 'MovieDetails must not emit the malformed watching-eye SVG path');
-assert(
-    source.includes('data-icon="EYE"') && source.includes('data-icon="EYE_FILLED"'),
-    'MovieDetails watching action must use the eye of the project icon set'
 );
 
 const context = vm.createContext({
@@ -192,6 +185,7 @@ const context = vm.createContext({
 });
 
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/PlayerSurface.js', import.meta.url), 'utf8'), context);
+vm.runInContext(fs.readFileSync(new URL('../src/shared/components/MovieCard.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/MetaRenderer.js', import.meta.url), 'utf8'), context);
 vm.runInContext(fs.readFileSync(new URL('../src/pages/movie-details/UserRatingsPanel.js', import.meta.url), 'utf8'), context);
 for (const file of readMovieDetailsFiles()) vm.runInContext(stripImports(file.source), context);
@@ -218,7 +212,6 @@ manager.loadTrailerFallback = MovieDetailsManager.prototype.loadTrailerFallback;
 manager.resolveAndRenderSeasons = MovieDetailsManager.prototype.resolveAndRenderSeasons;
 manager.loadSeasonsFallback = MovieDetailsManager.prototype.loadSeasonsFallback;
 manager.renderSeasonsTab = MovieDetailsManager.prototype.renderSeasonsTab;
-manager.formatDate = MovieDetailsManager.prototype.formatDate;
 manager.toggleSeasonEpisodes = MovieDetailsManager.prototype.toggleSeasonEpisodes;
 manager.handleSeasonPillSelect = MovieDetailsManager.prototype.handleSeasonPillSelect;
 manager.renderEpisodesList = MovieDetailsManager.prototype.renderEpisodesList;
@@ -227,18 +220,16 @@ manager.isNextEpisodeStale = MovieDetailsManager.prototype.isNextEpisodeStale;
 manager.revalidateDynamicData = MovieDetailsManager.prototype.revalidateDynamicData;
 manager.patchDynamicSeriesUI = MovieDetailsManager.prototype.patchDynamicSeriesUI;
 manager.dynamicRefreshRequests = new Map();
-manager.renderCollectionsMenu = () => '';
 manager.renderActorsTab = () => '';
 manager.renderAwardsTab = () => '';
 manager.renderSimilarMovies = () => '';
 manager.renderMediaSection = MovieDetailsManager.prototype.renderMediaSection;
 
-// «Видео и кадры»: the main trailer button and the list beside it.
-const mediaFeatureKey = html => (html.match(/class="md-media-feature" data-media-video data-video-key="([^"]+)"/) || [])[1] || null;
-const mediaListKeys = html => [...html.matchAll(/class="md-media-video" data-media-video data-video-key="([^"]+)"/g)].map(match => match[1]);
+// «Видео и кадры»: the videos on screen first, the main trailer before the rest.
+const mediaKeys = html => [...html.split('</div>')[1].matchAll(/class="md-media-video" data-media-video data-video-key="([^"]+)"/g)].map(match => match[1]);
+const mediaFeatureKey = html => mediaKeys(html.slice(html.indexOf('id="movieMediaSection"')))[0] || null;
+const mediaListKeys = html => mediaKeys(html.slice(html.indexOf('id="movieMediaSection"'))).slice(1);
 
-// Without a photo the avatar is the name's first letter, never the app's icon.
-assert.deepEqual([manager.getAvatarLetter(' ирина'), manager.getAvatarLetter('')], ['И', '?']);
 
 // =========================================================================
 // 1. CSP & Backdrop Hardening Tests
@@ -254,6 +245,13 @@ const movieWithBackdrop = {
     votes: { kp: 1200000, imdb: 2000000, tmdb: 35000 }
 };
 const htmlWithBackdrop = manager.createDetailedMovieCard(movieWithBackdrop);
+const statusMenu = htmlWithBackdrop.slice(htmlWithBackdrop.indexOf('mc-menu-dropdown'));
+assert.deepEqual(
+    [...statusMenu.matchAll(/data-action="(toggle-(?:favorite|watching|watchlist|watched))"/g)].map(match => match[1]).sort(),
+    ['toggle-favorite', 'toggle-watched', 'toggle-watching', 'toggle-watchlist'],
+    'The film menu is the one of the cards: three statuses and the heart'
+);
+assert(/data-action="toggle-watching"[\s\S]*?data-icon="EYE"/.test(statusMenu), 'the watching action uses the eye of the project icon set');
 assert(!htmlWithBackdrop.includes('hero-backdrop'), 'The card draws no backdrop of its own');
 const atmosphere = [];
 context.Utils.setPageAtmosphere = (layer, urls) => atmosphere.push([...urls]);
@@ -302,13 +300,13 @@ const movieAllRatings = {
 };
 const htmlAllRatings = manager.createDetailedMovieCard(movieAllRatings);
 assert(htmlAllRatings.includes('rating-item-large kp'), 'Must render KP rating card');
-assert(htmlAllRatings.includes('8.5'), 'Must render KP rating value 8.5');
+assert(htmlAllRatings.includes('8,5'), 'Must render KP rating value 8.5');
 assert(htmlAllRatings.includes('rating-item-large imdb'), 'Must render IMDb rating card');
-assert(htmlAllRatings.includes('8.7'), 'Must render IMDb rating value 8.7');
+assert(htmlAllRatings.includes('8,7'), 'Must render IMDb rating value 8.7');
 assert(!htmlAllRatings.includes('rating-item-large tmdb'), 'TMDB rating card removed from left rail');
 assert(htmlAllRatings.includes('meta-item--tmdb'), 'Must render TMDB row in About tab');
-assert(htmlAllRatings.includes('8.2'), 'Must render TMDB rating value 8.2');
-assert(htmlAllRatings.includes('Рейтинг TMDB'), 'Must render TMDB label');
+assert(htmlAllRatings.includes('8,2'), 'Must render TMDB rating value 8.2');
+assert(htmlAllRatings.includes('<span class="meta-label">TMDB</span>'), 'Must render TMDB label');
 console.log('  ✅ 2.1 Modern DTO: KP/IMDb on left rail, TMDB in About tab');
 
 // 2.2 Legacy DTO fallback: movie.ratingTmdb and movie.voteCount
@@ -322,7 +320,7 @@ const movieLegacyTmdb = {
 const htmlLegacyTmdb = manager.createDetailedMovieCard(movieLegacyTmdb);
 assert(!htmlLegacyTmdb.includes('rating-item-large tmdb'), 'TMDB card absent from left rail');
 assert(htmlLegacyTmdb.includes('meta-item--tmdb'), 'Must render TMDB row in About tab from legacy ratingTmdb field');
-assert(htmlLegacyTmdb.includes('7.9'), 'Must render legacy TMDB rating value 7.9');
+assert(htmlLegacyTmdb.includes('7,9'), 'Must render legacy TMDB rating value 7.9');
 console.log('  ✅ 2.2 Legacy DTO: movie.ratingTmdb and movie.voteCount supported');
 
 // 2.3 Strict provider isolation: TMDB rating must NEVER populate IMDb card
@@ -336,10 +334,10 @@ const htmlIsolationCheck = manager.createDetailedMovieCard(movieIsolationCheck);
 const isolationRail = htmlIsolationCheck.slice(htmlIsolationCheck.indexOf('movie-detail-ratings-container'), htmlIsolationCheck.indexOf('movie-actions-container'));
 assert(isolationRail.includes('rating-item-large imdb rating-item-large--loading'), 'An unknown IMDb rating waits behind a skeleton');
 assert(isolationRail.includes('rating-item-large kp rating-item-large--loading'), 'An unknown KP rating waits behind a skeleton');
-assert(!isolationRail.includes('8.1'), 'TMDB rating must NEVER populate a provider rating card');
+assert(!isolationRail.includes('8,1'), 'TMDB rating must NEVER populate a provider rating card');
 assert(!htmlIsolationCheck.includes('rating-item-large tmdb'), 'TMDB not in left rail');
 assert(htmlIsolationCheck.includes('meta-item--tmdb'), 'TMDB rendered in About tab');
-assert(htmlIsolationCheck.includes('8.1'), 'TMDB rating 8.1 rendered');
+assert(htmlIsolationCheck.includes('8,1'), 'TMDB rating 8.1 rendered');
 console.log('  ✅ 2.3 Strict isolation verified: TMDB never cross-contaminates IMDb or KP');
 
 // 2.4 TMDB rating 0 / null -> suppressed
@@ -368,8 +366,8 @@ const movieDistinctDigital = {
     }
 };
 const htmlDistinctDigitalRes = manager.createDetailedMovieCard(movieDistinctDigital);
-assert(htmlDistinctDigitalRes.includes('>Цифровой релиз<'), 'Must show digital premiere row');
-assert(htmlDistinctDigitalRes.includes('01.09.2025'), 'Must format digital premiere date');
+assert(htmlDistinctDigitalRes.includes('>Онлайн<'), 'Must show digital premiere row');
+assert(htmlDistinctDigitalRes.includes('1 сентября 2025'), 'Must format digital premiere date');
 console.log('  ✅ 4.1 Distinct digital premiere rendered');
 
 // 4.2 Duplicate timestamp matching world premiere -> suppressed
@@ -382,8 +380,8 @@ const movieDupDigital = {
     }
 };
 const htmlDupDigital = manager.createDetailedMovieCard(movieDupDigital);
-assert(htmlDupDigital.includes('>Премьера в мире<'), 'World premiere rendered');
-assert(!htmlDupDigital.includes('>Цифровой релиз<'), 'Duplicate digital premiere row suppressed');
+assert(htmlDupDigital.includes('>В мире<'), 'World premiere rendered');
+assert(!htmlDupDigital.includes('>Онлайн<'), 'Duplicate digital premiere row suppressed');
 console.log('  ✅ 4.2 Duplicate digital premiere suppressed by timestamp check');
 
 // =========================================================================
@@ -399,7 +397,7 @@ const movieAgeMpaa = {
     ratingMpaa: 'pg-13'
 };
 const htmlAgeMpaa = manager.createDetailedMovieCard(movieAgeMpaa);
-assert(htmlAgeMpaa.includes('16+ • PG-13'), 'Renders 16+ • PG-13');
+assert(htmlAgeMpaa.includes('16+, PG-13 в США'), 'the American rating is named as such');
 
 // 5.2 Invalid / 0 age rating
 const movieInvalidAge = {
@@ -409,7 +407,7 @@ const movieInvalidAge = {
     ratingMpaa: 'R'
 };
 const htmlInvalidAge = manager.createDetailedMovieCard(movieInvalidAge);
-assert(htmlInvalidAge.includes('R'), 'Preserves MPAA R');
+assert(htmlInvalidAge.includes('>R в США<'), 'Preserves MPAA R');
 assert(!htmlInvalidAge.includes('0+'), 'Suppresses invalid 0+ age');
 assert(!htmlInvalidAge.includes('null+'), 'Suppresses null+');
 
@@ -456,7 +454,7 @@ assert(htmlLegacy.includes('Матрица'), 'Legacy DTO renders title');
 assert(htmlLegacy.includes('rating-item-large kp'), 'Legacy DTO renders KP rating');
 assert(htmlLegacy.includes('rating-item-large imdb'), 'Legacy DTO renders IMDb rating');
 assert(!htmlLegacy.includes('rating-item-large tmdb'), 'Legacy DTO safely omits TMDB rating');
-assert(!htmlLegacy.includes('>Цифровой релиз<'), 'Legacy DTO safely omits digital premiere');
+assert(!htmlLegacy.includes('>Онлайн<'), 'Legacy DTO safely omits digital premiere');
 assert(htmlLegacy.includes('16+'), 'Legacy DTO renders 16+ age');
 console.log('  ✅ 6.1 Legacy cached DTO renders flawlessly with 0 errors');
 
@@ -510,16 +508,16 @@ assert(!htmlBackrooms.includes('onerror='), 'Backrooms backdrop must not have in
 // Rating check
 assert(!htmlBackrooms.includes('rating-item-large tmdb'), 'Backrooms must NOT render TMDB in left rail');
 assert(htmlBackrooms.includes('meta-item--tmdb'), 'Backrooms must render TMDB in About tab');
-assert(htmlBackrooms.includes('7.9'), 'Backrooms must render TMDB rating 7.9');
+assert(htmlBackrooms.includes('7,9'), 'Backrooms must render TMDB rating 7.9');
 assert(htmlBackrooms.includes('rating-item-large kp rating-item-large--loading'), 'Backrooms KP tile waits behind a skeleton (was 0)');
 assert(htmlBackrooms.includes('rating-item-large imdb rating-item-large--loading'), 'Backrooms IMDb tile waits behind a skeleton (was 0)');
 
 // Age rating check
-assert(htmlBackrooms.includes('16+ • PG-13'), 'Backrooms must render combined 16+ • PG-13');
+assert(htmlBackrooms.includes('16+, PG-13 в США'), 'Backrooms must render both age ratings');
 
 // Digital release check
-assert(htmlBackrooms.includes('>Цифровой релиз<'), 'Backrooms must render digital premiere');
-assert(htmlBackrooms.includes('01.08.2026'), 'Backrooms must format digital release date');
+assert(htmlBackrooms.includes('>Онлайн<'), 'Backrooms must render digital premiere');
+assert(htmlBackrooms.includes('1 августа 2026'), 'Backrooms must format digital release date');
 
 // Data provenance safety check: _meta.fieldSources must never leak into HTML output
 assert(!htmlBackrooms.includes('fieldSources'), '_meta.fieldSources must NEVER leak into rendered HTML');
@@ -564,16 +562,16 @@ console.log('  ✅ 8.1 Object, string, and corrupted genres/countries handled sa
 // =========================================================================
 console.log('\n--- 9. Testing Phase 1C: Status Translation & Badge Safety ---');
 
-assert.strictEqual(manager.translateStatus('Released'), 'Выпущен');
-assert.strictEqual(manager.translateStatus('Post Production'), 'Постпродакшн');
+assert.strictEqual(manager.translateStatus('Released'), '', 'a film that is out needs no status');
+assert.strictEqual(manager.translateStatus('Post Production'), 'На монтаже');
 assert.strictEqual(manager.translateStatus('In Production'), 'В производстве');
 assert.strictEqual(manager.translateStatus('Planned'), 'Запланирован');
-assert.strictEqual(manager.translateStatus('Returning Series'), 'Онгоинг');
+assert.strictEqual(manager.translateStatus('Returning Series'), 'Продолжается');
 assert.strictEqual(manager.translateStatus('Ended'), 'Завершён');
 assert.strictEqual(manager.translateStatus('Canceled'), 'Отменён');
-assert.strictEqual(manager.translateStatus('Pilot'), 'Пилот');
-assert.strictEqual(manager.translateStatus(null), null);
-assert.strictEqual(manager.translateStatus(''), null);
+assert.strictEqual(manager.translateStatus('Pilot'), 'Пилотная серия');
+assert.strictEqual(manager.translateStatus(null), '');
+assert.strictEqual(manager.translateStatus(''), '');
 
 const movieWithStatus = {
     kinopoiskId: 3001,
@@ -617,10 +615,9 @@ const htmlWithCompanies = manager.createDetailedMovieCard(movieWithCompanies);
 assert(htmlWithCompanies.includes('class="meta-item meta-item--companies"'), 'Must render companies meta item');
 assert(htmlWithCompanies.includes('Warner Bros. Pictures'), 'Must render company name');
 assert(htmlWithCompanies.includes('Syncopy'), 'Must render company without logo');
-assert(htmlWithCompanies.includes('data-fallback="company-logo"'), 'Company logo must use data-fallback="company-logo"');
-assert(!htmlWithCompanies.includes('onerror='), 'Must NOT have inline onerror on company logos');
-assert(/<button type="button" class="btn btn-ghost btn-sm production-company-more" data-action="toggle-production-companies" data-more-count="2" aria-expanded="false"[^>]*>\+2<\/button>/.test(htmlWithCompanies), 'Must display a +2 button for >6 companies');
-assert.equal((htmlWithCompanies.match(/data-extra="true"/g) || []).length, 2, 'Studios past the first six are rendered hidden, ready to show in place');
+assert(!htmlWithCompanies.includes('logo1.png'), 'Studios are names, without logos');
+assert(/<button type="button" class="crew-link" data-action="toggle-production-companies" data-rest="4" aria-expanded="false"[^>]*>и ещё 4<\/button>/.test(htmlWithCompanies), 'Past four of them the rest wait behind a word');
+assert.equal((htmlWithCompanies.match(/class="production-company" data-extra hidden/g) || []).length, 4, 'They are rendered hidden, ready to show in place');
 assert(htmlWithCompanies.includes('href="../studio/studio.html?id=1"'), 'A studio with a TMDB ID links to its studio page');
 
 const movieWithNoCompanies = {
@@ -630,7 +627,7 @@ const movieWithNoCompanies = {
 };
 const htmlWithNoCompanies = manager.createDetailedMovieCard(movieWithNoCompanies);
 assert(!htmlWithNoCompanies.includes('meta-item--companies'), 'Must NOT render companies block when list is empty');
-console.log('  ✅ 10.1 Production companies bounded to 6, logos protected by CSP, overflow badge rendered');
+console.log('  ✅ 10.1 Production companies are four names and a button for the rest');
 
 // =========================================================================
 // 11. Phase 1C: Critic Ratings Rendering Tests
@@ -641,14 +638,18 @@ const movieWithCritics = {
     kinopoiskId: 3005,
     name: 'Фильм с критиками',
     criticRatings: {
-        international: { rating: 88.5, votes: 450 },
+        international: { rating: 7.24, votes: 450 },
         russian: { rating: 92, votes: 45 }
     }
 };
 const htmlWithCritics = manager.createDetailedMovieCard(movieWithCritics);
 assert(htmlWithCritics.includes('meta-item--critics'), 'Must render critic ratings meta item');
-assert(htmlWithCritics.includes('Мировые: <strong class="critic-score">88.5%</strong> <span class="critic-votes">(450)</span>'), 'Must format international critics');
-assert(htmlWithCritics.includes('Российские: <strong class="critic-score">92%</strong> <span class="critic-votes">(45)</span>'), 'Must format russian critics');
+const criticRows = [...htmlWithCritics.matchAll(/meta-item--critics"><span class="meta-label">([^<]*)<\/span><span class="meta-value">(.*?)<\/span><\/div>/g)]
+    .map(([, label, value]) => [label, value.replace(/<[^>]*>/g, '').replaceAll('&nbsp;', ' ').replace(/\s+/g, ' ').trim()]);
+assert.deepStrictEqual(criticRows, [
+    ['Мировые', '7,2 из 10 · 450 рецензий'],
+    ['Российские', '92% положительных · 45 рецензий']
+], 'The world has an average, Russia a share of good reviews');
 
 const movieWithNoCritics = {
     kinopoiskId: 3006,
@@ -660,7 +661,7 @@ const movieWithNoCritics = {
 };
 const htmlWithNoCritics = manager.createDetailedMovieCard(movieWithNoCritics);
 assert(!htmlWithNoCritics.includes('meta-item--critics'), 'Must NOT render critic ratings meta item when ratings are 0');
-console.log('  ✅ 11.1 Critic ratings rendered in percentage scale, separated from user score cards');
+console.log('  ✅ 11.1 World critics read as an average out of ten, Russian ones as a share of good reviews, separated from user score cards');
 
 // =========================================================================
 // 12. Franchise Section Placeholder Tests (Interactive Franchise Feature)
@@ -685,9 +686,9 @@ assert(htmlWithCollection.includes('Трилогия «Тёмный рыцарь
 assert(htmlWithCollection.includes('md-skeleton-card'), 'A collection waits on skeleton cards');
 assert(!htmlWithCollection.includes('movie-collection-banner'), 'Old static banner must be removed');
 assert(!htmlWithCollection.includes('movieFranchiseSection') && !htmlWithCollection.includes('sequels-section'), 'No separate franchise or sequels sections');
-const relatedOrder = ['id="movieHistorySection"', 'id="movieRecommendationsSection"', 'class="md-section-divider"', 'id="userRatingsSection"']
+const relatedOrder = ['id="movieHistorySection"', 'id="movieRecommendationsSection"', 'id="userRatingsSection"']
     .map(marker => htmlWithCollection.indexOf(marker));
-assert(relatedOrder.every((index, i) => index > 0 && (i === 0 || index > relatedOrder[i - 1])), 'history → «Похожие» → divider → reviews');
+assert(relatedOrder.every((index, i) => index > 0 && (i === 0 || index > relatedOrder[i - 1])), 'history → «Похожие» → reviews');
 
 const movieWithoutCollection = {
     kinopoiskId: 3008,
@@ -728,8 +729,7 @@ assert(htmlWithVideos.includes('class="md-media-video-meta">Тизер · Офи
 assert(!htmlWithVideos.includes('badge-official'), 'No green official badge');
 assert(!htmlWithVideos.includes('<iframe'), 'Must NOT embed any <iframe> on page load (lazy on-click only)');
 assert.strictEqual(mediaListKeys(htmlWithVideos).length, 6, 'Every other video is listed beside the main one');
-assert(htmlWithVideos.includes('<span class="md-media-side-count">7</span>'), 'The list heading counts every video');
-assert(htmlWithVideos.includes('Трейлеры <span class="md-media-tab-count">7</span>') === false, 'No tabs without stills');
+assert(!htmlWithVideos.includes('role="tab"'), 'No tabs without stills');
 
 // Modal embed test
 const trailerModalStub = new MockElement();
@@ -789,9 +789,9 @@ assert(!htmlWithoutFacts.includes('id="tab-facts"'), 'Must NOT render Facts tab 
 console.log('  ✅ 14.1 Facts tab rendered with spoiler protection, XSS escaping, and show-more toggle');
 
 // =========================================================================
-// 15. Phase 1C: Movie Title Logo Tests
+// 15. The title is text: a drawn logo can be in another language and takes a line of its own
 // =========================================================================
-console.log('\n--- 15. Testing Phase 1C: Movie Title Logo Rendering & Title Retention ---');
+console.log('\n--- 15. Testing the title ---');
 
 const movieWithLogo = {
     kinopoiskId: 3012,
@@ -799,23 +799,9 @@ const movieWithLogo = {
     logoUrl: 'https://avatars.mds.yandex.net/get-kinopoisk-image/1900788/logo.png'
 };
 const htmlWithLogo = manager.createDetailedMovieCard(movieWithLogo);
-assert(htmlWithLogo.includes('class="movie-detail-logo-container"'), 'Must render logo container');
-assert(htmlWithLogo.includes('class="movie-detail-title-logo"'), 'Must render logo image element');
-assert(htmlWithLogo.includes('data-fallback="title-logo"'), 'Must have data-fallback="title-logo" for safe error fallback');
-assert(!htmlWithLogo.includes('onerror='), 'Must NOT contain inline onerror');
-assert(htmlWithLogo.includes('class="movie-detail-page-title') && htmlWithLogo.includes('>Интерстеллар</h1>'), 'Title text H1 MUST ALWAYS remain in DOM');
-
-const movieWithoutLogo = {
-    kinopoiskId: 3013,
-    name: 'Фильм без лого',
-    logoUrl: null
-};
-const htmlWithoutLogo = manager.createDetailedMovieCard(movieWithoutLogo);
-assert(!htmlWithoutLogo.includes('movie-detail-logo-container'), 'Must NOT render logo container when logoUrl is missing');
-assert(htmlWithoutLogo.includes('class="movie-detail-page-title') && htmlWithoutLogo.includes('>Фильм без лого</h1>'), 'Title text H1 must render normally');
-assert(htmlWithLogo.includes('<h1 class="movie-detail-page-title">Интерстеллар</h1>'),
-    'The text title stays visible next to title artwork (a logo may be in another language)');
-console.log('  ✅ 15.1 Logo rendered cleanly above title with 100% title DOM and accessibility preservation');
+assert(htmlWithLogo.includes('<h1 class="movie-detail-page-title">Интерстеллар</h1>'), 'The title is an ordinary heading');
+assert(!htmlWithLogo.includes('logo.png'), 'The artwork of the title is not drawn');
+console.log('  ✅ 15.1 The title is text, with artwork or without');
 
 // =========================================================================
 // 16. Comprehensive Acceptance Fixture: The Backrooms with Phase 1C Rich Data
@@ -870,7 +856,6 @@ const fullBackroomsDTO = {
 const htmlFullBackrooms = manager.createDetailedMovieCard(fullBackroomsDTO);
 
 // Verification of all Phase 1C rich features in one acceptance card:
-assert(htmlFullBackrooms.includes('backrooms_logo.png'), 'Backrooms must render logo');
 assert(htmlFullBackrooms.includes('В производстве'), 'Backrooms must render translated status');
 assert(htmlFullBackrooms.includes('Universal Pictures'), 'Backrooms must render Universal Pictures studio');
 assert(htmlFullBackrooms.includes('The Backrooms Universe'), 'Backrooms must render franchise banner');
@@ -1322,7 +1307,7 @@ assert(seriesCardHtml.includes('id="heroNextEpisode"'), 'Hero next episode card 
 assert(seriesCardHtml.includes('Следующая серия'), 'Hero next episode badge rendered');
 assert(seriesCardHtml.includes('S3E1'), 'Episode code S3E1 rendered');
 assert(seriesCardHtml.includes('Новое начало'), 'Localized episode title rendered');
-assert(seriesCardHtml.includes('01.09.2026'), 'Formatted air date rendered');
+assert(seriesCardHtml.includes('1 сентября 2026'), 'Formatted air date rendered');
 assert(seriesCardHtml.includes('65 мин'), 'Runtime rendered in Hero block');
 assert(seriesCardHtml.indexOf('id="heroNextEpisode"') > seriesCardHtml.indexOf('movie-detail-title-wrapper'), 'Next episode is placed after title');
 console.log('  ✅ 28.1 TV Series renders compact Hero next-episode card with code, date, title, runtime');
@@ -1636,7 +1621,6 @@ console.log('\n--- 34. Testing DEF-02: Status badge meta-item-status + SWR patch
     patchManager.escapeHtml = escapeHtmlHelper;
     patchManager.translateStatus = MovieDetailsManager.prototype.translateStatus;
     patchManager.getStatusBadgeClass = MovieDetailsManager.prototype.getStatusBadgeClass;
-    patchManager.formatDate = MovieDetailsManager.prototype.formatDate;
     patchManager.renderHeroNextEpisode = () => '';
     patchManager.resolveAndRenderSeasons = () => {};
     patchManager.selectedMovie = { kinopoiskId: '9901', isSeries: true, type: 'tv-series' };
@@ -1782,7 +1766,7 @@ console.log('\n--- 36. Testing Primary Trailer Single Source of Truth & Control 
     assert.strictEqual(cc3Resolved.trailer.key, 'KP_VALID_TRAILER', 'CC3: Primary trailer is KP trailer');
     const cc3Html = manager.renderMediaSection(cc3Movie);
     assert.strictEqual(mediaFeatureKey(cc3Html), 'KP_VALID_TRAILER', 'CC3: the KP trailer is the large one');
-    assert(!cc3Html.includes('md-media-list'), 'CC3: Empty videos array renders no list');
+    assert.deepStrictEqual(mediaListKeys(cc3Html), [], 'CC3: Empty videos array renders no list');
     console.log('  ✅ 36.3 Control Case 3: KP structured trailer remains primary fallback without scraper regression');
 
     // Control Case 4: Scraper Only

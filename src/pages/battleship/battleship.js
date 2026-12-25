@@ -9,23 +9,11 @@ import {
 } from '../../shared/services/BattleshipService.js';
 import { BOT_LEVELS } from '../../shared/games/battleship/BattleshipBot.js';
 import { BattleshipLocalGame, PLAYER_UID } from '../../shared/games/battleship/BattleshipLocalGame.js';
-import { BattleshipGameView } from './BattleshipGameView.js';
+import { BattleshipGameView, avatarHtml } from './BattleshipGameView.js';
 
 const tb = (key, params) => t(`battleship.${key}`, params);
 const SEARCH_DEBOUNCE_MS = 300;
-const TOAST_MS = 3200;
 const BOARD_VIEW_KEY = 'battleshipViewV1';
-
-function initialOf(name) {
-    return String(name || '?').trim().charAt(0).toLocaleUpperCase() || '?';
-}
-
-function avatarHtml(name, photo) {
-    const safe = typeof photo === 'string' && /^https:\/\//i.test(photo) ? photo : null;
-    return safe
-        ? `<span class="bs-avatar"><img src="${escapeHtml(safe)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
-        : `<span class="bs-avatar" aria-hidden="true">${escapeHtml(initialOf(name))}</span>`;
-}
 
 /**
  * The Battleship page: lobby (new games, codes, challenges, open games, results)
@@ -38,8 +26,11 @@ class BattleshipPage {
         this.service = new BattleshipService();
         this.sounds = new BattleshipSounds();
         this.uid = null;
-        this.player = null;
-        this.lobby = null;
+        // The account this browser keeps, while its sign-in is being confirmed.
+        this.savedUser = null;
+        // Undefined until the database answers.
+        this.player = undefined;
+        this.lobby = undefined;
         this.view = 'loading';
         this.gameView = null;
         this.unsubscribePlayer = null;
@@ -48,11 +39,12 @@ class BattleshipPage {
         this.searchToken = 0;
         this.searchResults = null;
         this.searchError = null;
-        this.toastTimer = null;
         this.touchTimer = null;
         this.attention = null;
         this.baseTitle = document.title;
         this.channel = null;
+        this.boards = null; // resolves once the 3D boards are ready to use or known to be missing
+        this.boardsReady = false;
         this.Board3D = null;
         this.boardView = '3d';
         this.local = new BattleshipLocalGame({ rules: this.rules });
@@ -66,7 +58,6 @@ class BattleshipPage {
             botRecord: document.getElementById('bsBotRecord'),
             botResume: document.getElementById('bsBotResume'),
             game: document.getElementById('bsGame'),
-            toast: document.getElementById('bsToast'),
             mute: document.getElementById('bsMuteBtn'),
             muteLabel: document.getElementById('bsMuteLabel'),
             joinForm: document.getElementById('bsJoinForm'),
@@ -84,7 +75,7 @@ class BattleshipPage {
     }
 
     async init() {
-        const boards = this.loadBoards();
+        this.boards = this.loadBoards();
         const localGame = this.local.load();
         await i18n.init();
         i18n.translatePage();
@@ -94,14 +85,23 @@ class BattleshipPage {
         this.updateMute();
         this.openChannel();
         const manager = globalThis.firebaseManager;
-        await manager?.waitForAuthReady?.(10000);
-        await Promise.all([boards, localGame]);
+        [this.savedUser] = await Promise.all([manager?.savedUser?.(), localGame]);
         window.addEventListener('authStateChanged', () => this.onAuthChanged());
         window.addEventListener('popstate', () => this.route());
         chrome.runtime?.onMessage?.addListener?.(message => {
             if (message?.type === 'SETTINGS_UPDATED' && message.settings?.language) this.reloadLocale();
         });
-        this.onAuthChanged();
+        // The computer needs no account: its games and the lobby do not wait for the sign-in.
+        this.route();
+        try {
+            await manager?.getVisitor?.();
+            this.onAuthChanged();
+        } catch (error) {
+            console.warn('[Battleship] the sign-in was not confirmed', error);
+            if (this.uid) return;
+            if (this.view === 'loading') this.showView('lobby');
+            Utils.showToast(this.describeError(error), 'error');
+        }
     }
 
     /**
@@ -119,6 +119,7 @@ class BattleshipPage {
         const Renderer = module?.BattleshipBoardRenderer || null;
         this.Board3D = Renderer?.isSupported(document) ? Renderer : null;
         this.boardView = view;
+        this.boardsReady = true;
     }
 
     async readBoardView() {
@@ -186,14 +187,15 @@ class BattleshipPage {
         this.elements.mute.title = label;
     }
 
-    /** Other extension pages ask here before announcing a turn in a game already open. */
+    /** The notices of networked games ask here what the person already sees (BattleshipNotifier.openPages). */
     openChannel() {
         if (typeof BroadcastChannel !== 'function') return;
         this.channel = new BroadcastChannel(BATTLESHIP_CHANNEL);
-        this.channel.addEventListener('message', event => {
-            if (event.data?.type === 'ping') {
-                this.channel.postMessage({ type: 'pong', id: event.data.id, gameId: this.gameView?.gameId || null });
-            }
+        this.channel.addEventListener('message', ({ data }) => {
+            if (data?.type !== 'ping') return;
+            const { gameId, game } = this.gameView || {};
+            const shown = document.hidden ? [] : [gameId, game?.rematchGameId].filter(Boolean);
+            this.channel.postMessage({ type: 'pong', id: data.id, gameId, shown, lobby: !document.hidden && this.view === 'lobby' });
         });
     }
 
@@ -204,6 +206,7 @@ class BattleshipPage {
         // chrome.storage copy another tab writes first is not one yet.
         const uid = globalThis.firebaseManager?.auth?.currentUser?.uid || null;
         if (uid && uid === this.uid) return;
+        this.savedUser = null;
         this.teardownSession();
         this.uid = uid;
         if (!uid) {
@@ -237,8 +240,8 @@ class BattleshipPage {
             this.gameView?.destroy();
             this.gameView = null;
         }
-        this.player = null;
-        this.lobby = null;
+        this.player = undefined;
+        this.lobby = undefined;
     }
 
     currentGameParam() {
@@ -246,16 +249,27 @@ class BattleshipPage {
     }
 
     route(force = false) {
-        if (new URLSearchParams(location.search).has('bot')) {
+        const withBot = new URLSearchParams(location.search).has('bot');
+        const gameId = withBot ? null : this.currentGameParam();
+        // A game needs its boards, an online one a confirmed sign-in too.
+        if ((withBot || gameId) && !this.boardsReady) {
+            this.showView('loading');
+            this.boards.then(() => this.route(force));
+            return;
+        }
+        if (withBot) {
             this.openBotView(force);
             return;
         }
-        const gameId = this.currentGameParam();
+        if (gameId && this.savedUser) {
+            this.showView('loading');
+            return;
+        }
         if (gameId && !this.uid) {
             this.gameView?.destroy();
             this.gameView = null;
             this.showView('lobby');
-            this.toast(tb('guest.online_link'));
+            Utils.showToast(tb('guest.online_link'));
             return;
         }
         if (gameId) {
@@ -298,7 +312,7 @@ class BattleshipPage {
             locale: () => i18n.currentLocale,
             // «Ещё партия» starts a new local game; the screen then shows it.
             onNavigate: (nextGameId, options) => (nextGameId ? this.openBotView(true) : this.navigate(null, options)),
-            onToast: (text, tone) => this.toast(text, tone),
+            onToast: (text, tone) => Utils.showToast(text, tone),
             onAttention: state => {
                 this.attention = state;
                 this.updateTitle();
@@ -312,8 +326,21 @@ class BattleshipPage {
         this.gameView.start();
     }
 
+    /** A new game against the computer; an unfinished one is dropped only when the player says so. */
+    async replaceBotGame() {
+        const replace = !this.local.unfinished || await ConfirmDialog.confirm({
+            title: tb('bot.replace_title'),
+            message: tb('bot.replace_text'),
+            confirmLabel: tb('bot.replace'),
+            cancelLabel: tb('bot.keep')
+        });
+        if (!replace) return;
+        this.startBotGame();
+        this.navigate('bot');
+    }
+
     startBotGame() {
-        const user = globalThis.firebaseManager?.auth?.currentUser || null;
+        const user = globalThis.firebaseManager?.auth?.currentUser || this.savedUser;
         const photo = typeof user?.photoURL === 'string' && /^https:\/\//i.test(user.photoURL) ? user.photoURL : null;
         this.local.start({
             level: this.local.level,
@@ -339,7 +366,7 @@ class BattleshipPage {
             sounds: this.sounds,
             locale: () => i18n.currentLocale,
             onNavigate: (nextGameId, options) => this.navigate(nextGameId, options),
-            onToast: (text, tone) => this.toast(text, tone),
+            onToast: (text, tone) => Utils.showToast(text, tone),
             onAttention: state => {
                 this.attention = state;
                 this.updateTitle();
@@ -354,6 +381,7 @@ class BattleshipPage {
 
     showView(view) {
         this.view = view;
+        this.renderLobby();
         for (const name of ['loading', 'lobby', 'game']) {
             this.elements[name].hidden = name !== view;
         }
@@ -371,7 +399,6 @@ class BattleshipPage {
                     this.renderLobby();
                 });
             }
-            this.renderLobby();
         } else {
             this.unsubscribeLobby?.();
             this.unsubscribeLobby = null;
@@ -387,16 +414,6 @@ class BattleshipPage {
         } else {
             document.title = this.baseTitle;
         }
-    }
-
-    toast(text, tone = 'info') {
-        const toast = this.elements.toast;
-        toast.textContent = text;
-        toast.dataset.tone = tone;
-        toast.setAttribute('role', tone === 'error' ? 'alert' : 'status');
-        toast.hidden = false;
-        clearTimeout(this.toastTimer);
-        this.toastTimer = setTimeout(() => { toast.hidden = true; }, tone === 'error' ? TOAST_MS * 1.5 : TOAST_MS);
     }
 
     describeError(error) {
@@ -433,7 +450,7 @@ class BattleshipPage {
     renderLobby() {
         if (this.view !== 'lobby') return;
         this.renderBot();
-        const signedIn = Boolean(this.uid);
+        const signedIn = Boolean(this.uid || this.savedUser);
         this.elements.guestNote.hidden = signedIn;
         this.elements.lobbyGrid.classList.toggle('is-guest', !signedIn);
         this.elements.onlinePanels.forEach(panel => { panel.hidden = !signedIn; });
@@ -511,6 +528,11 @@ class BattleshipPage {
         return `<button class="btn btn-${kind} btn-sm ${busy ? 'btn--pending' : ''}" type="button" data-action="${action}" ${attributes} ${busy ? 'disabled aria-busy="true"' : ''}>${escapeHtml(label)}</button>`;
     }
 
+    /** The line of a list without rows. Until the database answers (`source` undefined) it only holds its place. */
+    emptyLine(source, text) {
+        return `<li class="bs-empty${source === undefined ? ' holds-place' : ''}">${escapeHtml(text)}</li>`;
+    }
+
     renderInvites() {
         const invites = Object.entries(this.player?.invites || {})
             .filter(([, invite]) => this.isLive(invite))
@@ -551,7 +573,7 @@ class BattleshipPage {
             .filter(([, summary]) => summary && this.isLive(summary))
             .sort(([, a], [, b]) => Number(b.updatedAtMs) - Number(a.updatedAtMs));
         if (!games.length) {
-            this.elements.myGames.innerHTML = `<li class="bs-empty">${escapeHtml(tb('lobby.my_games_empty'))}</li>`;
+            this.elements.myGames.innerHTML = this.emptyLine(this.player, tb('lobby.my_games_empty'));
             return;
         }
         this.elements.myGames.innerHTML = games.map(([gameId, summary]) => {
@@ -576,7 +598,7 @@ class BattleshipPage {
             .filter(([, entry]) => entry && this.isLive(entry))
             .sort(([, a], [, b]) => Number(b.createdAtMs) - Number(a.createdAtMs));
         if (!entries.length) {
-            this.elements.openGames.innerHTML = `<li class="bs-empty">${escapeHtml(tb('lobby.open_empty'))}</li>`;
+            this.elements.openGames.innerHTML = this.emptyLine(this.lobby, tb('lobby.open_empty'));
             return;
         }
         this.elements.openGames.innerHTML = entries.map(([gameId, entry]) => {
@@ -603,13 +625,14 @@ class BattleshipPage {
         const played = Number(stats.played) || 0;
         const wins = Number(stats.wins) || 0;
         const losses = Number(stats.losses) || 0;
+        this.elements.stats.classList.toggle('holds-place', this.player === undefined);
         this.elements.stats.innerHTML = `
             <div><dt>${escapeHtml(tb('lobby.stats_played'))}</dt><dd>${played}</dd></div>
             <div><dt>${escapeHtml(tb('lobby.stats_wins'))}</dt><dd>${wins}</dd></div>
             <div><dt>${escapeHtml(tb('lobby.stats_losses'))}</dt><dd>${losses}</dd></div>`;
         const recent = Array.isArray(this.player?.recent) ? this.player.recent : [];
         if (!recent.length) {
-            this.elements.recent.innerHTML = `<li class="bs-empty">${escapeHtml(tb('lobby.recent_empty'))}</li>`;
+            this.elements.recent.innerHTML = this.emptyLine(this.player, tb('lobby.recent_empty'));
             return;
         }
         this.elements.recent.innerHTML = recent.slice(0, 8).map(entry => {
@@ -695,30 +718,22 @@ class BattleshipPage {
         try {
             await task();
         } catch (error) {
-            this.toast(this.describeError(error), 'error');
+            Utils.showToast(this.describeError(error), 'error');
         } finally {
             this.busy.delete(key);
             this.renderLobby();
         }
     }
 
-    async createGame(visibility, button) {
-        if (button?.disabled) return;
-        if (button) {
-            button.disabled = true;
-            button.classList.add('is-pending');
-        }
-        try {
-            const result = await this.service.create({ visibility });
-            this.navigate(result.gameId);
-        } catch (error) {
-            this.toast(this.describeError(error), 'error');
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.classList.remove('is-pending');
+    createGame(visibility, button) {
+        return Utils.whilePending(button, async () => {
+            try {
+                const result = await this.service.create({ visibility });
+                this.navigate(result.gameId);
+            } catch (error) {
+                Utils.showToast(this.describeError(error), 'error');
             }
-        }
+        });
     }
 
     async joinByCode() {
@@ -735,7 +750,7 @@ class BattleshipPage {
             this.navigate(code);
             return;
         }
-        await this.lobbyAction('join-code', async () => {
+        await Utils.whilePending(this.elements.joinForm.querySelector('[type="submit"]'), () => this.lobbyAction('join-code', async () => {
             try {
                 await this.service.join(code);
             } catch (error) {
@@ -744,7 +759,7 @@ class BattleshipPage {
             }
             this.elements.joinCode.value = '';
             this.navigate(code);
-        });
+        }));
     }
 
     handleLobbyClick(event) {
@@ -784,7 +799,7 @@ class BattleshipPage {
                 const key = `challenge:data-uid="${escapeHtml(uid)}" data-name="${escapeHtml(name)}"`;
                 this.lobbyAction(key, async () => {
                     const result = await this.service.create({ invitedUid: uid });
-                    this.toast(tb('lobby.challenge_sent', { name }));
+                    Utils.showToast(tb('lobby.challenge_sent', { name }));
                     this.navigate(result.gameId);
                 });
                 break;
@@ -793,8 +808,7 @@ class BattleshipPage {
                 this.selectLevel(target.dataset.level);
                 break;
             case 'start-bot':
-                this.startBotGame();
-                this.navigate('bot');
+                this.replaceBotGame();
                 break;
             case 'resume-bot':
                 this.navigate('bot');

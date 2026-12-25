@@ -191,6 +191,7 @@ class HomeMovieNavigationService {
             requestKey: options.requestKey || null,
             priority: options.priority || 'visible-identity',
             sessionId: options.sessionId || null,
+            isWanted: options.isWanted,
             // Identity and rating are separate contracts. A search card can
             // expose a valid KP ID before its numeric rating is rendered.
             requireRating: false,

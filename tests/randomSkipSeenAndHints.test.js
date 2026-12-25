@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 import { locales } from '../src/shared/i18n/locales.js';
+import { dates } from './helpers/i18n.cjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -17,24 +18,25 @@ const pageCode = read('src/pages/random/random.js');
 function harness({ user = { uid: 'alice' }, ratedIds = [] } = {}) {
     const dom = new JSDOM(read('src/pages/random/random.html'), { url: 'https://random.test/' });
     const document = dom.window.document;
-    const ratingQueries = [];
+    const askedFor = [];
     const i18n = {
+        ...dates(),
         currentLocale: 'ru',
         get(key) { return key.split('.').reduce((value, part) => value?.[part], locales[this.currentLocale]) ?? key; },
         async init() {},
         translatePage() {}
     };
     const ratingService = {
-        async getUserRatingsForMovies(uid, ids) {
-            ratingQueries.push({ uid, ids: [...ids] });
-            return new Map(ids.filter(id => ratedIds.includes(Number(id))).map(id => [String(id), { rating: 8 }]));
+        async getScores(uid) {
+            askedFor.push(uid);
+            return new Map(ratedIds.map(id => [String(id), 8]));
         }
     };
     dom.window.i18n = i18n;
     dom.window.matchMedia = () => ({ matches: false });
     const context = {
         document, window: dom.window, HTMLElement: dom.window.HTMLElement,
-        localStorage: dom.window.localStorage, Event: dom.window.Event, URL,
+        localStorage: dom.window.localStorage, Event: dom.window.Event, URL, URLSearchParams,
         console: { log() {}, warn() {}, error() {} }, i18n,
         chrome: { runtime: { getURL: value => value, onMessage: { addListener() {} } }, storage: { local: { async get() { return {}; }, async set() {} }, onChanged: { addListener() {}, removeListener() {} } } },
         Image: class {}, RandomWheelAudio: class { stop() {} setVolume() {} },
@@ -69,7 +71,7 @@ function harness({ user = { uid: 'alice' }, ratedIds = [] } = {}) {
     manager.populateFilterData();
     manager.renderTags();
     manager.setupSliders();
-    return { dom, document, manager, ratingQueries, element: id => document.getElementById(id), dispose: () => dom.window.close() };
+    return { dom, document, manager, askedFor, element: id => document.getElementById(id), dispose: () => dom.window.close() };
 }
 
 function drawsFrom(manager, movies) {
@@ -91,7 +93,7 @@ function drawsFrom(manager, movies) {
     const movie = await h.manager._getUnseenRandomMovie({}, h.manager._requestId);
     assert.equal(movie.name, 'Fresh');
     assert.equal(calls.length, 3);
-    assert.deepEqual(h.ratingQueries.map(query => query.ids), [[2], [3]], 'A recent movie needs no rating lookup');
+    assert.deepEqual(h.askedFor, ['alice', 'alice'], 'A recent movie needs no rating lookup');
     h.dispose();
 }
 
@@ -105,16 +107,6 @@ function drawsFrom(manager, movies) {
     assert.equal(h.manager._repeatedDraw, true);
     await h.manager.displayMovie({ id: 3, name: 'Seen' }, { transition: false });
     assert.match(h.element('movieResult').querySelector('.random-repeat-note').textContent, /За 3 попытки/, 'A repeat is not passed off as new');
-    h.dispose();
-}
-
-// A rating answer is remembered per user, so a repeated draw costs no query.
-{
-    const h = harness({ ratedIds: [7] });
-    drawsFrom(h.manager, [{ id: 7 }, { id: 7 }, { id: 8 }]);
-    const movie = await h.manager._getUnseenRandomMovie({}, h.manager._requestId);
-    assert.equal(movie.id, 8);
-    assert.deepEqual(h.ratingQueries.map(query => query.ids), [[7], [8]]);
     h.dispose();
 }
 
@@ -137,7 +129,7 @@ function drawsFrom(manager, movies) {
     const movie = await h.manager._getUnseenRandomMovie({}, h.manager._requestId);
     assert.equal(movie.id, 1);
     assert.equal(calls.length, 1);
-    assert.equal(h.ratingQueries.length, 0);
+    assert.equal(h.askedFor.length, 0);
     h.dispose();
 }
 
@@ -146,7 +138,7 @@ function drawsFrom(manager, movies) {
     const h = harness({ user: null, ratedIds: [1] });
     drawsFrom(h.manager, [{ id: 1 }]);
     assert.equal((await h.manager._getUnseenRandomMovie({}, h.manager._requestId)).id, 1);
-    assert.equal(h.ratingQueries.length, 0);
+    assert.equal(h.askedFor.length, 0);
     h.dispose();
 }
 
@@ -171,7 +163,7 @@ function drawsFrom(manager, movies) {
     h.manager.savePreferences();
     const summary = h.element('configSummary').textContent;
     const text = button => button.querySelector('.tag-text').textContent;
-    assert.ok(summary.startsWith(`1990–${h.element('yearTo').value} · ★ 7.0–10.0 · голосов от 10`), summary);
+    assert.ok(summary.startsWith(`1990–${h.element('yearTo').value} · ★ 7,0–10,0 · голосов от 10`), summary);
     assert.ok(summary.includes(text(genres[0])));
     assert.ok(summary.includes(`−${text(genres[1])}`));
     h.dispose();
@@ -228,7 +220,7 @@ function drawsFrom(manager, movies) {
     allowed.dispatchEvent(new h.dom.window.Event('error'));
     assert.equal(allowed.getAttribute('src'), 'https://st.kp.yandex.net/images/film_iphone/iphone360_10.jpg');
     allowed.dispatchEvent(new h.dom.window.Event('error'));
-    assert.match(allowed.getAttribute('src'), /icon48\.png$/, 'After every URL fails the app icon remains');
+    assert.match(allowed.getAttribute('src'), /no-poster\.svg$/, 'After every URL fails the stand-in remains');
     h.dispose();
 }
 

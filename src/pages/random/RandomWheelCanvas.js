@@ -688,7 +688,7 @@ export class RandomWheelCanvas {
                 if (idx !== this.hoveredIdx) {
                     this.hoveredIdx = idx;
                     const s = this.sectors[idx];
-                    const chancePercent = this.hasWeightedSectors ? ((s.spanDeg / 360) * 100).toFixed(1) : null;
+                    const chancePercent = this.hasWeightedSectors ? Utils.formatDecimal((s.spanDeg / 360) * 100) : null;
                     this.onHoverSector?.(s.item, chancePercent);
                     this.render();
                 }
