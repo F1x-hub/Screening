@@ -146,6 +146,15 @@ test('a source that never goes to the saved place is believed after 20 seconds',
     assert.equal(controller.getSelection().initialTimestamp, 21);
 });
 
+test('a live report moves the place another source starts from and stores nothing', () => {
+    const { controller, saves } = harness();
+    controller.setSelection({ ...FILM, providerId: 'kinogo' });
+    controller.handleProgressUpdate({ timestamp: 130, movieId: 301 });
+    controller.handleProgressUpdate({ timestamp: 155, movieId: 301, live: true });
+    assert.equal(controller.getSelection().initialTimestamp, 155);
+    assert.deepEqual(saves.map(save => save.timestamp), [130]);
+});
+
 test('another source goes on from where the viewer is, a film\'s too', () => {
     const { controller, saves } = harness();
     controller.setSelection({ ...FILM, initialTimestamp: 600, providerId: 'kinogo' });

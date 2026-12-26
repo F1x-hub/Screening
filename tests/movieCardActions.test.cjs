@@ -732,6 +732,29 @@ const handler = (service, options = {}) => {
         }
     }
 
+    // A card given to the mascot goes to «Буду смотреть»; a film with a status, even one the card does not show, keeps it.
+    {
+        const drop = async (service, options) => {
+            // A new body: the handlers bound to the old one would answer too.
+            document.body.replaceWith(document.createElement('body'));
+            const card = makeCard();
+            handler(service, options).bind(document.body);
+            card.dispatchEvent(new window.CustomEvent('mc-drop', { bubbles: true }));
+            await settle();
+        };
+        const fresh = makeService();
+        await drop(fresh);
+        assert.deepEqual(fresh.calls, [['status', 101, 'plan_to_watch']]);
+        assert.deepEqual(toasts, [['movie_card.toast.watchlist_added', 'success', UNDO]]);
+        const seen = makeService({ stored: { status: 'watched', isFavorite: false } });
+        await drop(seen);
+        assert.deepEqual(seen.calls, []);
+        assert.deepEqual(toasts, [['movie_card.toast.watched_already', 'info']]);
+        const guest = makeService();
+        await drop(guest, { getUser: () => null });
+        assert.deepEqual([guest.calls, toasts[0][0]], [[], 'movie_card.toast.sign_in']);
+    }
+
     // The pages use this handler and keep no copies of it.
     {
         for (const page of ['search', 'ratings', 'bookmarks', 'movie-details', 'person-details', 'home']) {
@@ -768,6 +791,7 @@ const handler = (service, options = {}) => {
             used.add(`${prefix}_added`);
             used.add(`${prefix}_removed`);
         }
+        for (const status of Object.values(MovieCardActions.STATUS_BY_ACTION)) used.add(`${MovieCardActions.TOAST_PREFIX[status]}_already`);
         assert.deepEqual([...used].sort(), keys, 'every toast key is used and none is missing');
         for (const key of ['rated_to_watched', 'collection_error']) {
             assert.ok(locales.en.bookmarks.toast[key] && locales.ru.bookmarks.toast[key], `bookmarks.toast.${key}`);

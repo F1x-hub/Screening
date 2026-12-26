@@ -930,7 +930,7 @@ class BookmarksPage {
         return `<button type="button" class="btn ${look}" data-bm-action="retry" data-retry>${escapeHtml(t('bookmarks.failed.retry', 'Повторить'))}</button>`;
     }
 
-    /** The mascot in the bar looks sad while an empty list is on screen (src/shared/mascot/Mascot.js). */
+    /** The mascot looks sad while an empty list is on screen (src/shared/mascot/Mascot.js). */
     renderEmpty() {
         this.renderBlank('BOOKMARK',
             t('bookmarks.empty.title', 'Здесь будут ваши фильмы и сериалы'),

@@ -302,6 +302,25 @@ async function testMovieRestoreCarriesTheSavedPosition() {
     );
 }
 
+function testStartPlaceIsToldBeforeTheVideoLoads() {
+    const { manager } = createMovieDetailsHarness();
+    const told = [];
+    manager.tellPlayer = message => told.push(message);
+    const start = initialTimestamp => {
+        manager.playbackController.getSelection = () => ({ seasonNumber: 1, episodeNumber: 5, initialTimestamp });
+        manager.tellStartPlace();
+    };
+    start(0);
+    assert.strictEqual(told.length, 0, 'nothing to go to');
+    manager.pendingPlaybackRestart = true;
+    start(312.7);
+    assert.strictEqual(told.length, 0, '«С начала» is not undone');
+    manager.pendingPlaybackRestart = null;
+    start(312.7);
+    assert.deepStrictEqual([told[0].type, told[0].seasonNumber, told[0].episodeNumber, told[0].timestamp],
+        ['RESTORE_PROGRESS', 1, 5, 312]);
+}
+
 async function testNavigationDiscardedAfterSelectionChanges() {
     const { Manager } = loadManager('MovieDetailsManager');
     const manager = Object.create(Manager.prototype);
@@ -425,6 +444,8 @@ async function testLegacyNativeProgressCannotRegressCanonicalSelection() {
     console.log('  ✅ MovieDetails keeps valid resume one-shot');
     await testMovieRestoreCarriesTheSavedPosition();
     console.log('  ✅ RESTORE_PROGRESS carries the saved position, films included');
+    testStartPlaceIsToldBeforeTheVideoLoads();
+    console.log('  ✅ the start place is told before the video loads');
     testControllerSelectionVersionAndProgressGuard();
     console.log('  ✅ PlaybackController versions selection and rejects stale telemetry');
     await testNavigationDiscardedAfterSelectionChanges();

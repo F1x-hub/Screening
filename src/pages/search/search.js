@@ -487,7 +487,6 @@ class SearchManager {
         this.startList({ filters, resultsFiltered: this.countActiveFilters(filters) > 0, foundKey: `search_found_${Date.now()}` });
         const generation = this.searchGeneration;
         const { signal } = this.searchController;
-        this.elements.resultsHeader.style.display = 'none';
         this.showSearchLoading();
 
         try {
@@ -867,8 +866,11 @@ class SearchManager {
     }
 
     showSearchLoading() {
-        const { resultsGrid } = this.elements;
+        const { resultsGrid, resultsHeader, resultsInfo } = this.elements;
         this.page.showContent();
+        // The heading and the line of the count keep their place: the cards stay where the waiting ones stood.
+        resultsHeader.style.display = 'block';
+        resultsInfo.textContent = '\u00a0';
         this.hideTrigger();
         this.hideEndOfResults();
         resultsGrid.classList.remove('single-item');
@@ -882,6 +884,7 @@ class SearchManager {
         if (!resultsGrid.hasAttribute('aria-busy')) return;
         resultsGrid.removeAttribute('aria-busy');
         resultsGrid.replaceChildren();
+        this.elements.resultsHeader.style.display = 'none';
     }
 
     /** The page before anything is asked: the invitation its markup came with. */

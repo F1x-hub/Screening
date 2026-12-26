@@ -274,12 +274,18 @@ class FavoriteService {
         const bookmark = FavoriteService.normalizeBookmark({ id: ref.id, ...previous, ...fields, ...times });
         await this.invalidateBookmarksCache(userId, [{ movieId, bookmark }]);
 
-        // A new film in a list: the mascot in the bar catches a kernel thrown from the control that
-        // was used (src/shared/mascot/Mascot.js). Not on a change of a film already listed.
-        if (!previous && typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-            document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'added' } }));
-        }
+        // Not on a change of a film already listed.
+        if (!previous) FavoriteService.tellMascot('added');
         return bookmark;
+    }
+
+    /**
+     * The mascot catches a kernel thrown from the control that added a film, and waves to one that
+     * left every list (src/shared/mascot/Mascot.js).
+     */
+    static tellMascot(type) {
+        if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
+        document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type } }));
     }
 
     /**
@@ -296,6 +302,7 @@ class FavoriteService {
     async deleteStored(userId, { movieId, ref }) {
         await ref.delete();
         await this.invalidateBookmarksCache(userId, [{ movieId, bookmark: null }]);
+        FavoriteService.tellMascot('removed');
         return null;
     }
 
@@ -408,6 +415,7 @@ class FavoriteService {
             };
         });
         await this.writeMany(userId, films);
+        if (!changes && films.length) FavoriteService.tellMascot('removed');
         return films.map(({ movieId, bookmark, previous }) => ({ movieId, bookmark, previous }));
     }
 

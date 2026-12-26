@@ -155,6 +155,16 @@ function drag(window, target, dx, dy, extra) {
     img.dispatchEvent(dragStart);
     assert.ok(dragStart.defaultPrevented, 'dragstart inside a scroll container is cancelled');
     pointer(window, img, 'pointerup', 10, 10);
+
+    // A few pixels before the threshold the browser asks whether a drag starts: along the row no, across it yes.
+    for (const [x, y, isScroll] of [[14, 11, true], [11, 14, false]]) {
+        pointer(window, img, 'pointerdown', 10, 10);
+        pointer(window, img, 'pointermove', x, y);
+        const start = new window.Event('dragstart', { bubbles: true, cancelable: true });
+        img.dispatchEvent(start);
+        assert.strictEqual(start.defaultPrevented, isScroll, isScroll ? 'along the row it scrolls' : 'pulled out of the row it is dragged');
+        pointer(window, img, 'pointerup', x, y);
+    }
 }
 
 // Snapping: which axes snap, and the snap point the release eases to. Layout offsets are

@@ -42,12 +42,16 @@
   new episode starts at its selection's `initialTimestamp` (0 when it has none) once the old
   position is flushed; an explicit choice (picker, seasons tab, arrows, hero next, auto-next)
   writes that start at once (`_saveSelectionStart`, not for `OPAQUE` sources or broadcasts). A
-  film's progress has no season or episode, even from a provider serving it in parts. Provider frames report every 30 s, and at once on pause, on a settled
+  film's progress has no season or episode, even from a provider serving it in parts. Provider frames report every 30 s (between
+  those every 5 s with `live: true`: the time is taken, nothing is stored), and at once on pause, on a settled
   seek (1 s) and on `pagehide`, but not before 5 s of playback (a pause there must not replace
   the position being restored). `RESTORE_PROGRESS` carries the stored `timestamp` (films
   too; 0 once completed) or, for an explicit selection, its `initialTimestamp`; the cleaner
   seeks the content video once (−10 s), only on the named episode, within 3 min, before 20 s
-  were played and when the local resume is not already within 20 s.
+  were played and when the local resume is not already within 20 s. `tellStartPlace` sends it on
+  `PLAYER_FRAME_HELLO` too, before the video loads: a provider's player keeps a place of its own (Collaps,
+  VidFast), and Chrome then reports `played` from 0 to it, so `playedSeconds` is capped by the time
+  since the metadata. The frame's own place is only for a media the host gave none.
 - `ProgressService.saveProgress` runs only the newest queued write of a title. A dropped write
   that carried `completed: true` hands it to the write that replaced it, for the same season and
   episode only (`_droppedCompletions`); test: `tests/progressCloudSync.test.cjs`.

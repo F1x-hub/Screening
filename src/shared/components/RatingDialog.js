@@ -595,8 +595,8 @@ class RatingDialog {
 
         const write = this.store(this.options, request);
         this.hide();
-        // The mascot in the bar cheers a new score (src/shared/mascot/Mascot.js).
-        if (request.ratingChanged && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'rated' } }));
+        // The mascot answers a new score: the higher, the happier (src/shared/mascot/Mascot.js).
+        if (request.ratingChanged && typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'rated', score: request.rating } }));
 
         try {
             const saved = await write;

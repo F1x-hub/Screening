@@ -413,9 +413,20 @@
             });
             const downloads = Array.isArray(response) ? response : response?.downloads;
             if (!Array.isArray(downloads)) return [];
-            return downloads
+            const list = downloads
                 .filter(download => download && typeof download === 'object')
                 .map(download => this.normalizeDownload(download));
+            this.cheerFinished(list);
+            return list;
+        }
+
+        /** A download that ended since the last list: the mascot catches a reel (src/shared/mascot/Mascot.js). */
+        cheerFinished(list) {
+            const isFinished = list.some(({ id, status }) => status === 'complete' && this.unfinished?.has(id));
+            this.unfinished = new Set(list.filter(({ status }) => status !== 'complete').map(({ id }) => id));
+            if (isFinished && typeof document !== 'undefined') {
+                document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'downloaded' } }));
+            }
         }
 
         async playDownload(downloadId, options = {}) {

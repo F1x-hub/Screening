@@ -55,7 +55,7 @@ class MovieDetailsPlayerModal {
         return Boolean(modal) && modal.style.display !== 'none' && !this.isMinimized();
     }
 
-    /** Popcorn, the mascot in the bar, sits and watches while a film plays (src/shared/mascot/Mascot.js). */
+    /** Popcorn, the mascot, watches the film beside this window (src/shared/mascot/Mascot.js). */
     tellMascot(playing) {
         // The document's own window builds the event: under jsdom the global CustomEvent is Node's, not the page's.
         const View = typeof document === 'undefined' ? null : document.defaultView;

@@ -102,6 +102,10 @@ class MovieCardActions {
             if (Number(holder.dataset.movieId)) void this.readBookmark(holder);
         });
         root?.addEventListener('mc-menu-open', event => void this.completeMenu(event.target));
+        root?.addEventListener('mc-drop', event => {
+            event.stopPropagation();
+            void this.addDropped(event.target);
+        });
         return this;
     }
 
@@ -244,6 +248,21 @@ class MovieCardActions {
         const off = shown.status === status;
         await this.change(film, { status: off ? null : status }, `${MovieCardActions.TOAST_PREFIX[status]}_${off ? 'removed' : 'added'}`,
             off ? { method: 'clearStatus', value: status } : { method: 'setStatus', movie, value: status });
+    }
+
+    /**
+     * A card given to the mascot (src/shared/mascot/Mascot.js) goes to «Буду смотреть». A film that has
+     * a status keeps it, so the stored one is read first.
+     */
+    async addDropped(card) {
+        try {
+            if (!this.uid()) await globalThis.firebaseManager?.getVisitor?.();
+        } catch { /* toggle() meets the same error and tells of it */ }
+        await this.readBookmark(card);
+        const movieId = card.dataset.movieId || '';
+        const { status } = MovieCardActions.stateToShow(this.film(movieId, card));
+        if (status) MovieCardActions.toast(`${MovieCardActions.TOAST_PREFIX[status]}_already`, 'info');
+        else await this.toggle(movieId, 'toggle-watchlist', card);
     }
 
     /**

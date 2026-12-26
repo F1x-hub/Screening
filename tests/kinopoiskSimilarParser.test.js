@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const { extractSimilarMoviesFromDOM } = require('../content-scripts/kinopoisk-search-scraper.js');
+const { extractSimilarMoviesFromDOM, isMissingPage } = require('../content-scripts/kinopoisk-search-scraper.js');
 
 function parse(markup, url) {
     const dom = new JSDOM(markup, { url });
@@ -85,4 +85,8 @@ assert.equal(legacyItems[0].kpRating, 6.953);
 assert.equal(legacyItems[0].kpVotes, 410046);
 assert.equal(legacyItems[0].imdbRating, 6.9);
 assert.equal(legacyItems[1].mediaType, 'tv');
+// A title without recommendations: Kinopoisk's own «404», known at once instead of after the whole timeout.
+assert.equal(isMissingPage(new JSDOM('<div class="error-page"><div class="error-page__container"></div></div>').window.document), true);
+assert.equal(isMissingPage(new JSDOM(legacyMarkup).window.document), false);
+
 console.log('✅ Legacy Kinopoisk /like/ table parsing preserves metadata and film/series type');

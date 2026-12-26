@@ -1262,7 +1262,7 @@ class Utils {
         let contentShown = false;
         let card = null;
         let cardEvents = null;
-        // The mascot in the bar (src/shared/mascot/Mascot.js) waits with the page and is upset by its errors.
+        // The mascot (src/shared/mascot/Mascot.js) waits with the page and is upset by its errors.
         const mascot = detail => document.dispatchEvent(new CustomEvent('mascot:signal', { detail }));
         const toggle = (node, on, display = '') => { if (node) node.style.display = on ? display : 'none'; };
         const show = part => {

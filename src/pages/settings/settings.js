@@ -5,6 +5,7 @@ import { NewsSettingsPane } from './NewsSettingsPane.js';
 import { SettingsState } from './SettingsState.js';
 import { MEDIA_PLAYER_SETUP_KEY, bindMediaPlayerPane, normalizeMediaPlayerSetup } from './MediaPlayerPane.js';
 import { bindUpdatesPane, saveAutoUpdate } from './UpdatesPane.js';
+import { bindMascotPane } from './MascotPane.js';
 
 // Everything on this page applies at once. What chrome.storage.local keeps goes through
 // SettingsState; the theme, the cursor, the mascot, the news, the updates and MediaPlayer
@@ -12,7 +13,6 @@ import { bindUpdatesPane, saveAutoUpdate } from './UpdatesPane.js';
 
 const SUBTITLE_APPEARANCE_STORAGE_KEY = 'movieExtensionSubtitleAppearanceV1';
 const ACTIVE_SETTINGS_PANE_STORAGE_KEY = 'movieExtensionActiveSettingsPaneV1';
-const MASCOT_STORAGE_KEY = 'movieExtension.mascot';
 /** What the page showed last, for its first picture: chrome.storage answers only after that one. */
 const SETTINGS_COPY_KEY = 'movieExtension.settingsCopy';
 
@@ -292,9 +292,6 @@ function start() {
     const storageClearCacheBtn = document.getElementById('storageClearCacheBtn');
     const storageCacheStatusEl = document.getElementById('storageCacheStatus');
 
-    // Mascot
-    const mascotToggle = document.getElementById('mascotEnabledToggle');
-
     // What is told by message is what open pages do not follow in chrome.storage themselves.
     const MESSAGE_NAMES = {
         displayMode: 'displayMode',
@@ -351,7 +348,7 @@ function start() {
     state.follow(copy.values || {});
     state.show();
     updateDropdownUI(i18n.currentLocale);
-    showMascot();
+    const mascotPane = bindMascotPane();
 
     async function readSettings() {
         try {
@@ -681,7 +678,7 @@ function start() {
         void state.change({ [SUBTITLE_APPEARANCE_STORAGE_KEY]: normalizeSubtitleAppearance() });
     });
 
-    bindRatingIntegrations();
+    const siteStatuses = bindRatingIntegrations(copy.sites);
 
     /** Leaves the language, the connected sites and what the MediaPlayer service keeps itself. */
     async function resetSettings() {
@@ -694,7 +691,7 @@ function start() {
         if (!isSure) return;
         window.ThemeService.applyTheme(window.ThemeService.DEFAULT_THEME);
         window.CursorService.reset();
-        switchMascot(true);
+        mascotPane.reset();
         saveAutoUpdate(true).catch(error => console.warn('Could not reset automatic updates:', error));
         const isKept = await state.change(state.normalize({}));
         mediaPlayerPane.follow();
@@ -777,27 +774,6 @@ function start() {
         resetBtn?.addEventListener('click', () => cursors.reset());
     }
 
-    // Popcorn, the mascot: the open tabs hear the storage event, this one hears the signal
-    // (src/shared/mascot/Mascot.js). It is on unless switched off.
-    function showMascot() {
-        try {
-            mascotToggle.checked = localStorage.getItem(MASCOT_STORAGE_KEY) !== 'off';
-        } catch { /* as in the markup: on */ }
-    }
-
-    function switchMascot(isOn) {
-        try {
-            localStorage.setItem(MASCOT_STORAGE_KEY, isOn ? 'on' : 'off');
-        } catch { /* storage off: nothing to keep */ }
-        document.dispatchEvent(new CustomEvent('mascot:signal', { detail: { type: 'enabled' } }));
-        showMascot();
-    }
-
-    mascotToggle.addEventListener('change', () => switchMascot(mascotToggle.checked));
-    window.addEventListener('storage', event => {
-        if (event.key === MASCOT_STORAGE_KEY || event.key === null) showMascot();
-    });
-
     function showPlaybackUpdateDialog(version) {
         return ConfirmDialog.confirm({
             title: i18n.get('settings.updates.playback_warning_title'),
@@ -821,7 +797,7 @@ function start() {
         void state.flush();
         void newsPane.flush();
         // The download folder is not among them: it stays in the MediaPlayer service.
-        writeSettingsCopy({ values: state.values, hub: updatesPane.getState(), news: newsPane.current });
+        writeSettingsCopy({ values: state.values, hub: updatesPane.getState(), news: newsPane.current, sites: siteStatuses });
     });
     void followLanguage();
     void readSettings();
@@ -833,14 +809,18 @@ start();
 /**
  * External rating integration toggles (IMDb, Kinopoisk). Turning one on may open the
  * site's sign-in tab, and the toggle completes once the user is signed in there.
+ * The worker answers after the first picture, so that one shows the statuses of the last visit.
+ * @returns {Object<string, object>} what is shown now, by site
  */
-function bindRatingIntegrations() {
-    if (typeof ExternalRatingSync === 'undefined') return;
-    bindRatingIntegration('imdb', ImdbRatingSync, 'imdbIntegrationToggle', 'imdbIntegrationStatus');
-    bindRatingIntegration('kinopoisk', KinopoiskRatingSync, 'kinopoiskIntegrationToggle', 'kinopoiskIntegrationStatus');
+function bindRatingIntegrations(last) {
+    const statuses = { ...last };
+    if (typeof ExternalRatingSync === 'undefined') return statuses;
+    bindRatingIntegration('imdb', ImdbRatingSync, 'imdbIntegrationToggle', 'imdbIntegrationStatus', statuses);
+    bindRatingIntegration('kinopoisk', KinopoiskRatingSync, 'kinopoiskIntegrationToggle', 'kinopoiskIntegrationStatus', statuses);
+    return statuses;
 }
 
-function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
+function bindRatingIntegration(provider, SyncClass, toggleId, statusId, statuses) {
     const toggle = document.getElementById(toggleId);
     const statusEl = document.getElementById(statusId);
     if (!toggle) return;
@@ -848,6 +828,7 @@ function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
     let busy = false;
     const render = (status) => {
         if (!status || status.status === 'failed') return;
+        statuses[provider] = status;
         toggle.checked = Boolean(status.connected || status.pendingConnect);
         let text;
         if (status.connected) {
@@ -904,5 +885,6 @@ function bindRatingIntegration(provider, SyncClass, toggleId, statusId) {
         void refresh();
     });
     i18n.onLocaleChange(() => void refresh());
+    render(statuses[provider]);
     void refresh();
 }

@@ -140,6 +140,11 @@
     // «С начала» from the host page (PLAYER_RESTART): { seasonNumber, episodeNumber,
     // expiresAt, applied }. While it lasts no saved position is restored.
     let hostRestartRequest = null;
+    // The place the host asked for (RESTORE_PROGRESS), and the address of the media that got it:
+    // the place this frame kept itself is not used then.
+    let hostResumeRequest = null;
+    let hostPlacedSrc = null;
+    const hostPlacePending = () => Boolean(hostResumeRequest) && Date.now() <= hostResumeRequest.expiresAt;
     let canonicalSelectionContext = null;
     let canonicalSelectionReady = false;
     let canonicalSelectionStabilizingUntil = 0;
@@ -4875,6 +4880,8 @@
                         localStorage.removeItem(key);
                         return;
                     }
+                    if (hostPlacePending()
+                        || (hostPlacedSrc && hostPlacedSrc === media.currentSrc)) return;
                     const savedTime = parseFloat(localStorage.getItem(key));
                     if (savedTime && !isNaN(savedTime) && media.duration) {
                         // Sanity check
@@ -5430,7 +5437,10 @@
 
             // Track progress for movies (send timestamp to parent)
             let lastProgressUpdate = 0;
+            let lastProgressSave = 0;
             const PROGRESS_UPDATE_INTERVAL = 30000; // 30 seconds
+            // Between those the host only learns the time: a change of the source starts from it.
+            const PROGRESS_LIVE_INTERVAL = 5000;
 
             // At the end of an episode Allplay plays the next one by itself. The host owns
             // the episode in canonical mode and never heard of it: its header kept the old
@@ -5512,11 +5522,12 @@
                     return { duration, time: Number(media.currentTime) || 0 };
                 };
 
-                const sendProgress = () => {
+                const sendProgress = ({ live = false } = {}) => {
                     const { duration } = episodeTiming();
                     // An advert in the same element: its time is not the film's place.
                     if (duration > 0 && duration < MIN_CONTENT_DURATION_S) return;
                     lastProgressUpdate = Date.now();
+                    if (!live) lastProgressSave = lastProgressUpdate;
                     const timestamp = Math.floor(media.currentTime);
                     const info = getActiveSeriesInfo();
 
@@ -5529,13 +5540,15 @@
                             season: info.season || loadedMenuEpisode?.season || loadedAddressEpisode?.seasonNumber || null,
                             episode: info.episode || loadedMenuEpisode?.episode || loadedAddressEpisode?.episodeNumber || null
                         };
+                        if (live) progressData.live = true;
 
                         postToHost(progressData);
                     }
                 };
 
                 media.addEventListener('timeupdate', () => {
-                    if (Date.now() - lastProgressUpdate >= PROGRESS_UPDATE_INTERVAL) sendProgress();
+                    if (Date.now() - lastProgressUpdate < PROGRESS_LIVE_INTERVAL) return;
+                    sendProgress({ live: Date.now() - lastProgressSave < PROGRESS_UPDATE_INTERVAL });
                 });
 
                 // The periodic report is 30 s apart, so a pause or a seek must report at
@@ -7874,6 +7887,8 @@
             const evaluateRatingPrompt = ({ forceEmit = false } = {}) => {
                 const media = permanentVideo || video;
                 if (!media || typeof window.PlayerSkipControls?.shouldOfferRating !== 'function') return;
+                // On its way to a place: the one it leaves (a provider's own, in the credits) offers nothing.
+                if (!media.ended && (media.seeking || hostPlacePending())) return;
                 const decision = window.PlayerSkipControls.shouldOfferRating({
                     time: media.currentTime,
                     duration: media.duration,
@@ -8672,7 +8687,6 @@
     // resume has not already put it within 20 s of the place.
     const HOST_RESUME_WINDOW_MS = 180000; // the adverts before the film come out of it
     const HOST_RESUME_REWIND_S = 10;
-    let hostResumeRequest = null;
 
     const readFrameEpisode = () => {
         const native = readNativeProviderSelection();
@@ -8680,6 +8694,10 @@
         const [seasonNumber, episodeNumber] = String(readAllplayMenuKey() || '').split(':').map(Number);
         return seasonNumber > 0 && episodeNumber > 0 ? { seasonNumber, episodeNumber } : readAddressEpisode();
     };
+    // A player that starts from a place of its own has `played` reach from 0 to that place at once,
+    // so no more counts than the time since the media loaded.
+    const mediaLoadedAt = new WeakMap();
+    document.addEventListener('loadedmetadata', event => mediaLoadedAt.set(event.target, performance.now()), true);
     const playedSeconds = media => {
         let total = 0;
         try {
@@ -8687,7 +8705,8 @@
                 total += media.played.end(index) - media.played.start(index);
             }
         } catch { /* no played ranges yet */ }
-        return total;
+        const sinceLoaded = (performance.now() - (mediaLoadedAt.get(media) || 0)) / 1000;
+        return Math.min(total, sinceLoaded * Math.max(1, media.playbackRate || 1));
     };
 
     function applyHostResume(media = permanentVideo || findContentVideo()) {
@@ -8706,6 +8725,7 @@
                 || shown.episodeNumber !== request.episodeNumber) return false;
         }
         hostResumeRequest = null;
+        hostPlacedSrc = media.currentSrc || null;
         const target = Math.max(0, request.timestamp - HOST_RESUME_REWIND_S);
         if (target >= duration - 30 || playedSeconds(media) > 20
             || Math.abs((Number(media.currentTime) || 0) - target) <= 20) return false;

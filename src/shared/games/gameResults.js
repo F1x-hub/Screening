@@ -5,6 +5,7 @@
  * true once the game's mastery goal is met. Guests and failed writes are silently skipped:
  * the games never wait for this. AchievementEngine reads the counts through `gameTotals`.
  */
+import { tellMascot } from '../mascot/mascotSignal.js';
 
 /** The games that report, by the key they are stored under. */
 export const GAME_IDS = Object.freeze(['tetris', 'snake', 'g2048', 'quiz', 'wordGuess', 'rubiks', 'chess', 'battleship', 'zalp']);
@@ -42,10 +43,11 @@ export function gameTotals(stats) {
 /**
  * Reports one finished game of the signed-in user.
  * @param {string} game - one of GAME_IDS
- * @param {{won?: boolean, feat?: boolean}} [result] - `feat` defaults to `won`
+ * @param {{won?: boolean, feat?: boolean, draw?: boolean}} [result] - `feat` defaults to `won`
  * @returns {Promise<boolean>} whether the result was stored
  */
-export async function recordGameResult(game, { won = false, feat = won } = {}) {
+export async function recordGameResult(game, { won = false, feat = won, draw = false } = {}) {
+    if (!draw) tellMascot(won || feat ? 'won' : 'lost');
     const manager = globalThis.firebaseManager;
     const uid = manager?.getCurrentUser?.()?.uid;
     const FieldValue = globalThis.firebase?.firestore?.FieldValue;

@@ -389,11 +389,18 @@ arrows comes back. `scrollbar-width: none` (a row that shows no bar, such as tab
 declarations in `content-scripts/player-cleaner.js`, because our stylesheets do not
 load there; `npm run test:visual-design` keeps the copy identical.
 
+A page always keeps the bar's room (`scrollbar-gutter: stable` on `html` in
+`common.css`), so nothing steps aside when its content outgrows the window. A layer that
+takes the whole window (full screen, «Сеанс года», the popup) sets it back to `auto`, or a
+strip stays at its right edge.
+
 Every scroll container can also be dragged with the mouse:
 `src/shared/services/DragScrollService.js`, loaded on every page right after
 `CursorService.js`, handles it for the whole page, so a new container needs nothing. A
 surface with its own drag opts out with `data-drag-scroll="off"`, or takes the press with
 `preventDefault()` on pointerdown or mousedown, or shows a grab, move or resize cursor.
+A link or a picture pulled across the only axis its container scrolls is dragged by the
+browser, as outside a container.
 
 ### Cursors
 

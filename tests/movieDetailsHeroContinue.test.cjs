@@ -103,6 +103,16 @@ async function run() {
     m.currentProgressRecord.season = 0;
     assert.equal(m.getContinueWatchingAction().seasonNumber, 0, 'specials retain season zero');
 
+    // A player's «7 серия» only repeats the number; the season's list, once loaded, gives the name.
+    const unnamed = createHarness().manager;
+    unnamed.selectedMovie.seasons = [{ number: 1, episodeCount: 9 }];
+    Object.assign(unnamed.currentProgressRecord, { episode: 7, episodeLabel: '7 серия' });
+    assert.equal(unnamed.getContinueWatchingAction().episodeTitle, null);
+    unnamed.elements.movieDetailsContainer = undefined;
+    unnamed.seasonsBrowserCache = new Map([[1, { episodes: [{ episodeNumber: 7, name: 'Одна минута' }] }]]);
+    unnamed.applySeasonDetails(1);
+    assert.match(unnamed.getHeroWatchState().note, /^E7 «Одна минута»/);
+
     const en = createHarness('en').manager;
     assert.equal(en.getHeroWatchState().label, 'Continue');
     assert.match(en.getHeroWatchState().note, /^E1 «<Title>»/);

@@ -3,6 +3,7 @@
 
 /* Chrome sizes action popups from content: viewport bounds would keep a small initial view small. */
 .popup-document {
+    scrollbar-gutter: auto;
     min-width: 400px;
     min-height: 520px;
     max-width: none;

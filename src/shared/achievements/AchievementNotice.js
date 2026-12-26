@@ -9,6 +9,7 @@
  * result object: it is announced once, whoever asks first.
  */
 import { ACHIEVEMENTS_BY_ID, textKey, yearLabel } from './AchievementCatalog.js';
+import { tellMascot } from '../mascot/mascotSignal.js';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 /** Up to this many achievements are named; more become a count. */
@@ -68,6 +69,7 @@ export function announceAchievements(result, { i18n, onOpen = null, toast = glob
     announced.add(result);
     const news = noticeText(i18n, result.unlocked, { firstRecord: result.firstRecord });
     const cat = result.trailStep ? text(i18n, `cat.toast_${result.trailStep}`) : '';
+    if (news) tellMascot('achievement');
     const showNews = () => news && toast(news, 'success', NEWS_TOAST_MS, onOpen
         ? { actionLabel: text(i18n, 'open_tab'), onAction: onOpen }
         : {});

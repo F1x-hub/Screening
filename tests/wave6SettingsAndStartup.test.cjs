@@ -69,7 +69,7 @@ test('Settings safe cache manager allowlist never matches user settings, auth, p
     for (const webCache of ['kp_movie_435', 'movie_sources_435', 'kp_trailer_435', 'movieExtension.sourceProbeV1']) {
         assert.equal(helpers.isSafeWebStorageCacheKey(webCache), true, `Must allow clearing localStorage cache: ${webCache}`);
     }
-    for (const webProtected of ['movieExtensionLanguage', 'movieExtensionTheme', 'movieExtensionActiveSettingsPaneV1', 'movieExtension.settingsCopy', 'movieExtension.mascot']) {
+    for (const webProtected of ['movieExtensionLanguage', 'movieExtensionTheme', 'movieExtensionActiveSettingsPaneV1', 'movieExtension.settingsCopy', 'movieExtension.mascot', 'movieExtension.mascotOptions', 'movieExtension.mascotFriend']) {
         assert.equal(helpers.isSafeWebStorageCacheKey(webProtected), false, `Must NEVER clear protected localStorage key: ${webProtected}`);
     }
 });

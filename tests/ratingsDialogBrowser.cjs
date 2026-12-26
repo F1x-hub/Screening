@@ -145,12 +145,14 @@ async function main() {
                     box: [box.left, box.top, box.width, box.height],
                     center: [Math.round(surface.left + surface.width / 2), Math.round(surface.top + surface.height / 2)],
                     width: Math.round(surface.width),
+                    page: document.body.getBoundingClientRect().width,
                     onTop: document.elementFromPoint(5, 5) === dialog,
                     title: document.getElementById('ratingModalTitle').textContent
                 };
             });
-            assert.deepEqual(look.box, [0, 0, 1280, 800], `${theme}: the dialog is the full-viewport overlay`);
-            assert.ok(Math.abs(look.center[0] - 640) <= 1 && Math.abs(look.center[1] - 400) <= 1, `${theme}: surface is centered (${look.center})`);
+            // Up to the room of the page's scrollbar (scrollbar-gutter).
+            assert.deepEqual(look.box, [0, 0, look.page, 800], `${theme}: the dialog is the full-viewport overlay`);
+            assert.ok(Math.abs(look.center[0] - look.page / 2) <= 1 && Math.abs(look.center[1] - 400) <= 1, `${theme}: surface is centered (${look.center})`);
             assert.equal(look.width, 480, `${theme}: the film page's dialog width`);
             assert.ok(look.onTop, `${theme}: the overlay is on top of the page`);
             assert.equal(look.title, 'Оценить');

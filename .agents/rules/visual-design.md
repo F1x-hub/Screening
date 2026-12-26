@@ -136,21 +136,28 @@ checklist; `npm run test:visual-design` enforces much of it.
   only stand-in for a poster; an application icon never stands for a person or a film
   (`tests/iconFallbackContract.test.js`). `IconUtils.js` is only the toolbar's icon and belongs
   to the background worker.
-- **Mascot** (`src/shared/mascot/`): `Navigation.init()` loads `Mascot.js` lazily on every page
-  with the bar but Admin. `mascotArt.js` and `Mascot.js` were generated from a prototype in the
-  owner's untracked `scratch/` (`make-mascot-module.cjs` there); a regeneration overwrites edits
-  made here, so ask before editing these files directly. They share nothing through `window`:
-  every name the engine uses from the art must be imported (`no-undef` is on for this folder in
-  `eslint.config.mjs`; a missing `CX` once broke the refill at home). It is character art on canvases (`mascot.css`, layers
-  `--z-dropdown` + 1..3): colours and its pixel oval shadow are art, not UI chrome. Pages and
-  services talk to it only with `document.dispatchEvent(new CustomEvent('mascot:signal',
-  { detail: { type } }))` (`rated`, `added`, `error`, `loading` and `player` with `on`,
-  `enabled` after the switch changed); senders must work without it. The Settings switch writes
-  `localStorage['movieExtension.mascot']` (`'off'` keeps it away); other tabs follow through the
-  `storage` event, and a switched-off engine is hidden and paused, not torn down. So is one in a bar
-  too full to stand between the logo and the sections (`cramped`). The hello is
-  once per browser session in `chrome.storage.session` (`mascotHello`); the bucket, place and sleep
-  carry to the next page of the tab in `sessionStorage` (`mascotState`, 30 min). A page shows
-  its main empty state to it with the attribute `data-mascot-empty` (it watches visibility, no
-  on/off signal). The rig sets the switch
-  off for every journey except `specs/mascot.spec.cjs`.
+- **Mascot** (`src/shared/mascot/`), Popcorn. Off by default: `Navigation.js` imports `Mascot.js` only
+  while `localStorage['movieExtension.mascot']` is `'on'`, so nothing of him loads for anybody else.
+  `mascotOptions.js` owns the three keys (the switch, `mascotOptions`: size, calm, sound;
+  `mascotFriend`: friendship, hat, records, on this computer only); Settings and `Mascot.js` go
+  through it, and «Сбросить настройки» switches him off but keeps the friendship.
+  - `Mascot.js` is the only file that knows the extension (cards, bar, pages, i18n).
+    `mascotEngine.js` puts the parts together: `mascotBody.js` (place, movement, popcorn, the pose),
+    `mascotLife.js` (what he does by himself and his reactions), `mascotGames.js`, `mascotHands.js` (the
+    mouse), `mascotUi.js` (his menu and the panel of a game), `mascotStage.js` (canvases), `mascotWorld.js`
+    (what he can stand on or would cover). Behaviours are generators: `yield` a time in ms or a function
+    that says when to go on. `mascotArt.js`, `mascotProps.js` and `mascotMoves.js` are art, exempt from the
+    interface palette. These files are the source; the prototypes in `scratch/` and `artifacts/` are not.
+  - Pages and services tell him what happens with `document.dispatchEvent(new CustomEvent('mascot:signal',
+    { detail: { type, … } }))` (`tellMascot` of `mascotSignal.js` in modules): `rated { score }`, `added`,
+    `removed`, `achievement`, `won`, `lost`, `downloaded`, `error`; `loading { on }`, `player { on }`;
+    `settings`. Senders must work without him. A page marks its main empty state with `data-mascot-empty`.
+  - He must not get in the way: his canvases take no input, only the box over him, the ball and the field of
+    a game do; he steps aside from a control the pointer goes for; a new kind of card he may stand on goes
+    into `PERCHES`. On the pages in `QUIET_PAGE` and with reduced motion he keeps to the bar, and in a bar too
+    full for him he is hidden. Nothing runs in a hidden tab or in full screen, and display frames are asked for
+    only while something moves (`body.pause()`).
+  - A film card dropped on him is dispatched to the card as `mc-drop`; `MovieCardActions` adds it.
+  - The example in Settings (`mascotPreview.js`) is the same body in a box: `createStage(host)`.
+  - The rig needs nothing to keep him away; `specs/mascot.spec.cjs` switches him on and places him with
+    `mascotPlace` in `sessionStorage`.

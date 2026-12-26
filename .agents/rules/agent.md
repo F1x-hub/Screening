@@ -93,7 +93,8 @@ IMDb and provider players, plus the Windows update hub (Extension Hub, built in
 - **Drag to scroll**: `src/shared/services/DragScrollService.js` (right after `CursorService.js`
   on every page; `tests/dragScroll.test.cjs` checks that) drags any `overflow: auto/scroll`
   container but the page itself with the mouse, then swallows the click that ends the drag and
-  cancels native image/link `dragstart` inside containers. Snapping is off during a drag;
+  cancels native image/link `dragstart` inside containers, except along an axis none of them scrolls
+  (a card pulled out of its row can be dropped on the mascot). Snapping is off during a drag;
   turning it back on makes Chrome jump to a snap point at once, so the release first eases
   (`scrollTo` smooth) to the snap point it computes from layout offsets, not
   `getBoundingClientRect` (a pressed card's transform moves that), and restores snapping on

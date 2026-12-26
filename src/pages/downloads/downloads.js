@@ -987,7 +987,7 @@ import { i18n } from '../../shared/i18n/I18n.js';
             const have = parts ? parts.readyBytes + parts.partialBytes : 0;
             const total = parts ? have + parts.leftBytes : 0;
             if (storage) {
-                storage.hidden = this.gate !== 'open';
+                storage.hidden = this.gate !== 'open' || !this.loaded;
                 storage.dataset.empty = String(!this.items.length);
             }
             if (storageTitle) {

@@ -499,8 +499,9 @@ for (const theme of ['dark', 'light']) {
         await expect(panel.locator('.pane-header')).toHaveCount(0);
         await waitForStillness(page);
         const box = await panel.boundingBox();
-        const viewport = await page.evaluate(() => document.documentElement.clientWidth);
-        expect(Math.round(box.x + box.width)).toBe(viewport);
+        // The page's width: the scrollbar keeps its room, and headless Chrome leaves it out of clientWidth.
+        const pageWidth = await page.evaluate(() => document.body.getBoundingClientRect().width);
+        expect(Math.round(box.x + box.width)).toBe(pageWidth);
         expect(box.width).toBeLessThanOrEqual(560);
         expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
 
@@ -546,7 +547,7 @@ test('news: the settings panel takes the whole narrow screen', async ({ page, ex
     await waitForStillness(page);
     const box = await panel.boundingBox();
     expect(Math.round(box.x)).toBe(0);
-    expect(Math.round(box.width)).toBe(await page.evaluate(() => document.documentElement.clientWidth));
+    expect(Math.round(box.width)).toBe(await page.evaluate(() => document.body.getBoundingClientRect().width));
     const overflow = await panel.locator('.news-panel__body').evaluate(node => node.scrollWidth - node.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await waitForStillness(page);

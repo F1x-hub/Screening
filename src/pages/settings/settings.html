@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="../../shared/styles/components.css">
     <link rel="stylesheet" href="../../shared/styles/filter-controls.css">
     <link rel="stylesheet" href="../../shared/styles/navigation.css">
+    <link rel="stylesheet" href="../../shared/styles/mascot.css" data-mascot-style>
     <link rel="stylesheet" href="settings.css">
     <script src="/src/shared/services/ThemeService.js"></script>
     <script src="/src/shared/services/CursorService.js"></script>
@@ -174,16 +175,54 @@
                         </div>
 
                         <div class="settings-section mascot-settings" aria-labelledby="mascotSectionTitle">
-                            <div class="setting-group-row">
+                            <div class="mascot-settings__head">
                                 <div class="setting-info">
-                                    <h3 class="setting-title" id="mascotSectionTitle" data-i18n="settings.mascot.title">Маскот</h3>
-                                    <p class="setting-desc" id="mascotSectionDescription" data-i18n="settings.mascot.description">Попкорн в верхней панели: гуляет, радуется оценкам, его можно взять и потрясти.</p>
+                                    <h3 class="section-title" id="mascotSectionTitle" data-i18n="settings.mascot.title">Маскот</h3>
+                                    <p class="section-description" id="mascotSectionDescription" data-i18n="settings.mascot.description">Попкорн гуляет по странице, отвечает на ваши оценки и играет с вами.</p>
                                 </div>
                                 <label class="toggle-switch">
-                                    <input type="checkbox" role="switch" id="mascotEnabledToggle" aria-labelledby="mascotSectionTitle" aria-describedby="mascotSectionDescription" checked>
+                                    <input type="checkbox" role="switch" id="mascotEnabledToggle" aria-labelledby="mascotSectionTitle" aria-describedby="mascotSectionDescription">
                                     <span class="toggle-slider"></span>
                                 </label>
                             </div>
+
+                            <div class="mascot-settings__editor">
+                                <div class="mascot-settings__scene" id="mascotScene" aria-hidden="true"></div>
+                                <div class="mascot-settings__controls">
+                                    <div class="setting-group-row">
+                                        <div class="setting-info">
+                                            <h4 class="setting-title" id="mascotSizeTitle" data-i18n="settings.mascot.size">Размер</h4>
+                                            <p class="setting-desc" id="mascotSizeDescription" data-i18n="settings.mascot.size_hint">На странице.</p>
+                                        </div>
+                                        <div class="segmented" id="mascotSize" role="radiogroup" aria-labelledby="mascotSizeTitle" aria-describedby="mascotSizeDescription">
+                                            <label><input type="radio" name="mascotSize" value="1"><span data-i18n="settings.mascot.size_small">Малый</span></label>
+                                            <label><input type="radio" name="mascotSize" value="2" checked><span data-i18n="settings.mascot.size_usual">Обычный</span></label>
+                                            <label><input type="radio" name="mascotSize" value="3"><span data-i18n="settings.mascot.size_big">Большой</span></label>
+                                        </div>
+                                    </div>
+                                    <div class="setting-group-row">
+                                        <div class="setting-info">
+                                            <h4 class="setting-title" id="mascotCalmTitle" data-i18n="settings.mascot.calm">Спокойный</h4>
+                                            <p class="setting-desc" id="mascotCalmDescription" data-i18n="settings.mascot.calm_hint">Живёт в верхней панели и не выходит на страницу.</p>
+                                        </div>
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" role="switch" id="mascotCalmToggle" aria-labelledby="mascotCalmTitle" aria-describedby="mascotCalmDescription">
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                    </div>
+                                    <div class="setting-group-row">
+                                        <div class="setting-info">
+                                            <h4 class="setting-title" id="mascotSoundTitle" data-i18n="settings.mascot.sound">Звуки</h4>
+                                            <p class="setting-desc" id="mascotSoundDescription" data-i18n="settings.mascot.sound_hint">Тихие: хруст, прыжки, игры.</p>
+                                        </div>
+                                        <label class="toggle-switch">
+                                            <input type="checkbox" role="switch" id="mascotSoundToggle" aria-labelledby="mascotSoundTitle" aria-describedby="mascotSoundDescription">
+                                            <span class="toggle-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="section-description" data-i18n="settings.mascot.menu_hint">Правая кнопка мыши на Попкорне открывает его меню: игры, трюки и шапки. Перетащите на него карточку фильма, и он добавит её в «Буду смотреть».</p>
                         </div>
 
                         <div class="settings-section">

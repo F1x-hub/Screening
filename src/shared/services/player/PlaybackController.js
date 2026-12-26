@@ -1691,6 +1691,8 @@ class PlaybackController {
             this.updateSelection(patch);
         } else if (!this.hasReachedStart) {
             return; // Still on its way to the saved place.
+        } else if (data.live) {
+            return; // Only the time now; the frame's next full report is the one to store.
         }
 
         // Persist to ProgressService if available

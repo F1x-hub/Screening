@@ -136,7 +136,6 @@ class RatingsPageManager {
         // current filters, so rendering first used to overwrite them with defaults.
         this.initializeCustomDropdowns();
         this.loadFiltersFromStorage();
-        this.loadFiltersCollapseState();
         this.setupViewToggle();
 
         // Load cached ratings immediately
@@ -2523,13 +2522,6 @@ class RatingsPageManager {
         const isCollapsed = this.elements.toggleFiltersBtn.getAttribute('aria-expanded') === 'true';
         this.showFilters(!isCollapsed);
         localStorage.setItem('ratingsFiltersCollapsed', isCollapsed);
-    }
-
-    /** Without a choice of the user's the panel is open, and folded in a narrow window (ratings.css). */
-    loadFiltersCollapseState() {
-        const saved = localStorage.getItem('ratingsFiltersCollapsed');
-        if (saved) this.showFilters(saved !== 'true');
-        else this.elements.toggleFiltersBtn?.setAttribute('aria-expanded', String(!matchMedia('(max-width: 640px)').matches));
     }
 
     showFilters(isOpen) {

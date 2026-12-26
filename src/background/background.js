@@ -885,10 +885,11 @@ async function startSearchRequest(item, slot) {
     });
 
     const ratingFlag = requireRating ? '&agy_rating_1' : '';
+    // The page of similar titles lives under /film/ for a series too: /series/<id>/like/ is a 404.
     const searchUrl = provider === 'kinopoisk-detail'
             ? `https://www.kinopoisk.ru/${mediaType === 'tv' || mediaType === 'tv-series' || mediaType === 'series' ? 'series' : 'film'}/${encodeURIComponent(query)}/#agy_req_${requestId}`
         : provider === 'kinopoisk-similar'
-            ? `https://www.kinopoisk.ru/${mediaType === 'tv' || mediaType === 'tv-series' || mediaType === 'series' ? 'series' : 'film'}/${encodeURIComponent(query)}/like/#agy_req_${requestId}`
+            ? `https://www.kinopoisk.ru/film/${encodeURIComponent(query)}/like/#agy_req_${requestId}`
         : `https://www.kinopoisk.ru/new-search/?text=${encodeURIComponent(query)}#agy_req_${requestId}${ratingFlag}`;
 
     const finish = (result) => {

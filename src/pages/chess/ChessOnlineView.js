@@ -126,7 +126,8 @@ export class ChessOnlineView extends ChessGameView {
                 this.playResultSound();
                 // Only an end seen live counts: a finished game opened later was counted when it ended.
                 const color = this.playerColor;
-                if (color) recordGameResult('chess', { won: doc.result !== '1/2-1/2' && (doc.result === '1-0') === (color === 'w') });
+                const draw = doc.result === '1/2-1/2';
+                if (color) recordGameResult('chess', { won: !draw && (doc.result === '1-0') === (color === 'w'), draw });
             }
         }
         this.updateAttention();

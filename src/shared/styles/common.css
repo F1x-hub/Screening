@@ -137,8 +137,14 @@ body, html {
     max-width: 100%;
 }
 
+/* The page keeps the scrollbar's room, so a page that grows past the window does not step aside. */
 html {
     overflow-x: hidden;
+    scrollbar-gutter: stable;
+}
+
+html:has(:fullscreen) {
+    scrollbar-gutter: auto;
 }
 
 body {

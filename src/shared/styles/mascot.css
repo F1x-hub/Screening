@@ -1,11 +1,14 @@
 /*
- * The Popcorn mascot (src/shared/mascot/Mascot.js): pixel art drawn on canvases that sit
- * just above the navigation bar and below every menu, popover and dialog layer. The
- * canvases never take input; only the hit box over the sprite can be grabbed.
+ * Popcorn, the mascot (src/shared/mascot/): pixel art on canvases just above the navigation
+ * bar and below popovers and dialogs. Loaded only while he is switched on, and by Settings for
+ * the example there. The canvases never take input: only the hit
+ * box over the sprite and the ball in play do. While he sits on a card the sprite is
+ * `position: absolute` and scrolls with the page (mascotStage.js).
  */
 .mascot-shadow,
 .mascot-layer,
-.mascot-sprite {
+.mascot-sprite,
+.mascot-ball {
     position: fixed;
     left: 0;
     top: 0;
@@ -19,7 +22,7 @@
 }
 
 .mascot-layer {
-    z-index: calc(var(--z-dropdown) + 2);
+    z-index: calc(var(--z-dropdown) + 4);
 }
 
 .mascot-sprite {
@@ -32,11 +35,297 @@
     left: 0;
     top: 0;
     z-index: calc(var(--z-dropdown) + 3);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     cursor: var(--cursor-grab, grab);
     touch-action: none;
 }
 
 .mascot-hit.held {
     cursor: var(--cursor-grabbing, grabbing);
+}
+
+.mascot-ball {
+    z-index: calc(var(--z-dropdown) + 2);
+    padding: 8px; /* easier to catch than its 22px */
+    pointer-events: auto;
+    touch-action: none;
+    cursor: var(--cursor-grab, grab);
+}
+
+canvas.mascot-ball {
+    box-sizing: content-box;
+}
+
+.mascot-ball.held {
+    z-index: calc(var(--z-dropdown) + 4);
+    cursor: var(--cursor-grabbing, grabbing);
+}
+
+/* The poster under the pointer while a film card is dragged: on the page for the moment Chrome takes its picture. */
+.mascot-poster {
+    position: fixed;
+    left: -200px;
+    top: 0;
+    width: 80px;
+    height: 120px;
+}
+
+/* The field of a game: it takes the presses meant for the game, the wheel still scrolls the page. */
+.mascot-arena {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-dropdown) + 1);
+    touch-action: none;
+    user-select: none;
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.mascot-arena[data-game="catch"] {
+    cursor: var(--cursor-grab, grab);
+}
+
+.mascot-arena[data-game="catch"].held {
+    cursor: var(--cursor-grabbing, grabbing);
+}
+
+/* ---------- The panel of a game ---------- */
+.mascot-hud {
+    position: fixed;
+    top: calc(var(--nav-height) + 12px);
+    left: 50%;
+    z-index: calc(var(--z-dropdown) + 5);
+    box-sizing: border-box;
+    max-width: calc(100vw - 24px);
+    padding: 10px 10px 10px 16px;
+    transform: translateX(-50%);
+    color: var(--ui-color-content);
+    font-family: var(--font-family);
+}
+
+.mascot-hud__line {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+}
+
+.mascot-hud__title {
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.mascot-hud__values {
+    display: flex;
+    gap: 24px;
+    margin: 0;
+}
+
+.mascot-hud__values > div {
+    min-width: 52px;
+}
+
+.mascot-hud__values dt {
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    line-height: 16px;
+    white-space: nowrap;
+}
+
+.mascot-hud__values dd {
+    margin: 0;
+    font-family: var(--font-data);
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    line-height: 20px;
+    white-space: nowrap;
+}
+
+.mascot-hud__actions {
+    display: flex;
+    margin-left: auto;
+    gap: 8px;
+}
+
+.mascot-hud__hint {
+    margin: 8px 0 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-sm);
+    line-height: 18px;
+}
+
+/* ---------- His menu ---------- */
+.mascot-menu {
+    position: fixed;
+    inset: auto;
+    box-sizing: border-box;
+    width: 280px;
+    max-height: calc(100dvh - 16px);
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    color: var(--ui-color-content);
+    font-family: var(--font-family);
+}
+
+.mascot-menu__head {
+    padding: 8px 10px 12px;
+}
+
+.mascot-menu__name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: var(--font-size-md);
+}
+
+.mascot-menu__name strong {
+    margin-right: auto;
+    font-weight: 600;
+}
+
+.mascot-menu__name span,
+.mascot-menu__head p {
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+}
+
+.mascot-menu__head p {
+    margin: 8px 0 0;
+    line-height: 16px;
+}
+
+.mascot-menu__bar {
+    height: 6px;
+    margin-top: 8px;
+    overflow: hidden;
+    border-radius: var(--radius-xs);
+    background: var(--ui-color-surface-strong);
+}
+
+.mascot-menu__bar span {
+    display: block;
+    height: 100%;
+    background: #e63946; /* the red of his bucket */
+}
+
+.mascot-menu__group + .mascot-menu__group,
+.mascot-menu__hats,
+.mascot-menu__head + .mascot-menu__group {
+    border-top: 1px solid var(--ui-color-border);
+    padding-top: 6px;
+}
+
+.mascot-menu__group {
+    padding-bottom: 6px;
+}
+
+.mascot-menu__group:last-child {
+    padding-bottom: 0;
+}
+
+.mascot-menu__group:empty {
+    display: none;
+}
+
+.mascot-menu__item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--ui-color-content);
+    font: 500 var(--font-size-md) / 20px var(--font-family);
+    text-align: left;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mascot-menu__item:hover {
+    background: var(--ui-color-surface-muted);
+}
+
+.mascot-menu__item:active {
+    background: var(--ui-color-surface-strong);
+}
+
+.mascot-menu__label {
+    flex: 1;
+}
+
+.mascot-menu__note {
+    color: var(--ui-color-content-muted);
+    font-family: var(--font-data);
+    font-size: var(--font-size-xs);
+    font-weight: 400;
+}
+
+.mascot-menu__icon,
+.mascot-menu__hat canvas {
+    display: block;
+    flex: none;
+    image-rendering: pixelated;
+}
+
+.mascot-menu__hats {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--ui-color-border);
+}
+
+.mascot-menu__hat {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: none;
+    cursor: var(--cursor-pointer, pointer);
+    transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.mascot-menu__hat:hover:not(:disabled) {
+    background: var(--ui-color-surface-muted);
+}
+
+.mascot-menu__hat[aria-pressed="true"] {
+    border-color: var(--ui-color-content);
+    background: var(--ui-color-surface-muted);
+}
+
+.mascot-menu__hat:disabled {
+    cursor: var(--cursor-default, default);
+}
+
+.mascot-menu :is(.mascot-menu__item, .mascot-menu__hat):focus-visible {
+    outline: 2px solid var(--ui-color-content);
+    outline-offset: -2px;
+}
+
+/* The button that opens the menu goes with him while the pointer is on him. */
+.mascot-more {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: calc(var(--z-dropdown) + 5);
+    border-color: var(--ui-color-border-hover);
+    background: var(--ui-color-surface);
+    color: var(--ui-color-content);
+}
+
+.mascot-more:hover:not(:disabled) {
+    background: var(--ui-color-surface-strong);
+}
+
+:is(.mascot-hud, .mascot-more, .mascot-ball, .mascot-arena, .mascot-hit, .mascot-sprite, .mascot-shadow, .mascot-layer)[hidden] {
+    display: none;
 }

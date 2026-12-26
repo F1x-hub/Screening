@@ -19,6 +19,7 @@
 /* The story takes the whole window: no page scrollbar beside it. */
 :root:has(.yr-layer[open]) {
     overflow: hidden;
+    scrollbar-gutter: auto;
 }
 
 /* ---------- The dialog and the scale ---------- */

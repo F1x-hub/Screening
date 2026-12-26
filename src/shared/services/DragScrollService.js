@@ -14,7 +14,8 @@
  * In a row of tabs or switch options that does not fit, the one that is pressed comes fully
  * into view: the edge of the row may have cut it.
  *
- * Left alone: touch and pen (they scroll natively), presses with a modifier key (Shift,
+ * Left alone: a drag along an axis no container scrolls (a link or a poster pulled out of its
+ * row is then dragged by the browser), touch and pen (they scroll natively), presses with a modifier key (Shift,
  * Ctrl, Alt or Meta keep text selection), form fields and editable text, canvases, frames,
  * media, explicit `draggable="true"` elements, sliders, anything whose own cursor says it
  * is dragged or resized, a press some other handler already took (`preventDefault` on
@@ -389,9 +390,10 @@
             }
             const dx = event.clientX - pending.x;
             const dy = event.clientY - pending.y;
-            if (Math.hypot(dx, dy) < THRESHOLD_PX) return;
             const horizontal = Math.abs(dx) >= Math.abs(dy);
-            begin(event, horizontal ? 'x' : 'y', horizontal ? dx : dy);
+            pending.axis = horizontal ? 'x' : 'y';
+            if (Math.hypot(dx, dy) < THRESHOLD_PX) return;
+            begin(event, pending.axis, horizontal ? dx : dy);
             if (active) {
                 event.preventDefault();
                 move(event);
@@ -407,8 +409,10 @@
             pending = null;
         });
 
-        // Images and links are natively draggable; inside a scroll container the press scrolls instead.
+        // Images and links are natively draggable; inside a scroll container the press scrolls instead. A drag
+        // no container can follow stays native: a film pulled out of its row, up or down, can be given to the mascot.
         view.addEventListener('dragstart', (event) => {
+            if (pending?.axis && !pending.candidates.some(candidate => candidate[pending.axis])) pending = null;
             if (pending || active) event.preventDefault();
         }, true);
 

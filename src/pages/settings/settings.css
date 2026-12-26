@@ -140,15 +140,15 @@
 }
 
 /* The whole row of a switch answers a press: the checkbox lies over all of it. */
-:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head):has(> .toggle-switch) {
+:is(.setting-group-row, .cursor-settings__head, .mascot-settings__head, .ns-src, .ns-lang-head):has(> .toggle-switch) {
     position: relative;
 }
 
-:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head) > .toggle-switch {
+:is(.setting-group-row, .cursor-settings__head, .mascot-settings__head, .ns-src, .ns-lang-head) > .toggle-switch {
     position: static;
 }
 
-:is(.setting-group-row, .cursor-settings__head, .ns-src, .ns-lang-head) > .toggle-switch > input {
+:is(.setting-group-row, .cursor-settings__head, .mascot-settings__head, .ns-src, .ns-lang-head) > .toggle-switch > input {
     inset: 0;
     height: 100%;
 }
@@ -285,7 +285,8 @@
 
 /* ===== Cursor ===== */
 /* CursorService draws the images; the page itself already wears the chosen set. */
-.cursor-settings__head {
+.cursor-settings__head,
+.mascot-settings__head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -305,7 +306,8 @@
     gap: 20px;
 }
 
-.cursor-settings__editor {
+.cursor-settings__editor,
+.mascot-settings__editor {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
@@ -330,6 +332,33 @@
     display: block;
     width: var(--cursor-preview-size, 42px);
     height: var(--cursor-preview-size, 42px);
+}
+
+/* ===== Mascot ===== */
+/* A box he lives in: mascotPreview.js puts his canvases here. */
+.mascot-settings__scene {
+    position: relative;
+    min-height: 200px;
+    overflow: hidden;
+    border: 1px solid var(--ui-color-border);
+    border-radius: var(--radius-lg);
+    background: var(--ui-color-surface-muted);
+}
+
+.mascot-settings__scene > * {
+    position: absolute;
+    z-index: auto;
+}
+
+.mascot-settings__scene > .mascot-hit {
+    cursor: var(--cursor-pointer, pointer);
+}
+
+.mascot-settings__controls {
+    display: grid;
+    align-content: center;
+    gap: 16px;
+    min-width: 0;
 }
 
 /* ===== Language ===== */
@@ -1251,6 +1280,7 @@
 @media (max-width: 640px) {
     .settings-section .option-tiles,
     .cursor-settings__editor,
+    .mascot-settings__editor,
     .storage-cache-metrics,
     .subtitle-appearance-controls,
     .jackett-available-filters {

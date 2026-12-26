@@ -1,15 +1,13 @@
 // The Popcorn mascot's pixel art: poses, the procedural 32x32 frame (R), emotes and idle acts.
-// Generated from scratch/mascot-core.js by scratch/make-mascot-module.cjs; edit the prototype and regenerate.
 // Grid 32x32, so it scales to 32, 64 and 96 px (1x, 2x, 3x) without uneven pixels.
 const W=32,H=32,CX=16,BOTTOM=28,BH=11,TICK=110,TOP0=BOTTOM-BH+1;
 // I/i: the inside of an empty bucket, near wall darker, far wall lighter, so the opening reads as a hole
-// and never merges with the outline. Mono: crown, label and stripes are three distinct greys; no blush.
-const PAL={color:{K:'#fff3d1',k:'#eeb54a',R:'#ffffff',r:'#d9d9de',S:'#e63946',s:'#fafafa',Lb:'#fafafa',E:'#1c0f0a',W:'#ffffff',T:'#ff7b8c',C:'#ff9fb0',L1:'#ff3b3b',L2:'#2ec5e6',D:'#1c0f0a',I:'#5e2a31',i:'#9a4b55',J:'#c9ccd6',j:'#8d92a3',H:'#e63946',h:'#a4161a',Y:'#ffd23f',y:'#d99a1a',B:'#7cc8ff',b:'#3a8fd9',G:'#d4d4d8',g:'#a1a1aa'},
-mono:{K:'#d4d4d8',k:'#a1a1aa',R:'#fafafa',r:'#d4d4d8',S:'#3f3f46',s:'#fafafa',Lb:'#fafafa',E:'#09090b',W:'#ffffff',T:'#a1a1aa',C:'#fafafa',L1:'#e4e4e7',L2:'#52525b',D:'#18181b',I:'#3f3f46',i:'#71717a',J:'#a1a1aa',j:'#71717a',H:'#e4e4e7',h:'#a1a1aa',Y:'#fafafa',y:'#d4d4d8',B:'#e4e4e7',b:'#a1a1aa',G:'#d4d4d8',g:'#a1a1aa'}};
-const OUTLINE={dark:'#000000',light:{color:'#18181b',mono:'#18181b'}};
-const BASE={sq:0,dy:0,eyes:'open',mouth:'smile',crown:'full',aL:'down',aR:'down',legs:'stand',cheeks:false,parts:[],spill:false};
+// and never merges with the outline.
+const PAL={K:'#fff3d1',k:'#eeb54a',R:'#ffffff',r:'#d9d9de',S:'#e63946',s:'#fafafa',Lb:'#fafafa',E:'#1c0f0a',W:'#ffffff',T:'#ff7b8c',C:'#ff9fb0',L1:'#ff3b3b',L2:'#2ec5e6',D:'#1c0f0a',I:'#5e2a31',i:'#9a4b55',J:'#c9ccd6',j:'#8d92a3',H:'#e63946',h:'#a4161a',Y:'#ffd23f',y:'#d99a1a',B:'#7cc8ff',b:'#3a8fd9',G:'#d4d4d8',g:'#a1a1aa'};
+const OUTLINE={dark:'#000000',light:'#18181b'};
+const BASE={sq:0,dy:0,eyes:'open',mouth:'smile',crown:'full',aL:'down',aR:'down',legs:'stand',cheeks:false,parts:[],spill:false,turn:0,back:false,tears:0};
 // Arm poses: [outward distance from the bucket edge of that row, row offset from the shoulder].
-const AO={down:[[0,0],[1,1],[1,2]],out:[[0,0],[1,-1],[2,-1]],up:[[0,0],[1,-1],[1,-2],[2,-3]],w1:[[0,0],[1,-1],[1,-2],[1,-3],[0,-4]],w2:[[0,0],[1,-1],[2,-2],[2,-3]],low:[[0,0],[1,1],[2,2]]};
+const AO={down:[[0,0],[1,1],[1,2]],out:[[0,0],[1,-1],[2,-1]],up:[[0,0],[1,-1],[1,-2],[2,-3]],hip:[[0,0],[2,0],[1,2]],fwd:[[0,0],[1,0],[2,0]],w1:[[0,0],[1,-1],[1,-2],[1,-3],[0,-4]],w2:[[0,0],[1,-1],[2,-2],[2,-3]],low:[[0,0],[1,1],[2,2]]};
 const PUFF=[[-6,-6.5,2.4],[-1.5,-8,2.6],[3.5,-7.5,2.5],[8,-5.5,2.3],[-9.5,-3.5,2.2],[-4.5,-4.5,2.7],[1,-5,2.8],[6,-4,2.6],[10,-2,2.1],[-7,-1.2,2.3],[-2.2,-1.6,2.5],[2.6,-1.6,2.5],[7.4,-1,2.3]];
 // Overflowing crown: one broad mound, a little higher on the right, not two ears or a chimney.
 const OVER=[[-2.5,-9.6,2.9],[2.2,-10.1,2.6],[-11.5,0,1.9],[11.5,0.5,1.9]];
@@ -55,7 +53,7 @@ function R(st){st=Object.assign({},BASE,st);const m=new Map();let ly='body';cons
 const S=(x,y,c)=>{x=Math.round(x);y=Math.round(y);if(x>=0&&x<W&&y>=0&&y<H){const key=x+','+y;if(m.has(key)&&lm.get(key)!==ly)R.ov.push(lm.get(key)+'>'+ly);m.set(key,c);lm.set(key,ly)}else R.drop++};
 const sq=st.sq,cx=CX,big=Math.abs(sq)>=0.75,kx=big?1+0.1*sq:1,ky=big?1-0.12*sq:1;
 const bh=Math.round(BH*(1-0.12*sq)),wT=2*Math.round(11*(1+0.1*sq)),wB=2*Math.round(8*(1+0.1*sq));
-const bottom=BOTTOM+Math.round(st.dy),top=bottom-bh+1;const rows={};
+const bottom=BOTTOM+Math.round(st.dy),top=bottom-bh+1;const rows={};const tn=Math.max(-2,Math.min(2,Math.round(st.turn))),back=st.back;
 // A loose kernel: a 7 px lump around (x,y), lit top left. Modes:
 // merge (default): drawn over whatever is there with no rim of its own, so a kernel leaving or landing
 //   on the crown is part of the pile while they touch;
@@ -71,8 +69,9 @@ use.forEach(([a,b])=>[[1,0],[-1,0],[0,1],[0,-1]].forEach(([u,v])=>{const k2=(a+u
 const drawPile=(name,P,ax,ay,kx,ky,under)=>{const src=pile(name,P,name==='spill'?0:-1,name!=='spill');if(kx===1&&ky===1){src.forEach((c,k)=>{const [x,y]=k.split(',').map(Number);if(!under||!m.has((ax+x)+','+(ay+y)))S(ax+x,ay+y,c)});return}
 let x0=99,x1=-99,y0=99;src.forEach((c,k)=>{const [x,y]=k.split(',').map(Number);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y)});
 for(let ty=Math.floor(1+(y0-1)*ky)-1;ty<=0;ty++)for(let tx=Math.floor(x0*kx)-1;tx<=Math.ceil((x1+1)*kx);tx++){const c=src.get(Math.floor((tx+0.5)/kx)+','+Math.floor(1+(ty+0.5-1)/ky));if(c)S(ax+tx,ay+ty,c)}};
-for(let y=top;y<=bottom;y++){const t=(y-top)/(bh-1);const w=2*Math.round((wT+(wB-wT)*t)/2);const L=cx-w/2,Rr=L+w-1;rows[y]=[L,Rr];const sw=cx-6-L;
-for(let x=L;x<=Rr;x++){let c;if(y===top)c='R';else if(y===top+1)c='r';else if(x>=cx-6&&x<=cx+5)c='Lb';else{const p=x<cx?x-L:Rr-x;c=(SIDE[sw]||SIDE[6])[Math.min(p,5)]}S(x,y,c)}
+for(let y=top;y<=bottom;y++){const t=(y-top)/(bh-1);const w=2*Math.round((wT+(wB-wT)*t)/2);const L=cx-w/2,Rr=L+w-1;rows[y]=[L,Rr];
+for(let x=L;x<=Rr;x++){let c;if(y===top)c='R';else if(y===top+1)c='r';else if(back)c=(x-cx+tn+48)%8<5?'S':'s';else if(x>=cx-6+tn&&x<=cx+5+tn)c='Lb';
+else{const lf=x<cx+tn,p=lf?x-L:Rr-x,n=lf?cx-6+tn-L:Rr-(cx+5+tn);c=SIDE[Math.max(1,Math.min(6,n))][Math.min(p,5)]||'S'}S(x,y,c)}
 if(y<=top+1){S(L-1,y,y===top?'R':'r');S(Rr+1,y,y===top?'R':'r')}}
 const edge=(y,side)=>{const yy=Math.max(top,Math.min(bottom,y));const [L,Rr]=rows[yy];const ext=yy<=top+1?1:0;return side<0?L-ext:Rr+ext};
 ly='crown';const lv=typeof st.crown==='number'?Math.max(0,Math.min(13,Math.round(st.crown))):null,cdx=Math.round(st.cdx||0),cdy=Math.min(0,Math.round(st.cdy||0));
@@ -86,24 +85,38 @@ if(lv>0)drawPile('lv'+lv,levelPuffs(lv),cx+cdx,top+cdy,kx,ky)}
 // Face laid out from the bottom of the bucket: a free label row under the mouth, the mouth, a gap row,
 // the eyes; so the mouth never touches the bottom outline or the eyes at 1x, whatever the squash.
 // Eyes never climb onto the rim shade row (top+1).
-ly='face';const e=st.eyes,ey=Math.max(bottom-7,e==='glasses'?top+3:top+2),exL=cx-5,exR=cx+2;let ox=0,oy=0;if(e==='left')ox=-1;if(e==='right')ox=1;if(e==='up'&&ey-1>=top+2)oy=-1;if(e==='down')oy=1;if(st.look&&e==='open'){ox=st.look[0];oy=st.look[1]<0?(ey-1>=top+2?-1:0):st.look[1]>0?1:0}
+let head=99;m.forEach((c,k)=>{const y=+k.slice(k.indexOf(',')+1);if(y<head)head=y});
+ly='face';if(!back){const e=st.eyes,ey=Math.max(bottom-7,e==='glasses'?top+3:top+2),exL=cx-5+tn,exR=cx+2+tn;let ox=0,oy=0;if(e==='left')ox=-1;if(e==='right')ox=1;if(e==='up'&&ey-1>=top+2)oy=-1;if(e==='down')oy=1;if(st.look&&e==='open'){ox=st.look[0];oy=st.look[1]<0?(ey-1>=top+2?-1:0):st.look[1]>0?1:0}
 // Eyes: 3x4 with the catchlight in the top-left corner (in the middle the eye read as a ring).
 const eye=(x,y,side)=>{if(e==='mad'){for(let i=0;i<3;i++)for(let j=0;j<4;j++){const d=side<0?i:2-i;if(j>=d)S(x+i,y+j,'E')}return}
 if(['open','left','right','up','down'].includes(e)){for(let i=0;i<3;i++)for(let j=0;j<4;j++)S(x+i+ox,y+j+oy,'E');S(x+ox,y+oy,'W')}
 else if(e==='blink'){for(let i=0;i<3;i++)S(x+i,y+2,'E')}
 else if(e==='happy'){S(x,y+2,'E');S(x+1,y+1,'E');S(x+2,y+2,'E');S(x,y+3,'E');S(x+2,y+3,'E')}
+else if(e==='wink'){if(side<0){for(let i=0;i<3;i++)for(let j=0;j<4;j++)S(x+i,y+j,'E');S(x,y,'W')}else{S(x,y+2,'E');S(x+1,y+1,'E');S(x+2,y+2,'E')}}
+else if(e==='squint'){const q=side<0?[[0,1],[1,2],[2,2],[0,3]]:[[2,1],[1,2],[0,2],[2,3]];q.forEach(([i,j])=>S(x+i,y+j,'E'))}
+else if(e==='heart'){[[0,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2],[1,3]].forEach(([i,j])=>S(x+i,y+j,'H'));S(x,y,'C')}
+else if(e==='dot'){for(let i=0;i<2;i++)for(let j=1;j<3;j++)S(x+i+(side<0?1:0),y+j,'E')}
+else if(e==='shine'){const j0=y-1>=top+2?-1:0;for(let i=0;i<3;i++)for(let j=j0;j<4;j++)S(x+i,y+j,'E');S(x,y+j0,'W');S(x+1,y+j0,'W');S(x,y+j0+1,'W');S(x+2,y+3,'W')}
+else if(e==='half'){for(let i=0;i<3;i++){S(x+i,y+1,'E');S(x+i,y+2,'E')}S(x+(side<0?1:1),y+3,'E');S(x,y+2,'W')}
+else if(e==='cry'){for(let i=0;i<3;i++)S(x+i,y+2,'E');S(x+(side<0?0:2),y+3,'E')}
 else if(e==='x'){[[0,1],[2,1],[1,2],[0,3],[2,3]].forEach(([i,j])=>S(x+i,y+j,'E'))}
 else if(e==='wide'){const j0=y-1>=top+2?-1:0;for(let i=0;i<3;i++)for(let j=j0;j<4;j++)S(x+i,y+j,'E');S(x,y+j0,'W');S(x,y+j0+1,'W')}};
-if(e==='glasses'){for(let x=exL-2;x<=exR+4;x++)S(x,ey-1,'D');[exL,exR].forEach((x0,n)=>{for(let x=x0-1;x<=x0+3;x++){for(let j=0;j<3;j++)S(x,ey+j,n?'L2':'L1');S(x,ey+3,'D')}for(let j=0;j<3;j++){S(x0-2,ey+j,'D');S(x0+4,ey+j,'D')}S(x0,ey,'W')})}
+if(e==='glasses'||e==='shades'){const lens=e==='shades'?['D','D']:['L1','L2'];for(let x=exL-2;x<=exR+4;x++)S(x,ey-1,'D');[exL,exR].forEach((x0,n)=>{for(let x=x0-1;x<=x0+3;x++){for(let j=0;j<3;j++)S(x,ey+j,lens[n]);S(x,ey+3,'D')}for(let j=0;j<3;j++){S(x0-2,ey+j,'D');S(x0+4,ey+j,'D')}S(x0,ey,'W')})}
 else{eye(exL,ey,-1);eye(exR,ey,1)}
-const mo=st.mouth,mh=mo==='o'?3:2,my=bottom-mh,mx=cx-2;
+const mo=st.mouth,mh=mo==='bite'?4:['o','grin','tongue'].includes(mo)?3:2,my=bottom-mh,mx=cx-2+tn;
+if(mo==='grin'){for(let i=0;i<4;i++)S(mx+i,my,'E');S(mx,my+1,'E');S(mx+1,my+1,'W');S(mx+2,my+1,'W');S(mx+3,my+1,'E');S(mx+1,my+2,'E');S(mx+2,my+2,'E')}
+if(mo==='tongue'){S(mx,my,'E');S(mx+3,my,'E');S(mx+1,my+1,'E');S(mx+2,my+1,'E');S(mx+1,my+2,'T');S(mx+2,my+2,'T')}
+if(mo==='bite'){for(let i=0;i<4;i++){S(mx+i,my,'E');S(mx+i,my+3,'E')}for(const j of[1,2]){S(mx-1,my+j,'E');S(mx+4,my+j,'E');for(let i=0;i<4;i++)S(mx+i,my+j,j===2&&i>0&&i<3?'T':'I')}}
+if(mo==='smirk'){S(mx+3,my,'E');S(mx+1,my+1,'E');S(mx+2,my+1,'E')}
+if(mo==='chew'){S(mx+1,my,'E');S(mx+2,my,'E');S(exR+2,my,'E');S(exR+3,my-1,'r');S(exR+3,my,'r')}
 if(mo==='smile'){S(mx,my,'E');S(mx+3,my,'E');S(mx+1,my+1,'E');S(mx+2,my+1,'E')}
 if(mo==='open'){for(let i=0;i<4;i++)S(mx+i,my,'E');S(mx,my+1,'E');S(mx+3,my+1,'E');S(mx+1,my+1,'T');S(mx+2,my+1,'T')}
 if(mo==='o'){S(mx+1,my,'E');S(mx+2,my,'E');S(mx,my+1,'E');S(mx+1,my+1,'T');S(mx+2,my+1,'T');S(mx+3,my+1,'E');S(mx+1,my+2,'E');S(mx+2,my+2,'E')}
 if(mo==='sad'){S(mx+1,my,'E');S(mx+2,my,'E');S(mx,my+1,'E');S(mx+3,my+1,'E')}
 if(mo==='flat'){S(mx+1,my,'E');S(mx+2,my,'E')}
 if(mo==='wave'){S(mx,my+1,'E');S(mx+1,my,'E');S(mx+2,my+1,'E');S(mx+3,my,'E')}
-if(st.cheeks&&e!=='glasses'){S(exL,my,'C');S(exL+1,my,'C');S(exR+1,my,'C');S(exR+2,my,'C')}
+if(st.tears&&e!=='glasses')for(const [x0,sd] of[[exL,0],[exR+2,1]]){const q=(st.tears+sd)%3;S(x0,ey+4+q-(q>1?1:0),'B');if(q)S(x0,ey+4,'b')}
+if(st.cheeks&&e!=='glasses'&&e!=='shades'){S(exL,my,'C');S(exL+1,my,'C');S(exR+1,my,'C');S(exR+2,my,'C')}}
 // Legs: 'stand', 'tuck', [left,right] lengths (walking, dangling), or 'jet': two rocket boots with an outer
 // fin and a dark nozzle; the page draws the flame under the nozzles.
 ly='legs';const lg=st.legs;if(lg==='jet'){[[cx-4,-1],[cx+2,1]].forEach(([x,sd])=>{S(x,bottom+1,'J');S(x+1,bottom+1,'j');S(x,bottom+2,'J');S(x+1,bottom+2,'j');S(x,bottom+3,'D');S(x+1,bottom+3,'D');const fx=sd<0?x-1:x+2;S(fx,bottom+2,'S');S(fx,bottom+3,'S')})}
@@ -112,7 +125,11 @@ ly='arms';const sy=Math.min(top+5,bottom);
 // Arm: shoulder on the wall, a 4-connected line (a corner pixel fills every diagonal step), a 2x2 hand.
 // Everything past the shoulder keeps one pixel clear of the rim, so a raised hand never fuses into the
 // rim lip (that read as a cup handle).
-const arm=(side,pose)=>{const px=(o,y)=>side<0?edge(y,-1)-1-o:edge(y,1)+1+o;const path=AO[pose].map(([o,b])=>[px(o,sy+b),sy+b]);
+const cover=(side,pose)=>{const hx=(side<0?cx-6:cx+1)+tn,hy=Math.max(bottom-8,top+2)+(pose==='peek'?3:0),far=side<0?edge(hy+3,-1)-1:edge(hy+3,1)+1;
+for(let x=side<0?far:hx+5;side<0?x<hx:x<=far;x++){S(x,hy+2,'O');for(const j of[3,4])if(hy+j<=bottom)S(x,hy+j,'R');if(hy+5<=bottom)S(x,hy+5,'O')}
+for(let j=0;j<5;j++)for(let i=0;i<5;i++)if(hy+j<=bottom&&!((i===0||i===4)&&j===0))S(hx+i,hy+j,(i===1||i===3)&&j<3?'g':'r');
+for(let i=0;i<5;i++)if(hy+5<=bottom)S(hx+i,hy+5,'g')};
+const arm=(side,pose)=>{if(pose==='face'||pose==='peek'){if(!back)cover(side,pose);return}const px=(o,y)=>side<0?edge(y,-1)-1-o:edge(y,1)+1+o;const path=AO[pose].map(([o,b])=>[px(o,sy+b),sy+b]);
 const [ex,eyy]=path[path.length-1],hy=pose==='down'?1:-1;const hand=[[ex+side,eyy],[ex,eyy+hy],[ex+side,eyy+hy]];
 const rimOut=side<0?rows[top][0]-1:rows[top][1]+1;let shift=0;
 [...path.slice(1),...hand].forEach(([x,y])=>{if(y>=top-1&&y<=top+1){const need=side<0?(rimOut-2)-x:x-(rimOut+2);if(need<0)shift=Math.max(shift,-need)}});
@@ -146,7 +163,7 @@ const lone=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(g[y*W+x]!=='s')continu
 //     popcorn and the rim reads as a speck; it becomes popcorn.
 const bit=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++){const c=g[y*W+x];if(!(c==='i'||c==='I'||(c==='R'&&y===top-3)))continue;if(get(x-1,y)===c||get(x+1,y)===c)continue;
 if(N4.some(([a,b])=>pc(x+a,y+b)))bit.push(x,y)}for(let i=0;i<bit.length;i+=2)put(bit[i],bit[i+1],'K');
-const outl=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(g[y*W+x]!==undefined)continue;if(get(x+1,y)!==undefined||get(x-1,y)!==undefined||get(x,y+1)!==undefined||get(x,y-1)!==undefined)outl.push(x+','+y)}outl.forEach(k2=>m.set(k2,'O'));return [...m]}}
+const outl=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(g[y*W+x]!==undefined)continue;if(get(x+1,y)!==undefined||get(x-1,y)!==undefined||get(x,y+1)!==undefined||get(x,y-1)!==undefined)outl.push(x+','+y)}outl.forEach(k2=>m.set(k2,'O'));const all=[...m];all.head=head;return all}}
 const sn=(i,p=10)=>Math.sin(i*2*Math.PI/p),A=(n,f)=>Array.from({length:n},(_,i)=>f(i)||{});
 // Kernel flight: start (x0,y0), speed (vx,vy), gravity g, time t.
 const fly=(x0,y0,vx,vy,t,g=0.45)=>[x0+vx*t,y0+vy*t+g*t*t];
@@ -246,6 +263,15 @@ sigh:{at:'top',frames:[[dots(1),170],[dots(2),170],[dots(3),700]]},
 note:{at:'top',frames:[[note,260,0],[note,260,-1]]},
 sparkle:{at:'top',frames:[[star,260],[starS,140]]},
 cloud:{at:'top',frames:[[cloud.concat(['.B...B...','.b...b...','.........']),220],[cloud.concat(['.........','...B...B.','...b...b.']),220]]},
+broken:{at:'top',frames:[[['.HH..HH.','HHH..HHH','HHHH..HH','.HHH..H.','..HH.H..','...H....'],700],[['HH....HH','HHH..HHH','HHH...HH','.HH...H.','..H..H..','........'],300]]},
+bulb:{at:'top',frames:[[['.YYY.','YYYYY','YWYYy','.YYy.','.GGG.','..g..'],420],[['.YYY.','YWYYY','YYYYy','.YYy.','.GGG.','..g..'],420]]},
+trophy:{at:'top',frames:[[['YYYYYYY','Y.YYy.Y','YYYYyYY','..YYy..','...Y...','..yyy..'],500],[['YYYYYYY','Y.YWy.Y','YYYYyYY','..YYy..','...Y...','..yyy..'],160]]},
+plug:{at:'top',frames:[[['..GGGGG..','.G.....G.','G..GGG..G','..G...G..','....G....','....G....'],520],[['H.GGGGG..','.H.....G.','G.HGGG..G','..GH..G..','....H....','....GH...'],760]]},
+moon:{at:'top',frames:[[['.YY..','..YY.','..YYy','..YYy','.YYy.','YYy..'],900]]},
+sun:{at:'top',frames:[[['...Y...','.Y.Y.Y.','..YYY..','YYYWYYY','..YYy..','.Y.Y.Y.','...Y...'],300],[['.......','.Y...Y.','..YYY..','..YWY..','..YYy..','.Y...Y.','.......'],300]]},
+music:{at:'top',frames:[[['.YYYYY','.Y...Y','.Y...Y','YY..YY','YY..YY'],240,0],[['.YYYYY','.Y...Y','.Y...Y','YY..YY','YY..YY'],240,-1]]},
+fire:{at:'top',frames:[[['..H...','.HH.H.','.HYHH.','HYYYHH','HYWYYH','.HYYH.'],130],[['...H..','.H.HH.','.HHYH.','HHYYYH','HYYWYH','.HYYH.'],130]]},
+ticket:{at:'top',frames:[[['YYYYYYYYY','.YyyyyyY.','YYYYYYYYY','.YyyyyyY.','YYYYYYYYY'],600]]},
 dizzy:{at:'orbit',star:['.Y.','YWY','.Y.']}};
 })();
 // Cells of a glyph with its outline, origin at the bottom centre: the bottom row is y=-1.
@@ -300,4 +326,4 @@ doze:{w:0.7,emote:['surprise',10,15],f:[...A(10,i=>({eyes:'blink',mouth:'flat',s
 },
 gap:[3500,9000],blink:[2200,6000],double:0.2};
 })();
-export { W, H, CX, TOP0, PAL, OUTLINE, BASE, TICK, R, ST, LIVE, EMOTE, IDLE, emoteFrame, emoteAnchor };
+export { sn, fly, hop, glyphCells, W, H, CX, TOP0, PAL, OUTLINE, BASE, TICK, R, ST, LIVE, EMOTE, IDLE, emoteFrame, emoteAnchor };

@@ -559,6 +559,11 @@
             .some(heading => /ничего не найдено/i.test(heading.textContent || ''));
     }
 
+    /** Kinopoisk's own «404»: a title nobody recommended anything for has no page of similar ones. */
+    function isMissingPage(doc = document) {
+        return Boolean(doc.querySelector?.('.error-page__container'));
+    }
+
     /**
      * The request ID the worker put after "#agy_req_". Kinopoisk's own scripts add to the hash
      * of a signed-in user's page ("#agy_req_1_ab?socialAlias=..."), so the ID ends at the first
@@ -584,7 +589,8 @@
             parseSearchInteger,
             extractMoviePageRatingsFromDOM,
             parseRequestHash,
-            isEmptySearchPage
+            isEmptySearchPage,
+            isMissingPage
         };
         return;
     }
@@ -756,6 +762,8 @@
                     ...getScraperDiagnostics()
                 });
                 sendResult('SCRAPE_SIMILAR_SUCCESS', { items });
+            } else if (isMissingPage(document)) {
+                sendResult('SCRAPE_SIMILAR_SUCCESS', { items: [] });
             }
             return;
         }

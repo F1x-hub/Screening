@@ -71,11 +71,13 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
   weekend's top six, and a film page shows the film's place in the chart or the records.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.
-- Meet Popcorn, the pixel mascot who lives in the top bar: he breathes, blinks and plays
-  small idle acts, walks along the bar, can be picked up, shaken and thrown, flies home
-  on rockets, and reacts to a saved score, a film added to a list, a playing film, page
-  loads, errors and empty lists, and stays the same from page to page. A switch in
-  Settings turns him off in every open tab at once.
+- Meet Popcorn, the pixel mascot (off until switched on in Settings → «Маскот»). He lives in
+  the top bar and comes down to the page, walks along its lower edge and sits on film cards.
+  He can be stroked, picked up, shaken and thrown, plays ball, «Лови зёрна» and hide and seek
+  (right-click him for the menu), and opens tricks and hats as the friendship grows. He
+  answers high and low scores, lists, achievements, games, finished downloads and a lost
+  connection, watches the film beside the player, and a film card dropped on him goes to
+  «Буду смотреть». Size, a calm mode and quiet sounds are in the same section of Settings.
 - Use light/dark themes with optional seasonal decor, Popup or Side Panel mode,
   localized UI, and accessible controls.
 - Give administrators tools for user approval, moderation, mappings, and service

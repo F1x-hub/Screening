@@ -1357,6 +1357,8 @@ class MovieDetailsPlayerSourcesMethods {
         if (!this.isSourceSwitchRequestCurrent(requestId, movieId)) return false;
 
         this.updateActiveSourceButton(url);
+        // The rating card came with the credits of the source being left.
+        if (!this.playerRatingPromptState?.saving) this.hidePlayerRatingPrompt?.();
         // The dub selector belongs to the mounted player; hide it until the
         // new source publishes its own choices.
         this.refreshProviderDubSelector?.(null);

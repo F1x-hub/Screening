@@ -621,6 +621,13 @@ function loadMoreHtml() {
         ${esc(next ? t('loading_more', { day: dayShort(next) }) : t('loading'))}</div>`;
 }
 
+function skeletonHtml() {
+    return `<div class="app-loader app-loader--skeleton" role="status">
+        <p class="app-loader__label">${t('loading')}</p>
+        <div class="news-skeleton">${'<div class="news-skeleton__card"><div class="news-skeleton__lines"><span></span><span></span><span></span><span></span></div><span></span></div>'.repeat(4)}</div>
+    </div>`;
+}
+
 function stateCard(kind, iconName, title, text, actions = '') {
     return `<div class="${kind === 'error' ? 'error-state' : 'empty-state'}"${kind === 'error' ? ' role="alert"' : ''}>
         <div class="${kind === 'error' ? 'error-state-icon' : 'empty-state-icon'}">${icon(iconName, 24)}</div>
@@ -703,10 +710,7 @@ function render() {
         repaint(side, '');
     }
     if (state.phase === 'loading') {
-        repaint(feed, `<div class="app-loader app-loader--skeleton" role="status">
-            <p class="app-loader__label">${t('loading')}</p>
-            <div class="news-skeleton">${'<div class="news-skeleton__card"><div class="news-skeleton__lines"><span></span><span></span><span></span><span></span></div><span></span></div>'.repeat(4)}</div>
-        </div>`);
+        repaint(feed, skeletonHtml());
         return;
     }
     if (state.phase === 'signed-out') {
@@ -736,15 +740,19 @@ function render() {
     repaint(side, topHtml(base.items));
 
     if (!result.items.length) {
+        // Nothing among the days read so far: the older ones are asked first, and only then is the feed empty.
+        if (state.nextDay < state.dayCount && !state.moreFailed) {
+            repaint(feed, skeletonHtml() + loadMoreHtml());
+            observeSentinel();
+            return;
+        }
         const allHidden = !base.items.length && allItems().length > 0;
-        const done = state.nextDay >= state.dayCount;
         const searching = searchWords(state.quick.search).length > 0;
         repaint(feed, (allHidden
             ? stateCard('empty', 'FILTER', t('hidden_all_title'), t('hidden_all_text'), `<button type="button" class="btn btn-primary" data-action="settings">${t('change')}</button>`)
             : stateCard('empty', searching ? 'SEARCH' : 'FILTER', searching ? t('search_empty_title') : t('empty_title'), searching ? t('search_empty_text') : t('empty_text'),
                 `<button type="button" class="btn btn-primary" data-action="reset">${t('reset_filters')}</button>${state.quick.mineOnly ? `<button type="button" class="btn" data-action="mine">${t('not_only_mine')}</button>` : ''}`))
-            + (done ? '' : loadMoreHtml()));
-        observeSentinel();
+            + (state.moreFailed ? loadMoreHtml() : ''));
         return;
     }
 

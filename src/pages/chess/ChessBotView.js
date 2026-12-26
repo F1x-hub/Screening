@@ -146,7 +146,7 @@ export class ChessBotView extends ChessGameView {
         if (verdict === 'win') this.sounds?.win();
         else if (verdict === 'loss') this.sounds?.loss();
         else this.sounds?.draw();
-        recordGameResult('chess', { won: verdict === 'win' });
+        recordGameResult('chess', { won: verdict === 'win', draw: verdict === 'draw' });
         this.refresh();
         await this.store.clearBotGame();
         const stats = await this.store.recordResult(this.level, verdict);

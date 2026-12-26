@@ -158,6 +158,39 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
         await wait(50);
         assert.equal(await frame.evaluate(() => testVideo.currentTime), 630, 'the requested episode resumes once it loads');
 
+        // 5. The provider's player remembers the film too (Collaps, VidFast): it starts from its own
+        //    old place, with `played` from 0 to there, and the viewer's place still wins.
+        frame = await openFrame();
+        await mountVideo(frame, { currentTime: 10105, duration: 10144, readyState: 0 });
+        await frame.waitForSelector('.native-player-wrapper', { state: 'attached' });
+        await frame.evaluate(() => Object.defineProperty(testVideo, 'played', {
+            configurable: true, value: { length: 1, start: () => 0, end: () => 10105 }
+        }));
+        await restore({ timestamp: 142 });
+        await frame.evaluate(() => {
+            setReadyState(1);
+            testVideo.dispatchEvent(new Event('loadedmetadata'));
+        });
+        await wait(50);
+        assert.equal(await frame.evaluate(() => testVideo.currentTime), 132, 'the provider\'s own place is not the viewer\'s');
+
+        // 6. Between the stored reports the host learns the time every 5 s, marked as not to be stored.
+        frame = await openFrame();
+        await mountVideo(frame, { currentTime: 0 });
+        await frame.waitForSelector('.native-player-wrapper', { state: 'attached' });
+        const tick = (time, clock) => frame.evaluate(({ time, clock }) => {
+            window.startedAt ??= Date.now();
+            Date.now = () => window.startedAt + clock * 1000;
+            testVideo.currentTime = time;
+            testVideo.dispatchEvent(new Event('timeupdate'));
+        }, { time, clock });
+        for (const second of [40, 42, 46, 60, 71]) await tick(second, second);
+        await wait(50);
+        assert.deepEqual(
+            await page.evaluate(() => window.reports.map(report => [report.timestamp, report.live === true])),
+            [[40, false], [46, true], [60, true], [71, false]]
+        );
+
         console.log('✅ player host progress report tests passed');
     } finally {
         await browser.close();

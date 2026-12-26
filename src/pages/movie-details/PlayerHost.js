@@ -71,6 +71,23 @@ class MovieDetailsPlayerHostMethods {
         this.syncCinemaMiniBar();
     }
 
+    /**
+     * The place to start from, told before the frame loads its video. A provider's frame remembers
+     * the film too: an older place of its own came first, was taken for the viewer's and saved.
+     */
+    tellStartPlace() {
+        if (this.broadcastLock || this.broadcastEpisode || this.pendingPlaybackRestart) return;
+        const selection = this.playbackController?.getSelection?.();
+        const timestamp = Math.floor(Number(selection?.initialTimestamp) || 0);
+        if (timestamp <= 0) return;
+        this.tellPlayer({
+            type: 'RESTORE_PROGRESS',
+            seasonNumber: selection.seasonNumber ?? null,
+            episodeNumber: selection.episodeNumber ?? null,
+            timestamp
+        });
+    }
+
     restoreProgressForReadyIframe(iframe) {
         if (this.broadcastLock) return;
         const movieId = this.selectedMovie?.kinopoiskId;
@@ -178,6 +195,7 @@ class MovieDetailsPlayerHostMethods {
             }
 
             if (event.data.type === 'PLAYER_FRAME_HELLO') {
+                this.tellStartPlace();
                 // Before the frame builds its player, so the film never starts at another volume.
                 await this.publishPlayerLevels();
             } else if (event.data.type === 'PLAYER_READY') {
@@ -357,7 +375,8 @@ class MovieDetailsPlayerHostMethods {
                     duration,
                     selectionVersion,
                     providerId,
-                    origin
+                    origin,
+                    live
                 } = event.data;
                 const currentSelection = this.playbackController?.getSelection?.();
                 const activeAdapter = this.playbackController?.getAdapter?.(
@@ -402,6 +421,7 @@ class MovieDetailsPlayerHostMethods {
                         selectionVersion,
                         providerId,
                         origin,
+                        live: live === true,
                         movieId: this.selectedMovie?.kinopoiskId
                     });
                 }

@@ -38,7 +38,7 @@ export default [
         }
     },
     {
-        // The mascot is two ES modules that share nothing through window: a name missing from an
+        // The mascot is ES modules that share nothing through window: a name missing from an
         // import only fails at run time, deep in a rarely reached branch (the refill at home did).
         files: ["src/shared/mascot/**/*.js"],
         rules: {

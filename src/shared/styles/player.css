@@ -2294,6 +2294,7 @@ body.player-modal-open {
    everything that lives over it. The player inside keeps the film's proportions. */
 :root:fullscreen:has(#videoPlayerModal) {
     overflow: hidden; /* the page's scrollbar stood beside the picture */
+    scrollbar-gutter: auto;
 }
 
 :root:fullscreen #videoPlayerModal {

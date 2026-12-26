@@ -13,7 +13,7 @@ const adminJs = read('src/pages/admin/admin.js');
 const adminCss = read('src/shared/styles/admin.css');
 const settingsJs = read('src/pages/settings/settings.js');
 const mediaPlayerPaneJs = read('src/pages/settings/MediaPlayerPane.js');
-const settingsSources = [settingsJs, mediaPlayerPaneJs, ...['UpdatesPane.js', 'NewsSettingsPane.js', 'TvLoginPanel.js']
+const settingsSources = [settingsJs, mediaPlayerPaneJs, ...['UpdatesPane.js', 'MascotPane.js', 'NewsSettingsPane.js', 'TvLoginPanel.js']
     .map(name => read(`src/pages/settings/${name}`))].join('\n');
 
 function createWindow() {

@@ -540,9 +540,12 @@ class MovieDetailsSeasonsBrowserMethods {
         const season = (Array.isArray(seasons) ? seasons.find(item => Number(item.number ?? item.season_number) === seasonNumber && item.episodes) : null)
             || movie.seasons?.find(item => Number(item.number ?? item.season_number) === seasonNumber);
         const episode = season?.episodes?.find(item => Number(item.episodeNumber ?? item.episode_number ?? item.number) === episodeNumber);
+        // «7 серия», as a player calls it, says no more than the number.
+        const names = [resume || sameEpisode ? null : watchTarget.episodeTitle, episode?.name, episode?.title, episode?.nameRu,
+            this.getEpisodeTitle?.(seasonNumber, episodeNumber), resume ? progress.episodeLabel : null];
         return {
             seasonNumber, episodeNumber,
-            episodeTitle: resume || sameEpisode ? (episode?.name || episode?.title || episode?.nameRu || (resume ? progress.episodeLabel : null) || null) : (watchTarget.episodeTitle || episode?.name || episode?.title || null),
+            episodeTitle: names.find(name => name && !this.isBareEpisodeName?.(name)) || null,
             timestamp: resume && Number.isFinite(Number(progress.timestamp)) ? Math.max(0, Number(progress.timestamp)) : 0,
             kind: resume ? 'resume' : watchTarget.reason === 'NEXT_NOT_RELEASED' ? 'rewatch' : 'next',
             upcoming: !resume && watchTarget.reason === 'NEXT_NOT_RELEASED' ? (watchTarget.upcoming || null) : null
@@ -574,6 +577,7 @@ class MovieDetailsSeasonsBrowserMethods {
         const movie = this.selectedMovie;
         if (!this.settleEpisodeDates(movie)) {
             this.refreshWatchTargetFromCatalogue(seasonNumber);
+            this.patchHeroWatchButtons(movie);
             return;
         }
         if (this.currentWatchTarget) this.currentWatchTarget = this.resolveWatchTarget(movie, this.currentProgressRecord);

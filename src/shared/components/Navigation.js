@@ -120,10 +120,26 @@ class Navigation {
                 .catch(error => console.warn('Navigation: release notes unavailable', error));
             void import('./HubPrompt.js').then(module => module.showHubPrompt())
                 .catch(error => console.warn('Navigation: Extension Hub prompt unavailable', error));
-            // Popcorn, the mascot, lives in the bar between the logo and the sections.
-            void import('../mascot/Mascot.js').then(module => module.mountMascot())
-                .catch(error => console.warn('Navigation: mascot unavailable', error));
+            this.setupMascot();
         }
+    }
+
+    /** Popcorn, the mascot, is loaded only while he is switched on in Settings (src/shared/mascot/mascotOptions.js). */
+    setupMascot() {
+        let isLoaded = false;
+        const load = async greet => {
+            try {
+                if (isLoaded || localStorage.getItem('movieExtension.mascot') !== 'on') return;
+                isLoaded = true;
+                (await import('../mascot/Mascot.js')).mountMascot({ greet });
+            } catch (error) {
+                console.warn('Navigation: mascot unavailable', error);
+            }
+        };
+        void load(false);
+        // Switched on while the page is open: in another tab, or in this one.
+        window.addEventListener('storage', () => void load(false));
+        document.addEventListener('mascot:signal', event => { if (event.detail?.type === 'settings') void load(true); });
     }
 
     /**
