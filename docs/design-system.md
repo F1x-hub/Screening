@@ -748,6 +748,7 @@ Each generic visual primitive has one owner:
 | Filter choices, ranges and discovery panels | `src/shared/components/FilterControls.js` and `src/shared/styles/filter-controls.css` |
 | Movie cards | `src/shared/styles/movie-card.css` and `MovieCard.js` |
 | Rating dialog (Movie Details, Ratings, the popup) | `src/shared/styles/rating-dialog.css` and `RatingDialog.js` |
+| Voice input in a text field (`.dictation`) | `src/shared/styles/rating-dialog.css` and `DictationField.js` |
 | Cat trail scene | `src/shared/styles/cat-den.css`, `CatDen.js`, `CatDenArt.js`, `CatPuppet.js` and `CatPeek.js` |
 | Awards and nominations (film tab, person page) | `src/shared/styles/awards.css` and `AwardsList.js` |
 | Navigation | `src/shared/styles/navigation.css` and `Navigation.js` |
@@ -859,6 +860,12 @@ list. Chosen is always the inverse of the page, for tabs the underline.
 `.form-input` (input, select, textarea) and `.field-box` (a frame with an icon, a unit or an
 `.icon-btn--sm` around a bare input) are 40px, `--sm` 32px, with the `--ui-color-border-field`
 line that reads at 3:1. `aria-invalid="true"` on the input turns the frame red.
+
+A text with voice input (`.dictation`, built by `DictationField.js` around a textarea) is one frame
+around the text and a row under it: a line of state on the left, one ghost button at most, and the
+microphone (`.icon-btn--sm`) in the corner, so words never run under it. While it records, the
+microphone is a filled square with a ring going out from it (`aria-pressed="true"`). The field grows
+with its text up to half of the window; a problem too long for the row stands above its button.
 
 `.sr-only` is text for screen readers alone: a hidden label, a column's name, the page's h1. A
 box that scrolls sideways around it needs `position: relative`, or the text widens the page.

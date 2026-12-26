@@ -26,11 +26,18 @@ function createRadio(store = {}) {
 
     // A message reaches every context but the sender's own; the first answer is the sender's.
     const runtime = name => {
-        const context = { listeners: [] };
+        const context = { listeners: [], doors: [] };
         contexts.push(context);
         return {
             getURL: file => `chrome-extension://test/${file}`,
             onMessage: { addListener: listener => context.listeners.push(listener) },
+            onConnect: { addListener: listener => context.doors.push(listener) },
+            // The end of a connection is heard on its other side.
+            connect: ({ name: port }) => {
+                const ends = [];
+                contexts.filter(other => other !== context).forEach(other => other.doors.forEach(open => open({ name: port, onDisconnect: { addListener: end => ends.push(end) } })));
+                return { onDisconnect: { addListener() {} }, disconnect: () => ends.splice(0).forEach(end => end()) };
+            },
             sendMessage: message => new Promise(resolve => {
                 sent.push({ from: name, ...message });
                 contexts.filter(other => other !== context).forEach(other => other.listeners.forEach(listener => listener(message, {}, resolve)));
@@ -195,6 +202,47 @@ async function run() {
     await radio.player().fire('playing');
     await radio.player().pauseByKey({ hasEnded: true });
     assert.equal(other.seen().text, 'Станция не отвечает');
+    audio.ended = false;
+
+    // Voice input (DictationService.js) opens the microphone on any page, the popup too: the radio stands meanwhile.
+    {
+        const { window } = page;
+        Object.assign(window.navigator, {
+            permissions: { query: async () => ({ state: 'granted' }) },
+            mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [Object.assign(new window.EventTarget(), { stop() {} })] }) }
+        });
+        window.chrome.tabs = { getCurrent: async () => ({ id: 1 }) };
+        window.eval(read('src/shared/services/DictationService.js'));
+        window.DictationService.engine = { check: async () => 'ready', install: async () => true, listen: (track, lang, { onEnd }) => () => onEnd(null) };
+        const record = async () => {
+            const session = window.DictationService.start({ lang: 'ru', onState() {}, onText() {} });
+            await settle();
+            return session;
+        };
+        await (await record()).stop();
+        await settle();
+        assert.equal(audio.hasAttribute('src'), false, 'a radio that is off stays off');
+
+        other.press('radioPlayBtn');
+        await settle();
+        await radio.player().fire('playing');
+        const session = await record();
+        assert.equal(audio.hasAttribute('src'), false);
+        for (const one of [page, other]) assert.equal(one.seen().button, 'play');
+        session.stop();
+        await settle();
+        assert.equal(audio.hasAttribute('src'), true, 'and goes on after it');
+        assert.equal(audio.volume, radio.data.animeRadioSound.volume);
+
+        // Started by hand during a recording, it is not started once more.
+        const next = await record();
+        other.press('radioPlayBtn');
+        await settle();
+        const plays = radio.sent.filter(message => message.type === 'RADIO_PLAY').length;
+        next.stop();
+        await settle();
+        assert.equal(radio.sent.filter(message => message.type === 'RADIO_PLAY').length, plays);
+    }
     audio.ended = false;
 
     // Stopped, it is stopped everywhere. A page opened meanwhile shows what is true.

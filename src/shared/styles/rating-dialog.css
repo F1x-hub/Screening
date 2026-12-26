@@ -285,25 +285,83 @@
 .review-content { min-height: 0; overflow: hidden; }
 .review-content > :first-child { margin-top: 12px; }
 
+/* A text with voice input (DictationField.js): one frame around the text and a row with the microphone, so the
+   words never run under the button. */
+.dictation {
+    border: 1px solid var(--ui-color-border-field);
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-color-surface);
+    cursor: var(--cursor-text, text);
+}
+
+.dictation:hover:not(:focus-within) {
+    border-color: var(--ui-color-content-subtle);
+}
+
+.dictation:has(textarea:focus-visible) {
+    outline: 2px solid var(--ui-color-interactive);
+    outline-offset: -1px;
+}
+
+.dictation__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    padding: 0 4px 4px 12px;
+    scroll-margin-block-end: 12px;
+}
+
+.dictation__note {
+    flex: 1;
+    margin: 0;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.4;
+}
+
+.dictation__note.is-problem {
+    color: var(--ui-color-danger-text);
+}
+
+/* A long problem stands above its button instead of squeezing beside it. */
+.dictation__note.is-problem:has(+ .dictation__action:not([hidden])) {
+    flex-basis: auto;
+}
+
+.dictation__action {
+    flex: none;
+}
+
+/* The microphone is open: a ring goes out from the button. */
+.dictation__button[aria-pressed="true"] {
+    animation: dictation-ring 1600ms var(--motion-ease-out) infinite;
+}
+
+@keyframes dictation-ring {
+    from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-color-inverse) 45%, transparent); }
+    70%, to { box-shadow: 0 0 0 8px transparent; }
+}
+
+/* It grows with the text up to half of the window. */
 .review-textarea {
     display: block;
     width: 100%;
-    min-height: 96px;
-    padding: 10px 12px;
+    min-height: 60px;
+    max-height: 50vh;
+    padding: 10px 12px 4px;
     box-sizing: border-box;
-    background: var(--ui-color-surface);
-    border: 1px solid var(--ui-color-border-field);
+    border: 0;
     border-radius: var(--ui-control-radius);
+    outline: none;
+    background: none;
     color: var(--ui-color-content);
     font-family: inherit;
     font-size: var(--font-size-md);
     line-height: 1.5;
-    resize: vertical;
-}
-
-.review-textarea:focus-visible {
-    outline: 2px solid var(--ui-color-interactive);
-    outline-offset: -1px;
+    field-sizing: content;
+    resize: none;
 }
 
 .rating-dialog-overlay .char-counter {
@@ -345,7 +403,7 @@
 }
 
 .review-textarea--long {
-    min-height: 180px;
+    min-height: 144px;
     line-height: 1.55;
 }
 

@@ -320,6 +320,8 @@ class MovieDetailsManager {
         // The review to open or the rating to show, on the first visit only: «Back» has a place of its own.
         this.pendingReviewRatingId = this.leftView ? null : urlParams.get('reviewId');
         this.askedRatingId = this.leftView ? null : urlParams.get('ratingId');
+        // From a rating in the popup, where Chrome cannot ask for the microphone: the dialog goes on here.
+        this.isAskedToRate = !this.leftView && urlParams.get('rate') === '1';
         this.perf = window.MovieDetailsPerf || null;
         this.perf?.start({ movieId: urlParams.get('movieId') });
 
@@ -2277,6 +2279,10 @@ class MovieDetailsManager {
     /** Load user-scoped state after base MovieDetails content is visible. */
     async loadPersonalState(movieId) {
         if (!this.currentUser || !this.selectedMovie || String(this.selectedMovie.kinopoiskId) !== String(movieId)) return;
+        if (this.isAskedToRate) {
+            this.isAskedToRate = false;
+            this.showRatingModal(this.selectedMovie);
+        }
         const pageContext = this.capturePageContext(this.selectedMovie);
         const uid = this.currentUser.uid;
         const hydrationVersion = (this.personalHydrationVersion || 0) + 1;

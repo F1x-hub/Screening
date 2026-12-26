@@ -29,6 +29,8 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
   random picks.
 - Rate titles from 1 to 10, write reviews, edit personal ratings, and browse the
   community feed.
+- Dictate a comment or a review in Russian or English: Chrome recognises the speech
+  on the computer itself, and hesitations and filler words are taken out.
 - Manage Rated, Watching, Watchlist, Favorites, bookmarks, and custom collections.
 - Open rich movie and person pages with credits, seasons, episodes, trailers,
   collections, ratings, related titles, and awards and nominations from every

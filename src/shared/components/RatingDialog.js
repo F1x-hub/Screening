@@ -29,7 +29,8 @@
  * The dialog builds its own markup, keeps Tab inside itself, closes on Escape, the close
  * button, Cancel and a press on the backdrop, and returns focus to the element that opened it.
  * Styles: src/shared/styles/rating-dialog.css. Uses the global `i18n`, `Utils` and
- * `RatingConfig` when the page loads them; `remove()` needs `ConfirmDialog`.
+ * `RatingConfig` when the page loads them; `remove()` needs `ConfirmDialog`, and voice input in
+ * the two texts needs `DictationField`.
  */
 (function (global) {
 'use strict';
@@ -101,6 +102,7 @@ class RatingDialog {
         this.touched = { rating: false, comment: false, review: false };
         this.reading = null;
         this.writes = new Map(); // draft key → the film's latest write while it runs
+        this.dictation = {}; // the microphone of each text
         this.trigger = null;
         this.spoilerPopup = null;
         this.spoilerTarget = null;
@@ -199,6 +201,13 @@ class RatingDialog {
             save: $('#saveRatingBtn')
         };
         this.bindEvents();
+        if (global.DictationField) {
+            const options = { getLength: textLength, getPageUrl: () => this.getPageUrl() };
+            this.dictation = {
+                comment: new global.DictationField(this.elements.comment, { max: COMMENT_MAX, ...options }),
+                review: new global.DictationField(this.elements.review, { max: REVIEW_MAX, ...options })
+            };
+        }
         // The extension CSP blocks inline onerror.
         this.elements.poster.addEventListener('error', () => {
             this.elements.poster.hidden = true;
@@ -294,6 +303,17 @@ class RatingDialog {
         root.querySelectorAll('[data-rating-dialog-text]').forEach(element => {
             element.textContent = t(element.dataset.ratingDialogText);
         });
+        Object.values(this.dictation).forEach(dictation => dictation.applyTexts());
+    }
+
+    /** This film on its own page with the dialog open and the draft in it: there Chrome can ask for the microphone. */
+    getPageUrl() {
+        return chrome.runtime.getURL(`src/pages/movie-details/movie-details.html?movieId=${getMovieId(this.options.movie)}&rate=1`);
+    }
+
+    /** Ends voice input at once and keeps what it has heard. */
+    endDictation() {
+        Object.values(this.dictation).forEach(dictation => dictation.release());
     }
 
     /**
@@ -378,6 +398,7 @@ class RatingDialog {
             const field = this.elements[name];
             const wait = waiting && !this.touched[name] && known !== null && known?.[name] === undefined;
             field.readOnly = wait;
+            this.dictation[name]?.setAvailable(!wait);
             field.setAttribute('aria-busy', String(wait));
             field.placeholder = t(wait ? 'text_loading' : `${name}_placeholder`);
         }
@@ -486,6 +507,7 @@ class RatingDialog {
     /** «Удалить черновик»: back to the stored rating; the toast can bring the draft back. */
     deleteDraft() {
         const { key } = this;
+        this.endDictation();
         const draft = this.ownChanges();
         this.forgetDraft();
         this.touched = { rating: false, comment: false, review: false };
@@ -561,6 +583,7 @@ class RatingDialog {
 
     async submit() {
         if (!this.isOpen()) return;
+        this.endDictation();
         const request = this.buildRequest();
         if (!request) return;
         const reopen = this.reopener();
@@ -678,6 +701,7 @@ class RatingDialog {
     /** Closes without saving. A text stays as a draft, and the toast leads back to it. */
     close() {
         if (!this.isOpen()) return false;
+        this.endDictation();
         const reopen = this.reopener();
         const kept = this.keepDraft();
         this.hide();
@@ -687,6 +711,7 @@ class RatingDialog {
 
     hide() {
         this.reading = null;
+        this.endDictation();
         this.hideSpoilerPopup();
         this.root.style.display = 'none';
         const trigger = this.trigger;
@@ -712,7 +737,8 @@ class RatingDialog {
             event.preventDefault();
             // The page's own dialog stack must not also treat this key.
             event.stopPropagation();
-            this.close();
+            // The first press ends the recording only.
+            if (!Object.values(this.dictation).some(dictation => dictation.stop())) this.close();
             return;
         }
         if (event.key !== 'Tab') return;

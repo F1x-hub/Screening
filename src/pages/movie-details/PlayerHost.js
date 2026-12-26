@@ -163,6 +163,7 @@ class MovieDetailsPlayerHostMethods {
     setupPlayerMessageListener() {
         if (this.messageListenerSetup) return;
         document.addEventListener('fullscreenchange', () => this.publishPlayerPresentation());
+        document.addEventListener('dictation', ({ detail }) => this.holdFilm(detail.on));
         window.addEventListener('message', async (event) => {
             const providerMessage = this.watchRoomController?.handleProviderPlayerMessage(event);
             if (providerMessage?.handled) {
@@ -1394,6 +1395,25 @@ class MovieDetailsPlayerHostMethods {
             this.framePaused = !this.framePaused;
         }
         this.syncCinemaMiniPlayButton();
+    }
+
+    /** The microphone of a voice input (DictationService.js) must not hear the film: it stands for that time, then goes on. */
+    holdFilm(isDictating) {
+        const container = this.elements?.videoContainer;
+        const player = container?.querySelector('video:not(.ghost-video)')
+            || container?.querySelector('iframe[data-player-source-active="true"]') || container?.querySelector('iframe');
+        const isVideo = player?.tagName === 'VIDEO';
+        if (isDictating) {
+            // A frame that has not said it plays is paused all the same, but not started again.
+            this.heldPlayer = player && (isVideo ? !player.paused : this.framePaused === false) ? player : null;
+            if (player) void this.tryPauseVideo();
+            return;
+        }
+        const wasHeld = this.heldPlayer;
+        this.heldPlayer = null;
+        if (!wasHeld || wasHeld !== player) return;
+        if (isVideo) void player.play().catch(() => {});
+        else this.postToPlayerFrame(player, { type: 'PLAYER_START' });
     }
 
     async tryPauseVideo() {

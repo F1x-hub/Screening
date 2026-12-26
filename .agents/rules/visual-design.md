@@ -68,6 +68,20 @@ checklist; `npm run test:visual-design` enforces much of it.
   in localStorage) until their write has ended, a closed dialog and a failed write lead back to it
   from their toast, and a write cut off with its page is ended by the next one
   (`RatingService.finishSaves()`, started with the service). Add no second rating dialog.
+- **Voice input** of its two texts, three files before `RatingDialog.js` on each of its pages:
+  `services/DictationService.js` records and recognises (`DictationService.engine` is the
+  replaceable part), `services/DictationText.js` cleans by rules (`tests/dictationText.test.cjs`
+  holds the examples; run new rules over ordinary prose, they must not touch it) and
+  `components/DictationField.js` is the button and the row under the text. Always
+  `processLocally: true`: without it Chrome may send the voice to Google. Facts of Chrome 159:
+  `available()` says `downloadable` for an extension even when the language is there, and
+  `install()` then answers at once, offline too; `install()` needs a fresh press, so it runs before
+  the question about the microphone; `stop()` drops the words after the first finished sentence,
+  so the engine mutes the track, waits for the words to settle and keeps the rest itself; a popup
+  gets no question about the microphone, so its button opens `movie-details.html?movieId=…&rate=1`,
+  where the dialog opens with the draft. While the microphone is open, `document` has heard
+  `dictation` (`detail.on`; `PlayerHost.holdFilm()` pauses the film) and a `dictation` port keeps
+  the radio silent in `offscreen.js` until it is cut, by a closed popup too.
 - **Navigation bar** (`Navigation.js`, `navigation.css`): `.nav-container` is a grid of logo |
   sections | `.nav-end` (right side) with `minmax(max-content, 1fr) auto minmax(max-content, 1fr)`,
   so the sections sit in the page's middle while the sides allow it. The bar shows «Случайный» and

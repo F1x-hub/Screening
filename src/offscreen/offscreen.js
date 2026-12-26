@@ -98,6 +98,16 @@ audio.addEventListener('error', failStream);
 // Paused by a media key of the keyboard, or the station closed the stream.
 audio.addEventListener('pause', () => { if (audio.hasAttribute('src')) closeStream(audio.ended); });
 
+// A page that takes voice input (DictationService.js) stays connected while its microphone is open: the radio is silent until then.
+chrome.runtime.onConnect.addListener(port => {
+    if (port.name !== 'dictation' || !isRadioOn()) return;
+    closeStream();
+    port.onDisconnect.addListener(() => {
+        // The worker knows the station, which may have been changed meanwhile.
+        if (!isRadioOn()) chrome.runtime.sendMessage({ type: 'RADIO_PLAY', volume: audio.volume, isMuted: audio.muted }).catch(() => {});
+    });
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     // --- Kinopoisk Scraper Iframe Control ---
     if (message.target === 'offscreen-scraper') {
