@@ -39,6 +39,17 @@ jobs:
       - name: Install Chromium for browser regressions
         run: npx playwright install chromium
 
+      # tests/achievementRules.test.cjs checks the Firestore rules on the emulator,
+      # which needs Java 21. The CLI is pinned to the version of the deployment below.
+      - name: Use Java 21 for the Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install the Firebase CLI for the rules test
+        run: npm install --global firebase-tools@15.34.0
+
       - name: Run lint
         run: npm run lint
 
