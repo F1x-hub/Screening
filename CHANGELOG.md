@@ -4,15 +4,6 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
-
-### Fixes
-
-- The line over the list of Ratings says how many films there are («512 фильмов») instead of how many of them are loaded so far («Показано: 24 из 512»), which read like a limit. With a filter or a search it says how many are found: «Найдено: 8, ищем дальше…» while looking, «Пока найдено: 24» when the rest of the list is not looked through yet, and «Найдено: 37 из 512» at the end.
-
-</details>
-
 <details>
 <summary><strong>1.8.3</strong> — one design for every page, a rebuilt film page, faster loading, a player that keeps the viewer's place, voice input in reviews and a new Popcorn</summary>
 
@@ -131,6 +122,7 @@ keeps npm-compatible three-component semver metadata.
   - «Сначала старые» works. The database has no index for it, so the page showed an error; it now sorts the films itself.
   - A long list is drawn in portions while it is scrolled, and the mark «Рецензия» follows an edit made on the page.
   - Filters, orders and the search answer at once. A list that is here whole is no longer read from the database again: a choice among 508 films takes 14–42 ms and asks for nothing. A year that is not here yet takes 0.3 s and 10 requests instead of 5 s and 84 (test stand). Meanwhile the last cards stay, dimmed; the page used to say «ничего не найдено». The menus list the years and genres of all rated films instead of those loaded so far.
+  - The line over the list of Ratings says how many films there are («512 фильмов») instead of how many of them are loaded so far («Показано: 24 из 512»), which read like a limit. With a filter or a search it says how many are found: «Найдено: 8, ищем дальше…» while looking, «Пока найдено: 24» when the rest of the list is not looked through yet, and «Найдено: 37 из 512» at the end.
 - Calendar, News, the popup and Profile open with what this browser keeps for the account, before Firebase confirms the sign-in over the network. On a slow network (test stand, 180 ms latency) Calendar and News show their content after 0.15 s instead of 0.55 s and the popup after 0.11 s instead of 1 s. Profile used its copy only while it was younger than a day; now it does at any age, and the fresh data replaces it.
 - Profile, achievements, «Сеанс года», the popup and the movie quiz read the fields they draw instead of whole film documents (up to 110 KB each). Measured on the working database, compressed: one page of the popup is 3 KB instead of 171 KB, and the films of a profile with 271 ratings are about 1.2 MB on the first visit instead of about 5 MB. Later visits read none of them. On the test stand «Недавние оценки» stand after 1 s instead of 6 s and the activity after 2 s instead of more than 14 s.
 - Pages open faster when the extension has been idle. Every time Chrome woke the background script, it read the whole browser storage, and the opening page waited behind that read. With 15 MB kept, Home shows its cards after 0.2 s instead of 0.5 s, and the popup its list after 0.2 s instead of 0.4 s (test stand).
@@ -308,6 +300,7 @@ keeps npm-compatible three-component semver metadata.
 - `RatingsCacheService` holds only the popup's kept list (145 lines instead of 791). `RatingService.invalidateRatingsCache()` is the one place that drops what a changed rating makes stale, and the caches of average ratings are gone: the average comes with the film. `MovieCacheService.getLibraryFilms()` replaces `getBatchCachedMovies()`.
 - `ErrorDialog.js`, `WatchlistService.js` and `WatchingService.js`, the update page of an earlier version, which nothing opened and any site could reach, the answers `KinopoiskService` printed for every film, the counters of the bar that nothing filled, `MovieCard`'s `watchingProgress` option, the third tier of the TMDB list search and the patch of `navigateToPage` in Settings are removed.
 - 35 test files that no script started, three of them out of date, run in `npm test` now (`test:sources`, `test:services`), and `tests/testScripts.test.cjs` fails when a new one is left out.
+- The release workflow runs on Node 24: the tests of Bookmarks and other pages need `navigator.locks`, which Node 22 does not have.
 - The browser rig answers Firestore's REST reads from its emulator, and new tests cover the reads, the page states, reviews, «Назад», links, the catalogue, repaints, lists that close by themselves, presses, notices, the filters of Ratings, the radio and the kept place of the player. Its scenarios wait for animations that end, not for those tied to scrolling. Twelve test files outside `npm test` that had fallen behind the pages are brought up to date.
 - `TorrentEpisodes.js` reads seasons and episodes from the titles of releases and finds an episode's file, `MediaPlayerService.isSetUp()` is the one rule for «MediaPlayer is set up», and `PlayerLocale.episodeName()` names an episode in the player.
 - `ProgressService.isWatchedThrough()` and `isFilmOver()` replace the pages' own rules, `PlaybackController.getSelection()` carries the viewer's current place, and `savedPlace()` with `openTorrentWindow()` of the film page is the one way a linked episode or a torrent starts from it.
