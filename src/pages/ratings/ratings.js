@@ -2356,20 +2356,26 @@ class RatingsPageManager {
         this.searchTimeout = setTimeout(() => this.applyChoice(), 150);
     }
 
-    /** The line over the list and the loader at its end: how many films are shown, and whether more are looked for. */
+    /**
+     * The line over the list and the loader at its end. Without a filter the line is the number of all rated films,
+     * whatever part of them is loaded; with one, how many are found and whether more are looked for.
+     */
     updateResultsInfo() {
         const count = this.filteredMovies.length;
-        const total = this.hasEveryFilm() ? this.movies.length : this.allFilms.total;
+        const total = Math.max(count, this.hasEveryFilm() ? this.movies.length : this.allFilms.total);
         const isPending = this.isListPending();
         const isFiltered = this.hasClientFilters() || this.isAvgRatingFilterActive();
+        const isKnown = this.isListComplete() || this.allFilms.total > 0;
 
         let line;
-        if (this.isListComplete()) line = this.text('results.count', { count, total: Math.max(count, total) });
+        if (isFiltered && this.isListComplete()) line = this.text('results.count', { count, total });
         else if (isPending && this.needsFullList()) line = this.text('results.loading_all', { count: this.movies.length });
+        // The cards on the screen are of the choice before: their number is not what this one found.
+        else if (isFiltered && isPending) line = this.text('results.loading');
         else if (isFiltered && (this.isLoading || this.loadingMore)) line = this.text('results.searching', { count });
-        else if (!count && !this.retryBanner?.isConnected) line = this.text('results.loading');
-        else if (isFiltered || !total) line = this.text('results.shown', { count });
-        else line = this.text('results.count', { count, total: Math.max(count, total) });
+        else if (!count && !this.isListComplete() && !this.retryBanner?.isConnected) line = this.text('results.loading');
+        else if (isFiltered) line = this.text('results.found', { count });
+        else line = isKnown ? i18n.plural('ratings.results.total', total) : this.text('results.shown', { count });
 
         this.elements.resultsCount.textContent = line;
         this.elements.moreLoader.hidden = !this.loadingMore || isPending || !count;

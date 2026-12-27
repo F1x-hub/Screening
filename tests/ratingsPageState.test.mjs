@@ -415,7 +415,7 @@ function listWithBanners() {
 
     // Placeholders are filled in
     const page = createPage();
-    assert.equal(page.text('results.count', { count: 3, total: 8 }), 'Showing 3 of 8 movies');
+    assert.equal(page.text('results.count', { count: 3, total: 8 }), 'Found: 3 of 8');
     assert.equal(page.text('active_filters.rating', { from: '5.0', to: '9.0' }), 'Rating: 5.0 – 9.0');
 }
 

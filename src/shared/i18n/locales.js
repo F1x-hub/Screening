@@ -3552,9 +3552,11 @@ export const locales = {
             },
             results: {
                 loading: "Loading…",
-                count: "Showing {count} of {total} movies",
-                shown: "Showing {count} movies",
-                searching: "Showing {count}, still looking…",
+                total: { one: "{count} film", other: "{count} films" },
+                shown: "Shown: {count}",
+                searching: "Found: {count}, still looking…",
+                found: "Found so far: {count}",
+                count: "Found: {count} of {total}",
                 loading_all: "Loading all films: {count}…",
                 loading_more: "Loading more films"
             },
@@ -8488,9 +8490,11 @@ export const locales = {
             },
             results: {
                 loading: "Загрузка…",
-                count: "Показано: {count} из {total}",
+                total: { one: "{count} фильм", few: "{count} фильма", many: "{count} фильмов", other: "{count} фильма" },
                 shown: "Показано: {count}",
-                searching: "Показано: {count}, ищем дальше…",
+                searching: "Найдено: {count}, ищем дальше…",
+                found: "Пока найдено: {count}",
+                count: "Найдено: {count} из {total}",
                 loading_all: "Загружаем все фильмы: {count}…",
                 loading_more: "Загружаем ещё фильмы"
             },

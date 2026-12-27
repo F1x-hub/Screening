@@ -17,6 +17,9 @@
 - Until the chosen list is here (`isListPending`) the last one stays, dimmed (`.refreshable`), and
   «ничего не найдено» is said only about a complete list. After a failed part the page waits for
   «Повторить» (`canLoadMore`).
+- The line over the list (`updateResultsInfo`) is the number of all rated films while nothing is
+  filtered, never the loaded part. With a filter it is how many are found, «из {total}» only once the
+  whole list is looked through.
 - The filters are folded up to 640px and open above it, until the viewer folds or opens them
   (`ratingsFiltersCollapsed`); `showFilters()` sets both classes and `aria-expanded`. The markup
   has neither class, so the first frame is right at every width. The search is never folded.

@@ -4,6 +4,15 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Fixes
+
+- The line over the list of Ratings says how many films there are («512 фильмов») instead of how many of them are loaded so far («Показано: 24 из 512»), which read like a limit. With a filter or a search it says how many are found: «Найдено: 8, ищем дальше…» while looking, «Пока найдено: 24» when the rest of the list is not looked through yet, and «Найдено: 37 из 512» at the end.
+
+</details>
+
 <details>
 <summary><strong>1.8.3</strong> — one design for every page, a rebuilt film page, faster loading, a player that keeps the viewer's place, voice input in reviews and a new Popcorn</summary>
 

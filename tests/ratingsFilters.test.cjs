@@ -62,7 +62,8 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         nextPicture: () => new Promise(resolve => setTimeout(resolve)),
         i18n: {
             locales, currentLocale: 'ru', init: async () => {}, translatePage() {}, onLocaleChange() {}, formatRelativeTime: () => '',
-            get: key => key.split('.').reduce((node, part) => node?.[part], locales.ru) ?? key
+            get: key => key.split('.').reduce((node, part) => node?.[part], locales.ru) ?? key,
+            plural(key, count) { return this.get(`${key}.${new Intl.PluralRules('ru').select(count)}`).replace('{count}', count); }
         },
         MovieCardActions: class { bind() {} pending() {} }
     });
@@ -140,7 +141,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
     {
         const ratings = await openRatings();
         assert.deepEqual(ratings.limits(), [12]);
-        assert.equal(ratings.line(), 'Показано: 12 из 700');
+        assert.equal(ratings.line(), '700 фильмов', 'the number of all films, not of the loaded part');
         assert.equal(ratings.years().length, 21, 'years of films that are not loaded are offered too');
         assert.equal(ratings.years().at(-1), '1933');
 
@@ -148,7 +149,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         const answer = Promise.withResolvers();
         ratings.server.hold = answer.promise;
         await ratings.choose('yearFilter', '1933');
-        assert.equal(ratings.line(), 'Показано: 0, ищем дальше…');
+        assert.equal(ratings.line(), 'Найдено: 0, ищем дальше…');
         assert.deepEqual([ratings.isShown('loadingSection'), ratings.isShown('emptyState')], [true, false]);
         answer.resolve();
         ratings.server.hold = null;
@@ -156,7 +157,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         assert.deepEqual(ratings.titles(), [51]);
         assert.deepEqual(ratings.limits(), [100, 500, 500]);
         assert.equal(ratings.server.wholeReads, 1, 'the ratings of the large parts come in one read');
-        assert.equal(ratings.line(), 'Показано: 1 из 700');
+        assert.equal(ratings.line(), 'Найдено: 1 из 700');
         assert.deepEqual([ratings.isShown('loadingSection'), ratings.isShown('moviesGrid'), ratings.isBusy()], [false, true, false]);
 
         // Everything is here now: another choice asks for nothing.
@@ -164,7 +165,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         const genres = [...ratings.window.document.getElementById('genreFilter').options].map(option => option.textContent);
         assert.deepEqual(genres, ['Все жанры', 'Аниме', 'Драма', 'Мелодрама'], 'one genre in two spellings is one choice');
         await ratings.choose('genreFilter', 'Драма');
-        assert.equal(ratings.line(), 'Показано: 350 из 700', 'dramas alone, without the melodramas');
+        assert.equal(ratings.line(), 'Найдено: 350 из 700', 'dramas alone, without the melodramas');
         await ratings.choose('sortFilter', 'avg-rating-desc');
         await ratings.choose('sortFilter', 'title-asc');
         assert.equal(ratings.titles()[0], 2);
@@ -176,12 +177,21 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         ratings.window.close();
     }
 
+    // The window is full before the whole list is looked through: the number is not final, and the line says so.
+    {
+        const ratings = await openRatings();
+        await ratings.choose('genreFilter', 'Драма');
+        assert.equal(ratings.line(), `Пока найдено: ${ratings.page.filteredMovies.length}`);
+        assert.ok(ratings.page.movies.length < TOTAL);
+        ratings.window.close();
+    }
+
     // Nothing found, and the way back: the list is there again.
     {
         const ratings = await openRatings();
         await ratings.type('нет такого');
         assert.deepEqual([ratings.isShown('emptyState'), ratings.isShown('loadingSection'), ratings.titles().length], [true, false, 0]);
-        assert.equal(ratings.line(), 'Показано: 0 из 700');
+        assert.equal(ratings.line(), 'Найдено: 0 из 700');
         ratings.chips()[0].click();
         await settle();
         assert.deepEqual([ratings.isShown('emptyState'), ratings.isShown('moviesGrid'), ratings.titles().length > 0], [false, true, true]);
@@ -214,7 +224,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         assert.deepEqual(ratings.titles().slice(0, 3), [1, 2, 3]);
         assert.deepEqual([draws[0], new Set(draws).size, ratings.isBusy()], [700, 1, false]);
         assert.deepEqual(ratings.limits(), [500, 500]);
-        assert.equal(ratings.line(), 'Показано: 700 из 700');
+        assert.equal(ratings.line(), '700 фильмов');
         assert.equal(ratings.storage.ratings_cache_me.ratings[0].movie.name, 'Фильм 0001', 'the next visit starts in this order');
         ratings.window.close();
     }
@@ -260,7 +270,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         await ratings.choose('yearFilter', '1933');
         assert.equal(ratings.isShown('emptyState'), false, 'the films of the failed part may hold it');
         assert.equal(ratings.isShown('loadingSection'), false);
-        assert.equal(ratings.line(), 'Показано: 0');
+        assert.equal(ratings.line(), 'Пока найдено: 0');
         ratings.banner().click();
         await settle();
         assert.deepEqual(ratings.titles(), [51]);
@@ -277,7 +287,13 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
             await settle();
         };
         ratings.limits();
+        const answer = Promise.withResolvers();
+        ratings.server.hold = answer.promise;
         await range(9.5, 10);
+        assert.equal(ratings.line(), 'Загрузка…', 'the cards of the list before are not called found');
+        answer.resolve();
+        ratings.server.hold = null;
+        await settle();
         const [asked] = ratings.asked;
         assert.deepEqual([asked.minAvgRating, asked.sortBy, asked.limit], [9.5, 'avg', 12]);
         await ratings.choose('genreFilter', 'Драма');
@@ -286,7 +302,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         await range(9.8, 10);
         assert.ok(ratings.titles().length < count && ratings.titles().length > 0);
         assert.deepEqual(ratings.limits(), [], 'a part of a whole range is here');
-        assert.equal(ratings.line(), `Показано: ${ratings.titles().length} из 700`);
+        assert.equal(ratings.line(), `Найдено: ${ratings.titles().length} из 700`);
         await range(1, 10);
         assert.equal(ratings.limits().length > 0, true, 'a wider one is asked for');
         ratings.window.close();
@@ -309,7 +325,7 @@ async function openRatings({ filters, kept = {}, visitor = { uid: 'me' }, scan =
         assert.equal(ratings.line(), 'Показано: 12');
         assert.equal(ratings.years().length, 12);
         await ratings.choose('sortFilter', 'year-asc');
-        assert.equal(ratings.line(), 'Показано: 700 из 700');
+        assert.equal(ratings.line(), '700 фильмов');
         assert.equal(ratings.titles()[0], 51);
         ratings.window.close();
     }
