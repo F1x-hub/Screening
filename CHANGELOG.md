@@ -4,8 +4,8 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.8.3</strong> — one design for every page, a rebuilt film page, faster loading, a player that keeps the viewer's place, voice input in reviews and a new Popcorn</summary>
 
 ### Features
 
@@ -134,15 +134,15 @@ keeps npm-compatible three-component semver metadata.
 - The achievements open from the profile this browser keeps; without the internet the tab stayed under an endless loader. For the number of bookmarks they ask the database for a count instead of every record.
 - Tabs, views and filters of long lists answer at once. Bookmarks and News draw the rows that fit the window first and the rest right after, and touch only what changed. With a processor four times slower (test stand) a filter over 240 stories takes 0.2 s instead of 0.6–1.3 s, and a tab or a view of 279 bookmarks 0.1–0.2 s instead of 0.3–0.5 s.
 - Scores of Kinopoisk and IMDb on films this browser does not know yet come one by one, the cards on screen first. Titles were searched in groups of six, and one that Kinopoisk could not find held its group for up to 10 s: on the test stand half of the catalogue's cards had their score after 10 s and now have it after 1–1.4 s.
-- Online Salvo no longer loses turns at random. The record of a turn separates a held key from its length with an «x», which is also the number 33 in base 36, so a key held for 33 ticks or a jump to the left made the server refuse the rest of the turn; about every fifth was lost. The rules of the `zalp` Cloud Function have the same correction, and it works in games once that function is deployed.
+- Online Salvo no longer loses turns at random. The record of a turn separates a held key from its length with an «x», which is also the number 33 in base 36, so a key held for 33 ticks or a jump to the left made the server refuse the rest of the turn; about every fifth was lost. The rules of the `zalp` Cloud Function have the same correction.
 - Online Salvo goes on while its tab is hidden. Browsers draw nothing there, so your turn waited for your return without a word and was lost.
   - The turn begins at once with a sound and «● Ваш ход» in the tab's title, and calls again 25 seconds before its end. A shot fired just before leaving flies to its end and counts, and what the others did meanwhile is caught up with on the return.
   - The timer shows how long the server still waits; it promised 45 seconds with less left. «Ваш ход пропущен» warns that the battle goes on without you after the second one; it blamed the connection.
   - «Сдаться» asks first. The creator of a room is called when somebody comes in.
-  - A room whose creator has closed the page passes to the next player after four minutes, and an empty one leaves the list; its guests used to wait for good. This too works once the `zalp` function is deployed.
+  - A room whose creator has closed the page passes to the next player after four minutes, and an empty one leaves the list; its guests used to wait for good.
 - A challenge to chess or Battleship shows on the games' own pages as well: playing against the computer hid it. A notice leaves when the challenge is taken back or the move was made in another tab.
 - Chess: a move leaves for the server while its piece is still flying, and an older position no longer comes back over it. Giving up during the bot's move counted the defeat twice, an answer to a position already taken back could be played, and a move made after the flag fell stayed on the board.
-- Security: the secret of the Telegram bot that announces screenings is no longer in the extension. Announcements go through the new admin-only `screeningAnnounce` Cloud Function, which keeps the secret in Secret Manager, and the window names the reason when the bot refuses. It works once the function is deployed with a new `ANNOUNCE_BOT_SECRET` and the bot's `API_SECRET` on Vercel is changed to the same value.
+- Security: the secret of the Telegram bot that announces screenings is no longer in the extension. Announcements go through the new admin-only `screeningAnnounce` Cloud Function, which keeps the secret in Secret Manager, and the window names the reason when the bot refuses. The bot's `API_SECRET` on Vercel has to hold the same value as `ANNOUNCE_BOT_SECRET`.
 - The admin panel works over all accounts and answers in place.
   - «Одобрить выбранные» works; it called a function that did not exist. A decision about accounts changes the queue, the list and the counters at once and offers «Отменить». A deleted account leaves the requests, the ratings and this browser's copies too.
   - The search and the tabs of «Пользователи», and the search of the page's head, find every account; they saw only the open page of the list. Lists say when they were really read, and «Обновить» no longer reports success after a failure.
