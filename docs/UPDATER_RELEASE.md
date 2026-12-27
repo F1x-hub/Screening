@@ -138,7 +138,8 @@ To publish a version:
    the locked version as `MovieListSetup.exe`, and signs the immutable release
    metadata.
    The workflow uses Node 24, because the tests need `navigator.locks`, which Node 22
-   lacks, and installs Java 21 and the Firebase CLI for the test of the Firestore rules.
+   lacks, and installs Java 21 and the Firebase CLI for the test of the Firestore rules
+   and the packages of `functions/` for the tests of Cloud Functions.
    The workflow installs Chromium before browser regressions and builds the
    GitHub release description from that exact version's `CHANGELOG.md` block
    with `scripts/create-release-notes.cjs`; it preserves the project's headings
