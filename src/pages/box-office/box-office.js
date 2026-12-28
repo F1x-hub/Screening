@@ -1,142 +1,203 @@
 import { i18n } from '../../shared/i18n/I18n.js';
+import { countryCode } from '../../shared/data/countries.js';
 import { intl } from '../../shared/utils/intl.js';
 import { repaint } from '../../shared/utils/repaint.js';
 
 /**
- * «Прокат»: The Numbers charts in four tabs. BoxOfficeService reads and caches the pages
- * and matches films to TMDB; this file only draws. Every number on screen comes from
- * The Numbers; nothing is estimated here except the genre and year totals, which are sums
- * of the yearly top 100 and are labelled so.
+ * «Прокат»: a weekend, a year and the all-time records. BoxOfficeService reads and keeps The
+ * Numbers' pages and matches films to TMDB; this file only draws. Every sum on screen is The
+ * Numbers' own or a sum of its rows.
+ *
+ * The site closes itself to an address that reads much, so a page is asked for only when the
+ * open tab shows it: a film's own page once the film is chosen, a year's tables once it is.
  */
 
 const service = new BoxOfficeService({
-    tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null
+    tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null,
+    gapMs: 1500
 });
 
 const CURRENT_YEAR = new Date().getFullYear();
-const YEARS_SHOWN = 12;
-const WEEKEND_ROWS = 20;
+const TABS = ['now', 'years', 'records'];
+const WEEKENDS = 8;
+const TOP = 10;
+const YEARS = 12;
+const MAP_FILMS = 20;
 const RECORDS_STEP = 25;
+const RACE_FILMS = 5;
+/** The map is laid out for this box; its tiles are placed in per cent, so any width will do. */
+const MAP = { width: 1248, height: 640 };
+const LOADING = Symbol('loading');
 
 const state = {
     tab: 'now',
-    weekend: null,
-    weekendError: null,
-    previousWeekend: null,
-    showAllWeekend: false,
-    recordsScope: 'world',
-    records: { world: null, domestic: null },
-    // Per scope: «Мир» failing says nothing about «США и Канада».
-    recordsErrors: { world: null, domestic: null },
-    recordsLoading: new Set(),
-    recordsShown: RECORDS_STEP,
-    genreYear: CURRENT_YEAR,
-    genre: null,
-    // «Мир» or «США и Канада» on the genre and year tabs.
-    market: 'world',
-    years: new Map(),
-    yearErrors: new Set(),
-    worldYears: new Map(),
-    worldYearErrors: new Set(),
-    // A weekend film's totals from its own page, by slug; null when that page failed.
-    filmTotals: new Map(),
-    selectedYear: CURRENT_YEAR,
-    // Chosen by hand; until then an empty running year gives way to the last whole one.
+    /** The newest chart: { data, fetchedAt, stale }. */
+    latest: null,
+    /** Past charts by date: a chart, LOADING, or null when it did not come. */
+    weekends: new Map(),
+    date: null,
+    film: null,
+    /** On a narrow window the film's card opens under its row, and only when asked. */
+    isFilmOpen: false,
+    showAll: false,
+    race: null,
+    /** Films' own pages by slug, and the years' tables this browser had already. */
+    films: new Map(),
+    keptYears: new Map(),
+    year: CURRENT_YEAR,
+    // Chosen by hand; until then a year without films yet gives way to the last whole one.
     yearChosen: false,
-    genreShowAll: false,
-    yearShowAll: false,
-    yearDistributor: null,
+    genre: null,
+    showYearList: false,
+    worldYears: new Map(),
+    usYears: new Map(),
+    scope: 'world',
+    records: new Map(),
+    recordsShown: RECORDS_STEP,
+    seen: 'all',
+    /** Normalized title → the user's marks of films with it; null for a guest. */
+    marks: null,
+    errors: new Map(),
     matches: {},
-    // Films TMDB has answered for (a match or none); before that a world genre is unknown.
+    // Films TMDB has answered for (a match or none); before that a genre is unknown.
     matchAnswered: new Set(),
     stale: new Set(),
     // ?film=<The Numbers slug>: the film a link opened this page for (Home, the film page).
     marked: new URLSearchParams(location.search).get('film'),
     markShown: { now: false, records: false },
     markScrolled: false,
-    // Measured widths of the bar charts, so one SVG unit is one CSS pixel and labels keep their size.
-    chartWidths: {}
+    raceWidth: 1200
 };
 
 /** The choices «Back» from a film returns to; the tab is in the address. */
-const KEPT_CHOICES = ['showAllWeekend', 'recordsScope', 'recordsShown', 'market', 'genre', 'genreYear', 'genreShowAll',
-    'selectedYear', 'yearChosen', 'yearDistributor', 'yearShowAll'];
-
-/** A table row: keyed by the film so a repaint updates it in place, marked when a link asked for it. */
-const rowAttrs = film => ` data-key="${escapeHtml(film.slug || '')}"${state.marked && film.slug === state.marked ? ' class="bo-row--marked"' : ''}`;
+const KEPT_CHOICES = ['date', 'film', 'isFilmOpen', 'showAll', 'race', 'year', 'yearChosen', 'genre', 'showYearList', 'scope', 'recordsShown', 'seen'];
 
 const panels = {
     now: document.getElementById('boPanelNow'),
-    records: document.getElementById('boPanelRecords'),
-    genres: document.getElementById('boPanelGenres'),
-    years: document.getElementById('boPanelYears')
+    years: document.getElementById('boPanelYears'),
+    records: document.getElementById('boPanelRecords')
 };
+const narrow = window.matchMedia('(max-width: 1024px)');
 
-// ----- formatting -----
+// ----- words and numbers -----
 
-function t(key, vars = {}) {
-    return Object.entries(vars).reduce(
-        (text, [name, value]) => text.replaceAll(`{${name}}`, value),
-        i18n.get(`box_office.${key}`)
-    );
-}
-
+const t = (key, values) => i18n.get(`box_office.${key}`, values);
+const plural = (key, count) => i18n.plural(`box_office.${key}`, count);
 const escapeHtml = value => Utils.escapeHtml(value);
-
 const localeTag = () => (i18n.currentLocale === 'ru' ? 'ru-RU' : 'en-US');
+const sum = (list, key) => list.reduce((total, item) => total + (item[key] || 0), 0);
 
-function number(value, digits = 0) {
-    return intl('NumberFormat', localeTag(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+/** A sentence whose values stand out; the text and the values are both escaped. */
+const say = (key, values) => escapeHtml(t(key)).replace(/\{(\w+)\}/g, (name, field) => {
+    const value = values[field];
+    if (value === undefined) return name;
+    return field === 'film' || field === 'percent' || field === 'times' ? escapeHtml(value) : `<b>${escapeHtml(value)}</b>`;
+});
+
+function number(value, digits = 0, least = digits) {
+    return intl('NumberFormat', localeTag(), { minimumFractionDigits: least, maximumFractionDigits: digits }).format(value);
 }
 
-/** $119,3 млн / $2,94 млрд / $29 696. */
+/** $118 млн, $39,3 млн, $1,55 млрд, $29 696. */
 function money(value) {
-    if (value === null || value === undefined || !Number.isFinite(value)) return '—';
-    const abs = Math.abs(value);
-    if (abs >= 1e9) return `$${number(value / 1e9, 2)} ${t('billion')}`;
-    if (abs >= 1e6) return `$${number(value / 1e6, 1)} ${t('million')}`;
+    if (!Number.isFinite(value)) return '—';
+    if (value >= 1e9) return `$${number(value / 1e9, 2)}\u00a0${t('billion')}`;
+    if (value >= 999_500) return `$${number(value / 1e6, value >= 99.95e6 ? 0 : 1, 0)}\u00a0${t('million')}`;
     return `$${number(value)}`;
 }
 
-function formatTime(timestamp) {
-    return intl('DateTimeFormat', localeTag(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp));
+/** «в 3,9 раза», «в 31 раз». */
+const times = ratio => plural('times', ratio < 10 ? Math.round(ratio * 10) / 10 : Math.round(ratio));
+
+const day = date => new Date(`${date}T00:00:00Z`);
+const dayName = (date, month = 'long') => i18n.formatDate(date, { year: 'never', month });
+
+/** «25–27 декабря»: the Friday to Sunday of a chart. */
+function weekendName(date) {
+    const end = new Date(day(date).getTime() + 2 * 24 * 60 * 60 * 1000);
+    return intl('DateTimeFormat', localeTag(), { day: 'numeric', month: 'long', timeZone: 'UTC' }).formatRange(day(date), end);
 }
 
 function genreName(genre) {
     const key = String(genre || 'Other').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, '');
-    const name = i18n.get(`box_office.genres.${key}`);
+    const name = t(`genres.${key}`);
     return name.startsWith('box_office.') ? genre : name;
 }
 
-function icon(name) {
-    return (typeof Icons !== 'undefined' && Icons[name]) || '';
-}
+const icon = name => (typeof Icons !== 'undefined' && Icons[name]) || '';
 
 // ----- films -----
 
-const filmUrl = (film, match) => BoxOfficeService.filmPageUrl(film, match);
+const matchOf = film => state.matches[film.slug] || null;
+/** Some slugs have no year; TMDB's stands in. */
+const yearOf = film => film.year || matchOf(film)?.year || null;
+const titleOf = film => (i18n.currentLocale === 'ru' && matchOf(film)?.title) || film.title;
 
-/**
- * A film's poster and names. With a TMDB match it links to the film page and shows the
- * Russian title over The Numbers' English one; without, it shows the English title only.
- */
-function filmCell(film, extra = '') {
-    const match = state.matches[film.slug] || null;
-    const localTitle = i18n.currentLocale === 'ru' && match?.title ? match.title : film.title;
-    const subParts = [];
-    if (localTitle !== film.title) subParts.push(film.title);
-    if (extra) subParts.push(extra);
-    const poster = match?.posterPath && `https://image.tmdb.org/t/p/w92${match.posterPath}`;
-    const body = `${Utils.posterHtml(poster, 32, 'bo-poster')}<span class="bo-film__names"><span class="bo-film__title" title="${escapeHtml(localTitle)}">${escapeHtml(localTitle)}</span>${subParts.length ? `<span class="bo-film__sub">${escapeHtml(subParts.join(' · '))}</span>` : ''}</span>`;
-    return match
-        ? `<a class="bo-film" href="${escapeHtml(filmUrl(film, match))}">${body}</a>`
-        : `<div class="bo-film">${body}</div>`;
+function poster(film, width, className = 'bo-poster') {
+    const path = matchOf(film)?.posterPath;
+    return Utils.posterHtml(path && `https://image.tmdb.org/t/p/original${path}`, width, className);
+}
+
+const filmHref = film => (matchOf(film) ? BoxOfficeService.filmPageUrl(film, matchOf(film)) : '');
+
+/** A film's name, a link to its page over the whole row once TMDB knows the film. */
+function filmLink(film) {
+    const title = escapeHtml(titleOf(film));
+    const href = filmHref(film);
+    return href ? `<a class="bo-name bo-name--link" href="${escapeHtml(href)}" title="${title}">${title}</a>` : `<span class="bo-name" title="${title}">${title}</span>`;
 }
 
 /*
- * Background answers (pages, TMDB matches) repaint the open tab once per frame. A repaint
- * replaces the panel's markup, and a button replaced between mousedown and mouseup loses
- * its click, so none happens while a pointer is down; it runs on release instead.
+ * The user's own marks. The charts know no Kinopoisk ids and a kept rating knows only that
+ * one, so films meet by title and year in the bookmarks, which hold both.
+ */
+async function loadMarks() {
+    const uid = await window.firebaseManager?.savedUserId?.();
+    if (!uid) return;
+    const ratings = new RatingService(window.firebaseManager);
+    const [bookmarks, kept] = await Promise.all([FavoriteService.readCopy('bookmarks', uid), ratings.readKeptRatings(uid)]);
+    if (!bookmarks) return;
+    const scores = ratings.scoresOf(kept?.ratings || []);
+    const marks = new Map();
+    for (const item of bookmarks.items) {
+        const mark = { year: Number(item.releaseYear) || null, status: item.status, score: scores.get(String(Number(item.movieId))) || 0 };
+        const titles = [item.movieTitle, item.movieTitleRu, item.movieTitleOriginal].map(title => BoxOfficeService.normalizeTitle(title));
+        for (const title of new Set(titles.filter(Boolean))) marks.set(title, [...(marks.get(title) || []), mark]);
+    }
+    state.marks = marks;
+    scheduleRepaint();
+}
+
+function markOf(film) {
+    if (!state.marks) return null;
+    const match = matchOf(film);
+    const year = yearOf(film);
+    const titles = [film.searchTitle, film.title, match?.title, match?.originalTitle].map(title => BoxOfficeService.normalizeTitle(title));
+    for (const title of titles) {
+        const mark = title && state.marks.get(title)?.find(item => item.year && year && Math.abs(item.year - year) <= 1);
+        if (mark) return mark;
+    }
+    return null;
+}
+
+const isSeen = film => {
+    const mark = markOf(film);
+    return Boolean(mark && (mark.score || mark.status === 'watched'));
+};
+
+function markHtml(film) {
+    const mark = markOf(film);
+    if (!mark) return '';
+    const [label, body] = mark.score ? [t('mark_score', { score: mark.score }), `${icon('STAR')}${mark.score}`]
+        : mark.status === 'watched' ? [t('mark_watched'), icon('CHECK')]
+            : [t(mark.status === 'watching' ? 'mark_watching' : 'mark_plan'), icon('BOOKMARK_FILLED')];
+    return `<span class="bo-mark" title="${escapeHtml(label)}"><span class="sr-only">${escapeHtml(label)}</span><span aria-hidden="true">${body}</span></span>`;
+}
+
+/*
+ * Background answers (pages, TMDB matches) repaint the open tab once per frame. A button
+ * moved between mousedown and mouseup loses its click, so none happens while a pointer is
+ * down; it runs on release instead.
  */
 let repaintFrame = 0;
 let pointerDown = false;
@@ -162,10 +223,7 @@ function holdRepaintsWhilePressed() {
     document.addEventListener('pointercancel', release, true);
 }
 
-/**
- * Matches films to TMDB; each answer repaints the open tab once per frame. Rows on screen
- * go `first`; genre lookups for a world year wait behind them in the service's one queue.
- */
+/** Matches films to TMDB. Rows on screen go `first`; genre lookups wait behind them. */
 function matchFilms(films, { first = true } = {}) {
     const wanted = films.filter(film => film?.slug && !(film.slug in state.matches));
     if (!wanted.length) return;
@@ -184,82 +242,7 @@ function matchFilms(films, { first = true } = {}) {
     });
 }
 
-/**
- * What the TMDB cache already knows about these films, without a search: years the page
- * does not show use it for their genres, and a film not in the cache stays unknown.
- */
-const cacheAsked = new Set();
-function knownMatches(films) {
-    const wanted = films.filter(film => film?.slug && !(film.slug in state.matches) && !cacheAsked.has(film.slug));
-    if (!wanted.length) return;
-    wanted.forEach(film => cacheAsked.add(film.slug));
-    let heard = false;
-    service.matchFilms(wanted, {
-        search: false,
-        onKnown: (slug, match) => {
-            if (state.matchAnswered.has(slug)) return;
-            state.matches[slug] = match;
-            state.matchAnswered.add(slug);
-            heard = true;
-        }
-    }).catch(() => ({})).then(() => { if (heard) scheduleRepaint(); });
-}
-
-// ----- shared pieces -----
-
-function skeleton(rows = 6) {
-    return `<div class="bo-skeleton" role="status" aria-label="${escapeHtml(t('loading'))}">${'<i></i>'.repeat(rows)}</div>`;
-}
-
-/** The shared page states (components.css); inside a card they keep the card's padding. */
-function errorState(retryAction) {
-    return `<div class="bo-card__state"><div class="error-state" role="alert">
-        <div class="error-state-icon" aria-hidden="true">${icon('WARNING')}</div>
-        <h2 class="error-state-title">${escapeHtml(t('error_title'))}</h2>
-        <p class="error-state-text">${escapeHtml(t('error_text'))}</p>
-        <button type="button" class="btn btn-primary error-state-btn" data-action="${retryAction}" data-retry>${escapeHtml(t('retry'))}</button>
-    </div></div>`;
-}
-
-/** The Numbers answered, but with no films (a chart not published yet, a page that changed). */
-function emptyState() {
-    return `<div class="bo-card__state"><div class="empty-state" role="status">
-        <div class="empty-state-icon" aria-hidden="true">${icon('CHART_BARS')}</div>
-        <h2 class="empty-state-title">${escapeHtml(t('empty_title'))}</h2>
-        <p class="empty-state-text">${escapeHtml(t('empty_text'))}</p>
-    </div></div>`;
-}
-
-/**
- * A scrollable table, named by its card's heading for assistive technology. Long tables
- * scroll inside their own box so the header row can stay in view.
- */
-function tableWrap(id, caption, head, body, rowCount) {
-    return `<div class="bo-table-wrap${rowCount > 25 ? ' bo-table-wrap--tall' : ''}" role="region" tabindex="0" aria-labelledby="${id}">
-        <table class="bo-table"><caption class="bo-sr" id="${id}">${escapeHtml(caption)}</caption>
-            <thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
-}
-
-function rank(value, top) {
-    return `<span class="bo-rank${top ? ' bo-rank--top' : ''}">${value ?? '–'}</span>`;
-}
-
-function movement(film) {
-    if (film.isNew) return `<span class="tag tag--outline">${escapeHtml(t('new_badge'))}</span>`;
-    if (!film.previousRank || !film.rank || film.previousRank === film.rank) return '';
-    const up = film.previousRank > film.rank;
-    const steps = Math.abs(film.previousRank - film.rank);
-    const label = t(up ? 'moved_up' : 'moved_down', { n: steps });
-    return `<span class="bo-move ${up ? 'bo-up' : 'bo-down'}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${up ? '▲' : '▼'} ${steps}</span>`;
-}
-
-function change(value, digits = 0) {
-    if (value === null || value === undefined) return '<span class="bo-muted">—</span>';
-    const shown = number(Math.abs(value), digits);
-    if (Number(Math.abs(value).toFixed(digits)) === 0) return `<span class="bo-muted">${shown}%</span>`;
-    const up = value > 0;
-    return `<span class="${up ? 'bo-up' : 'bo-down'}">${up ? '▲' : '▼'} ${shown}%</span>`;
-}
+// ----- loading -----
 
 function markStale(key, result) {
     if (result?.stale) state.stale.add(key);
@@ -268,719 +251,602 @@ function markStale(key, result) {
 }
 
 function showUpdated(timestamp) {
-    const element = document.getElementById('boUpdated');
-    element.textContent = timestamp ? `${t('updated')} ${formatTime(timestamp)}` : '';
+    document.getElementById('boUpdated').textContent = timestamp ? `${t('updated')} ${intl('DateTimeFormat', localeTag(), {
+        day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'
+    }).format(new Date(timestamp))}` : '';
 }
 
-// ----- «Сейчас в прокате» -----
+const waiting = new Set();
 
-async function loadWeekend(force = false) {
-    state.weekendError = null;
+/** Asks for something once: not while it loads, nor after it failed until «Повторить» (`force`). */
+async function ask(key, load, keep, force = false) {
+    if (waiting.has(key) || (state.errors.has(key) && !force)) return;
+    waiting.add(key);
+    state.errors.delete(key);
     try {
-        const result = await service.getWeekend({ force });
-        state.weekend = result;
-        markStale('weekend', result);
-        if (result.data.previousPath) {
-            service.getWeekendAt(result.data.previousPath)
-                .then(previous => { state.previousWeekend = previous; scheduleRepaint(); })
-                .catch(() => {});
-        }
+        const result = await load({ force });
+        keep(result);
+        markStale(key, result);
     } catch (error) {
-        state.weekendError = error;
+        state.errors.set(key, error);
     }
-    render();
+    waiting.delete(key);
+    scheduleRepaint();
 }
 
-function renderNow() {
-    if (state.weekendError) return errorState('retry-weekend');
-    if (!state.weekend) return skeleton();
-    const { data, fetchedAt } = state.weekend;
-    showUpdated(fetchedAt);
-    const films = data.films || [];
-    if (!films.length) return `<div class="bo-card">${emptyState()}</div>`;
-    const leader = films[0];
-    const previousTotal = state.previousWeekend?.data?.total;
-    const delta = previousTotal ? Math.round((data.total - previousTotal) / previousTotal * 100) : null;
-    if (state.marked && !state.markShown.now) {
-        state.markShown.now = true;
-        if (films.findIndex(film => film.slug === state.marked) >= WEEKEND_ROWS) state.showAllWeekend = true;
+function askWeekend(force) {
+    if (state.latest && !force) return;
+    void ask('weekend', options => service.getWeekend(options), result => {
+        state.latest = result;
+        void loadPastWeekends(result.data.date);
+    }, force);
+}
+
+/** The weekends before: those this browser keeps at once, the rest one after another. */
+async function loadPastWeekends(latest) {
+    if (!latest) return;
+    const dates = Array.from({ length: WEEKENDS - 1 }, (_, index) => BoxOfficeService.weekendBefore(latest, index + 1));
+    const kept = await service.keptWeekends().catch(() => ({}));
+    dates.forEach(date => { if (!state.weekends.get(date)?.films) state.weekends.set(date, kept[date] || LOADING); });
+    scheduleRepaint();
+    for (const date of dates) {
+        const chart = await service.getPastWeekend(date).catch(() => null);
+        state.weekends.set(date, chart || kept[date] || null);
+        scheduleRepaint();
     }
-    const shown = state.showAllWeekend ? films : films.slice(0, WEEKEND_ROWS);
-    matchFilms(shown);
-    const worldTotal = weekendWorldTotals(shown);
+}
 
-    const kpis = `<div class="bo-kpis">
-        <div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(t('kpi_total'))}</div>
-            <div class="bo-kpi__value">${escapeHtml(money(data.total))}</div>
-            <div class="bo-kpi__note">${delta === null ? escapeHtml(t('weekend_of', { date: i18n.formatDate(data.date) })) : `${change(delta)} ${escapeHtml(t('kpi_vs_prev'))}`}</div></div>
-        <div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(t('kpi_leader'))}</div>
-            <div class="bo-kpi__value bo-kpi__value--film" title="${escapeHtml(leaderTitle(leader))}">${escapeHtml(leaderTitle(leader))}</div>
-            <div class="bo-kpi__note">${escapeHtml(t('kpi_leader_note', { gross: money(leader?.gross), theaters: number(leader?.theaters || 0) }))}</div></div>
-        <div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(t('kpi_new'))}</div>
-            <div class="bo-kpi__value">${number(films.filter(film => film.isNew).length)}</div>
-            <div class="bo-kpi__note">${escapeHtml(t('kpi_new_note'))}</div></div>
-        <div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(t('kpi_films'))}</div>
-            <div class="bo-kpi__value">${number(data.reporting)}</div>
-            <div class="bo-kpi__note">${escapeHtml(t('kpi_films_note'))}</div></div>
-    </div>`;
+function askFilm(film, force) {
+    if (state.films.has(film.slug) && !force) return;
+    void ask(`film_${film.slug}`, options => service.getFilm(film.slug, options), ({ data }) => state.films.set(film.slug, data), force);
+    if (film.year && !state.keptYears.has(film.year)) {
+        state.keptYears.set(film.year, null);
+        void service.keptWorldYear(film.year).then(films => {
+            state.keptYears.set(film.year, films);
+            scheduleRepaint();
+        }).catch(() => {});
+    }
+}
 
-    const rows = shown.map((film, index) => `<tr${rowAttrs(film)}>
-        <td class="bo-l"><span class="bo-rankcell">${rank(film.rank, index < 3)}${movement(film)}</span></td>
-        <td class="bo-l">${filmCell(film)}</td>
-        <td class="bo-strong">${escapeHtml(money(film.gross))}${film.estimate ? `<span class="bo-estimate">${escapeHtml(t('estimate'))}</span>` : ''}</td>
-        <td>${change(film.change)}</td>
-        <td>${film.theaters === null ? '—' : number(film.theaters)}</td>
-        <td>${escapeHtml(money(film.average))}</td>
-        <td>${escapeHtml(money(film.total))}</td>
-        <td class="bo-strong">${worldTotal(film)}</td>
-        <td>${film.days ?? '—'}</td>
-    </tr>`).join('');
+function askYear(year, force) {
+    if (!state.worldYears.has(year) || force) {
+        void ask(`world_${year}`, options => service.getWorldYear(year, options), result => state.worldYears.set(year, result), force);
+    }
+    if (!state.usYears.has(year) || force) {
+        void ask(`us_${year}`, options => service.getYear(year, options), result => state.usYears.set(year, result), force);
+    }
+}
 
-    return `${kpis}
-    <div class="bo-card">
-        <div class="bo-card__head"><h2>${escapeHtml(t('chart_title'))}</h2>
-            <span class="bo-card__note">${escapeHtml(t('weekend_of', { date: i18n.formatDate(data.date) }))} · ${escapeHtml(t('chart_note'))}</span></div>
-        ${tableWrap('boCaptionNow', `${t('chart_title')}, ${t('weekend_of', { date: i18n.formatDate(data.date) })}`,
-        `<th class="bo-l" scope="col">${escapeHtml(t('col_rank'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_film'))}</th>
-                <th scope="col">${escapeHtml(t('col_weekend'))}</th><th scope="col">${escapeHtml(t('col_change'))}</th>
-                <th scope="col">${escapeHtml(t('col_theaters'))}</th><th scope="col">${escapeHtml(t('col_average'))}</th>
-                <th scope="col">${escapeHtml(t('col_total'))}</th><th scope="col">${escapeHtml(t('col_total_world'))}</th><th scope="col">${escapeHtml(t('col_days'))}</th>`,
-        rows, shown.length)}
-        ${films.length > WEEKEND_ROWS ? `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="toggle-weekend" aria-expanded="${state.showAllWeekend}">${escapeHtml(state.showAllWeekend ? t('show_less') : t('show_all_films', { count: films.length }))}</button></div>` : ''}
+/** The sum of a year's hundred films: from its table when it is here, else the one known by heart. */
+function yearTotal(year) {
+    const films = state.worldYears.get(year)?.data;
+    return films ? sum(films, 'worldwide') : BoxOfficeService.YEAR_TOTALS[year] || null;
+}
+
+function askRecords(scope, force) {
+    if (state.records.has(scope) && !force) return;
+    void ask(`records_${scope}`, options => service.getRecords(scope, options), result => state.records.set(scope, result), force);
+}
+
+// ----- shared pieces -----
+
+const skeleton = (rows = 6) => `<div class="bo-skeleton" role="status" aria-label="${escapeHtml(t('loading'))}">${'<i></i>'.repeat(rows)}</div>`;
+
+/** The shared page states (components.css). */
+function errorState(key) {
+    const isBlocked = /BLOCKED|HTTP_(?:401|403|429)/.test(state.errors.get(key)?.message);
+    return `<div class="panel"><div class="error-state" role="alert">
+        <div class="error-state-icon" aria-hidden="true">${icon('WARNING')}</div>
+        <h2 class="error-state-title">${escapeHtml(t('error_title'))}</h2>
+        <p class="error-state-text">${escapeHtml(t(isBlocked ? 'error_blocked' : 'error_text'))}</p>
+        <button type="button" class="btn btn-primary error-state-btn" data-action="retry">${escapeHtml(t('retry'))}</button>
+    </div></div>`;
+}
+
+function emptyState(title = t('empty_title'), text = t('empty_text')) {
+    return `<div class="empty-state" role="status">
+        <div class="empty-state-icon" aria-hidden="true">${icon('CHART_BARS')}</div>
+        <h2 class="empty-state-title">${escapeHtml(title)}</h2>
+        <p class="empty-state-text">${escapeHtml(text)}</p>
     </div>`;
 }
 
 /**
- * The weekend chart is US and Canada only. A film's worldwide total comes from the world
- * table of its release year (The Numbers' "released in" records, matched by slug), loaded
- * for this and last year's films. A film outside that table (below its top 100, or older)
- * gets the total from its own page, one page at a time; a dash only when that fails too.
+ * The head of a tab: what the numbers say, and the bars that choose another weekend or year.
+ * @param {{key: string|number, value: number|null, shown: string, name: string, short: string, label: string, isWaiting?: boolean}[]} bars
  */
-function weekendWorldTotals(films) {
-    const years = new Set(films.map(film => film.year).filter(year => year >= CURRENT_YEAR - 1 && year <= CURRENT_YEAR));
-    years.forEach(year => queueLoad('world', year, true));
-    const bySlug = new Map();
-    years.forEach(year => (state.worldYears.get(year)?.data || []).forEach(entry => bySlug.set(entry.slug, entry)));
-    const tableLoading = year => years.has(year) && !state.worldYears.has(year) && !state.worldYearErrors.has(year);
-    films.forEach(film => {
-        if (film.slug && !bySlug.has(film.slug) && !tableLoading(film.year)) queueFilmTotal(film.slug);
+function top({ title, text, note, bars, chosen, action, label }) {
+    const most = Math.max(...bars.map(bar => bar.value || 0), 1);
+    const items = bars.map(bar => `<button type="button" class="bo-bar" data-key="${bar.key}" data-action="${action}" data-value="${bar.key}" aria-pressed="${bar.key === chosen}" aria-label="${escapeHtml(bar.label)}"${bar.value === null && action === 'weekend' ? ' disabled' : ''}>
+        <span class="bo-bar__value">${escapeHtml(bar.shown)}</span>
+        <span class="bo-bar__track${bar.isWaiting ? ' is-waiting' : ''}"><i style="height:${bar.value === null ? 0 : Math.max(bar.value / most * 100, 2).toFixed(2)}%"></i></span>
+        <span class="bo-bar__name"><span>${escapeHtml(bar.name)}</span><span>${escapeHtml(bar.short)}</span></span>
+    </button>`).join('');
+    return `<section class="panel bo-top">
+        <div class="bo-top__text"><h2>${escapeHtml(title)}</h2><p class="bo-say">${text}</p><p class="bo-note">${escapeHtml(note)}</p></div>
+        <div class="bo-bars" role="group" aria-label="${escapeHtml(label)}" style="--bars:${bars.length}">${items}</div>
+    </section>`;
+}
+
+function change(film) {
+    if (film.isNew) return `<span class="bo-quiet">${escapeHtml(t('opening'))}</span>`;
+    if (film.change === null) return '<span class="bo-quiet">—</span>';
+    if (film.change === 0) return '<span class="bo-quiet">0%</span>';
+    const isUp = film.change > 0;
+    const shown = film.change > 999 ? `×${number(film.change / 100 + 1)}` : `${number(Math.abs(film.change))}%`;
+    return `<span class="${isUp ? 'bo-up' : 'bo-down'}">${isUp ? '▲' : '▼'}\u00a0${shown}</span>`;
+}
+
+function movement(film, rank) {
+    if (film.isNew) return `<small>${escapeHtml(t('new_badge'))}</small>`;
+    if (!film.previousRank || film.previousRank === rank) return '';
+    const steps = film.previousRank - rank;
+    const label = escapeHtml(t(steps > 0 ? 'moved_up' : 'moved_down', { n: Math.abs(steps) }));
+    return `<small class="${steps > 0 ? 'bo-up' : 'bo-down'}" title="${label}"><span aria-hidden="true">${steps > 0 ? '▲' : '▼'}\u00a0${Math.abs(steps)}</span><span class="sr-only">${label}</span></small>`;
+}
+
+// ----- «Уикенд» -----
+
+/** The charts at hand, the oldest first. */
+function weekendCharts() {
+    const past = [...state.weekends.values()].filter(chart => chart?.films);
+    return [...past, state.latest.data].sort((left, right) => (left.date < right.date ? -1 : 1));
+}
+
+const chartOf = date => (date === state.latest.data.date ? state.latest.data : state.weekends.get(date));
+const chartBefore = date => {
+    const before = state.weekends.get(BoxOfficeService.weekendBefore(date, 1));
+    return before?.films ? before : null;
+};
+
+function weekendText(chart) {
+    const before = chartBefore(chart.date);
+    const ratio = before?.total ? chart.total / before.total : null;
+    const percent = ratio === null ? null : Math.round(Math.abs(ratio - 1) * 100);
+    const key = percent === null ? 'say_total' : percent === 0 ? 'say_total_same' : ratio < 1 ? 'say_total_less' : ratio >= 3 ? 'say_total_times' : 'say_total_more';
+    const leader = chart.films[0];
+    const fresh = chart.films.slice(0, TOP).filter(film => film.isNew).length;
+    return [
+        say(key, { total: money(chart.total), percent, times: ratio && times(ratio) }),
+        say(leader.isNew ? 'say_leader_new' : 'say_leader', { film: titleOf(leader), gross: money(leader.gross), percent: Math.round(leader.gross / chart.total * 100) }),
+        fresh ? escapeHtml(plural('say_new', fresh)) : ''
+    ].filter(Boolean).join(' ');
+}
+
+function weekendTop(chart) {
+    const latest = state.latest.data.date;
+    const bars = Array.from({ length: WEEKENDS }, (_, index) => {
+        const date = index === WEEKENDS - 1 ? latest : BoxOfficeService.weekendBefore(latest, WEEKENDS - 1 - index);
+        const data = chartOf(date);
+        const value = data?.total ?? null;
+        return {
+            key: date,
+            value,
+            isWaiting: data === LOADING || data === undefined,
+            shown: value === null ? '' : number(value / 1e6),
+            name: dayName(date, 'short'),
+            short: `${day(date).getUTCDate()}.${String(day(date).getUTCMonth() + 1).padStart(2, '0')}`,
+            label: `${weekendName(date)}: ${value === null ? t('weekend_missing') : money(value)}`
+        };
     });
-    return film => {
-        const worldwide = bySlug.get(film.slug)?.worldwide ?? state.filmTotals.get(film.slug)?.data?.worldwide;
-        if (worldwide != null) return escapeHtml(money(worldwide));
-        const failed = state.filmTotals.get(film.slug) === null;
-        return `<span class="bo-muted"${failed ? ` title="${escapeHtml(t('world_total_missing'))}"` : ''}>${failed ? '—' : '…'}</span>`;
-    };
+    return top({
+        title: weekendName(chart.date),
+        text: weekendText(chart),
+        note: t(chart.films.some(film => film.estimate) && chart.date === latest ? 'weekend_note_estimate' : 'weekend_note'),
+        bars,
+        chosen: chart.date,
+        action: 'weekend',
+        label: t('weekend_bars')
+    });
 }
 
-// Film pages, one request at a time, like the year tables; a film is asked once per page view.
-const filmQueue = [];
-let filmQueueRunning = false;
-
-function queueFilmTotal(slug) {
-    if (state.filmTotals.has(slug) || filmQueue.includes(slug)) return;
-    filmQueue.push(slug);
-    runFilmQueue();
+/** A film's weekends up to this one, as small bars; one weekend shows none. */
+function pastBars(film, charts, date) {
+    const grosses = charts.filter(chart => chart.date <= date)
+        .map(chart => chart.films.find(item => item.slug === film.slug)?.gross).filter(Boolean);
+    if (grosses.length < 2) return '';
+    const most = Math.max(...grosses);
+    return grosses.map(gross => `<i style="height:${(gross / most * 100).toFixed(1)}%"></i>`).join('');
 }
 
-async function runFilmQueue() {
-    if (filmQueueRunning) return;
-    filmQueueRunning = true;
-    while (filmQueue.length) {
-        const slug = filmQueue.shift();
-        try {
-            const result = await service.getFilmTotals(slug);
-            state.filmTotals.set(slug, result);
-        } catch {
-            state.filmTotals.set(slug, null);
-        }
-        scheduleRepaint();
+function weekendRow(film, chart, charts, card) {
+    const isChosen = film.slug === state.film && (!narrow.matches || state.isFilmOpen);
+    // The Numbers leaves a film whose gross it estimates without a rank, but in its place.
+    const rank = film.rank ?? chart.films.indexOf(film) + 1;
+    return `<li data-key="${escapeHtml(film.slug)}">
+        <button type="button" class="bo-row bo-row--weekend" data-action="film" data-film="${escapeHtml(film.slug)}" aria-pressed="${isChosen}">
+            <span class="bo-rank">${rank}${movement(film, rank)}</span>
+            ${poster(film, 40)}
+            <span class="bo-body"><span class="bo-title"><span class="bo-name">${escapeHtml(titleOf(film))}</span>${markHtml(film)}</span>
+                <span class="bo-track"><i style="width:${Math.max(film.gross / chart.films[0].gross * 100, 0.6).toFixed(2)}%"></i></span></span>
+            <span class="bo-history" aria-hidden="true">${pastBars(film, charts, chart.date)}</span>
+            <span class="bo-gross">${escapeHtml(money(film.gross))}</span>
+            <span class="bo-change">${change(film)}</span>
+        </button>${isChosen && narrow.matches ? `<div class="bo-film bo-film--inline">${card}</div>` : ''}
+    </li>`;
+}
+
+/** What happened to the film this weekend, and where that leaves it. */
+function verdict(film, chart, page) {
+    const says = [];
+    const add = (key, values = {}) => says.push(escapeHtml(t(key, values)));
+    const before = chartBefore(chart.date)?.films.find(item => item.slug === film.slug);
+    const wide = before?.theaters && film.theaters >= 600 && film.theaters >= before.theaters * 3;
+    if (film.isNew) add('film_opening');
+    else if (film.change !== null) {
+        const percent = number(Math.abs(film.change));
+        if (film.change <= -60) add('film_crash', { percent });
+        else if (film.change < -35) add('film_drop', { percent });
+        else if (film.change < 0) add('film_hold', { percent });
+        else if (film.change === 0) add('film_same');
+        else if (film.change < 200) add('film_growth', { percent });
+        else add('film_growth_times', { times: times(film.change / 100 + 1) });
     }
-    filmQueueRunning = false;
+    if (wide) add('film_wide', { before: number(before.theaters), after: plural('theaters', film.theaters) });
+    const rank = (state.worldYears.get(film.year)?.data || state.keptYears.get(film.year))?.find(item => item.slug === film.slug)?.rank;
+    if (rank) add('film_world_rank', { rank, year: film.year });
+    if (page?.budget) {
+        const ratio = page.worldwide / page.budget;
+        const budget = money(page.budget);
+        if (ratio < 0.95) add('film_budget_part', { percent: number(ratio * 100), budget });
+        else if (ratio < 1.1) add('film_budget_same', { budget });
+        else add('film_budget_times', { times: times(ratio), budget });
+    }
+    return says.join(' ');
 }
 
-function leaderTitle(film) {
-    if (!film) return '—';
-    const match = state.matches[film.slug];
-    return i18n.currentLocale === 'ru' && match?.title ? match.title : film.title;
+function daysChart(days) {
+    if (days.length < 3) return '';
+    const best = days.reduce((left, right) => (right.gross > left.gross ? right : left));
+    const from = days[0].date;
+    const to = days.at(-1).date;
+    const label = t('film_days_label', { from: dayName(from), to: dayName(to), best: dayName(best.date), gross: money(best.gross) });
+    return `<div data-key="days"><h4>${escapeHtml(t('film_days'))}<span>${escapeHtml(t('film_days_note'))}</span></h4>
+        <div class="bo-days" role="img" aria-label="${escapeHtml(label)}">${days.map(({ date, gross }) => `<i${[0, 5, 6].includes(day(date).getUTCDay()) ? ' class="is-weekend"' : ''} style="height:${Math.max(gross / best.gross * 100, 1).toFixed(1)}%" title="${escapeHtml(`${dayName(date)}: ${money(gross)}`)}"></i>`).join('')}</div>
+        <div class="bo-axis"><span>${escapeHtml(dayName(from, 'short'))}</span><span>${escapeHtml(dayName(to, 'short'))}</span></div></div>`;
+}
+
+function countries(list) {
+    if (!list.length) return '';
+    const most = list[0].gross;
+    return `<div data-key="countries"><h4>${escapeHtml(t('film_countries'))}<span>${escapeHtml(t('film_countries_note'))}</span></h4>
+        <ul class="bo-countries">${list.slice(0, 5).map(({ name, gross }) => {
+        const shown = i18n.countryName(countryCode(name.replace(/\s*\(CIS\)$/, ''))) || name;
+        return `<li><span title="${escapeHtml(shown)}">${escapeHtml(shown)}</span><i style="width:${(gross / most * 100).toFixed(1)}%"></i><b>${escapeHtml(money(gross))}</b></li>`;
+    }).join('')}</ul></div>`;
+}
+
+function filmCard(film, chart) {
+    askFilm(film);
+    const page = state.films.get(film.slug);
+    const hasFailed = !page && state.errors.has(`film_${film.slug}`);
+    const minutes = page?.minutes;
+    const facts = [
+        titleOf(film) === film.title ? '' : film.title,
+        minutes ? t('film_duration', { hours: Math.floor(minutes / 60), minutes: minutes % 60 }) : ''
+    ].filter(Boolean).join(' · ');
+    const href = filmHref(film);
+    const figure = (key, value) => `<div><dt>${escapeHtml(t(key))}</dt><dd>${escapeHtml(value)}</dd></div>`;
+    return `<div class="bo-film__head" data-key="head-${escapeHtml(film.slug)}">${poster(film, 116, 'bo-film__poster')}
+            <div><h3>${escapeHtml(titleOf(film))}</h3>${facts ? `<p class="bo-note">${escapeHtml(facts)}</p>` : ''}<p class="bo-film__say">${verdict(film, chart, page)}</p></div></div>
+        <dl class="bo-figures">${figure('film_us', money(page?.domestic ?? film.total))}${figure('film_world', page ? money(page.worldwide) : hasFailed ? '—' : '…')}${figure('film_per_theater', money(film.average))}</dl>
+        ${page ? daysChart(page.days) + countries(page.countries)
+        : hasFailed ? `<p class="bo-note">${escapeHtml(t('film_failed'))} <button type="button" class="btn btn-sm" data-action="retry-film">${escapeHtml(t('retry'))}</button></p>` : skeleton(3)}
+        <div class="bo-film__actions">${href ? `<a class="btn btn-primary" href="${escapeHtml(href)}">${escapeHtml(t('film_open'))}</a>` : ''}
+            <a class="btn" href="${escapeHtml(film.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('film_source'))}</a></div>`;
+}
+
+/** Films whose run began within the kept weekends: their total at each of them, by day in release. */
+function raceLines(charts) {
+    const lines = new Map();
+    for (const film of charts.flatMap(chart => chart.films)) {
+        if (!film.days || !film.total) continue;
+        if (!lines.has(film.slug)) lines.set(film.slug, { film, points: [] });
+        lines.get(film.slug).points.push({ day: film.days, total: film.total });
+    }
+    return [...lines.values()].filter(({ points }) => points.length > 1 && points[0].day <= 7)
+        .sort((left, right) => right.points.at(-1).total - left.points.at(-1).total).slice(0, RACE_FILMS);
+}
+
+function raceSection(charts) {
+    const lines = raceLines(charts);
+    if (lines.length < 2) return '';
+    matchFilms(lines.map(line => line.film));
+    const chosen = [state.race, state.film].find(slug => lines.some(line => line.film.slug === slug)) || lines[0].film.slug;
+    const width = state.raceWidth;
+    const isSmall = width < 640;
+    const box = { left: 4, right: isSmall ? 72 : 230, top: 12, bottom: 28, height: 320 };
+    const lastDay = Math.max(...lines.map(line => line.points.at(-1).day));
+    const most = lines[0].points.at(-1).total;
+    const x = value => box.left + value / lastDay * (width - box.left - box.right);
+    const y = value => box.height - box.bottom - value / most * (box.height - box.bottom - box.top);
+    // Two or more lines of the grid on round sums.
+    const step = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].find(size => most / size <= 5) || 1e9;
+    const grid = Array.from({ length: Math.floor(most / step) + 1 }, (_, index) => index * step)
+        .map(value => `<line x1="${box.left}" x2="${width - box.right}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}"/>${value ? `<text x="${box.left}" y="${(y(value) - 6).toFixed(1)}">${escapeHtml(money(value))}</text>` : ''}`).join('');
+    const ticks = [1, ...[10, 20, 30, 40, 50].filter(value => value <= lastDay)]
+        .map(value => `<text x="${x(value).toFixed(1)}" y="${box.height - 8}"${value === 1 ? '' : ' text-anchor="middle"'}>${value === 1 && !isSmall ? escapeHtml(t('race_first_day')) : value}</text>`).join('');
+    const drawn = [...lines].sort((left, right) => (left.film.slug === chosen) - (right.film.slug === chosen)).map(({ film, points }) => {
+        const path = [{ day: 0, total: 0 }, ...points].map(point => `${x(point.day).toFixed(1)} ${y(point.total).toFixed(1)}`).join('L');
+        const dots = points.map(point => `<rect x="${(x(point.day) - 4).toFixed(1)}" y="${(y(point.total) - 4).toFixed(1)}" width="8" height="8" rx="2"><title>${escapeHtml(`${titleOf(film)}. ${t('race_day', { day: point.day, gross: money(point.total) })}`)}</title></rect>`).join('');
+        return `<g class="bo-line${film.slug === chosen ? ' is-chosen' : ''}"><path d="M${path}"/>${dots}</g>`;
+    }).join('');
+    // The names at the ends of the lines: moved apart when they would lie over each other.
+    const ends = lines.map(({ film, points }) => ({ film, x: x(points.at(-1).day) + 12, y: y(points.at(-1).total) - 4, total: points.at(-1).total }))
+        .filter(end => !isSmall || end.film.slug === chosen).sort((left, right) => left.y - right.y);
+    ends.forEach((end, index) => {
+        const above = ends.slice(0, index).filter(other => Math.abs(other.x - end.x) < 220).at(-1);
+        if (above && end.y - above.y < 17) end.y = above.y + 17;
+    });
+    const names = ends.map(end => {
+        const title = titleOf(end.film);
+        const short = title.length > 24 ? `${title.slice(0, 23).trimEnd()}…` : title;
+        return `<text class="bo-line__name${end.film.slug === chosen ? ' is-chosen' : ''}" x="${end.x.toFixed(1)}" y="${end.y.toFixed(1)}">${escapeHtml(isSmall ? money(end.total) : `${short} · ${money(end.total)}`)}</text>`;
+    }).join('');
+    const label = lines.map(({ film, points }) => `${titleOf(film)}: ${t('race_day', { day: points.at(-1).day, gross: money(points.at(-1).total) })}`).join('. ');
+    return `<section class="bo-section" data-key="race"><div class="section-header"><h2>${escapeHtml(t('race_title'))}</h2><span class="bo-note">${escapeHtml(t('race_note'))}</span></div>
+        <div class="panel"><div class="chips chips--scroll">${lines.map(({ film }) => `<button type="button" class="chip" data-key="${escapeHtml(film.slug)}" data-action="race" data-film="${escapeHtml(film.slug)}" aria-pressed="${film.slug === chosen}">${escapeHtml(titleOf(film))}</button>`).join('')}</div>
+            <div class="bo-race" data-race><svg viewBox="0 0 ${width} ${box.height}" role="img" aria-label="${escapeHtml(label)}"><g class="bo-grid">${grid}${ticks}</g>${drawn}${names}</svg></div></div></section>`;
+}
+
+function renderNow() {
+    askWeekend();
+    if (!state.latest) return state.errors.has('weekend') ? errorState('weekend') : `<div class="panel">${skeleton()}</div>`;
+    showUpdated(state.latest.fetchedAt);
+    if (!state.latest.data.films?.length) return `<div class="panel">${emptyState()}</div>`;
+    const chosen = state.date && chartOf(state.date);
+    const chart = chosen?.films ? chosen : state.latest.data;
+    if (state.marked && !state.markShown.now) {
+        state.markShown.now = true;
+        const place = chart.films.findIndex(film => film.slug === state.marked);
+        if (place >= 0) Object.assign(state, { film: state.marked, isFilmOpen: true, showAll: state.showAll || place >= TOP });
+    }
+    const film = chart.films.find(item => item.slug === state.film) || chart.films[0];
+    state.film = film.slug;
+    const shown = state.showAll ? chart.films : chart.films.slice(0, TOP);
+    matchFilms(shown.includes(film) ? shown : [...shown, film]);
+    const charts = weekendCharts();
+    const hidden = chart.films.length - TOP;
+    const card = !narrow.matches || state.isFilmOpen ? filmCard(film, chart) : '';
+    return `${weekendTop(chart)}
+        <div class="bo-columns">
+            <section class="panel bo-list" aria-label="${escapeHtml(t('chart_title'))}">
+                <ol data-key="${chart.date}">${shown.map(item => weekendRow(item, chart, charts, card)).join('')}</ol>
+                ${hidden > 0 ? `<button type="button" class="bo-more" data-action="toggle-all" aria-expanded="${state.showAll}">${escapeHtml(state.showAll ? t('show_less') : plural('more_films', hidden))}</button>` : ''}
+            </section>
+            ${narrow.matches ? '' : `<aside class="panel bo-film" aria-label="${escapeHtml(t('film_pick'))}">${card}</aside>`}
+        </div>
+        ${raceSection(charts)}`;
+}
+
+// ----- «Год» -----
+
+/** Rectangles of the given areas that fill a box, as square as they come (squarified treemap). */
+function squarify(values, { width, height }) {
+    const rects = [];
+    let box = { x: 0, y: 0, width, height };
+    const scale = width * height / values.reduce((total, value) => total + value, 0);
+    const areas = values.map(value => value * scale);
+    while (rects.length < areas.length) {
+        const side = Math.min(box.width, box.height);
+        const row = [];
+        let total = 0;
+        let worst = Infinity;
+        for (const area of areas.slice(rects.length)) {
+            const next = total + area;
+            const ratio = Math.max(...[...row, area].map(one => Math.max(side * side * one / (next * next), next * next / (side * side * one))));
+            if (ratio > worst) break;
+            row.push(area);
+            total = next;
+            worst = ratio;
+        }
+        const depth = total / side;
+        const isWide = box.width >= box.height;
+        let offset = 0;
+        for (const area of row) {
+            const length = area / depth;
+            rects.push(isWide ? { x: box.x, y: box.y + offset, width: depth, height: length } : { x: box.x + offset, y: box.y, width: length, height: depth });
+            offset += length;
+        }
+        box = isWide ? { ...box, x: box.x + depth, width: box.width - depth } : { ...box, y: box.y + depth, height: box.height - depth };
+    }
+    return rects;
+}
+
+/** Each film's genre: The Numbers' own from its US table, else TMDB's first one; undefined until known. */
+function yearGenres(year, films) {
+    const table = state.usYears.get(year)?.data;
+    if (!table && !state.errors.has(`us_${year}`)) return null;
+    const genres = new Map((table || []).map(film => [film.slug, film.genre]));
+    matchFilms(films.filter(film => !genres.has(film.slug)), { first: false });
+    const known = films.map(film => BoxOfficeService.worldGenre(film, genres, state.matchAnswered.has(film.slug) ? matchOf(film) : undefined));
+    return known.includes(undefined) ? null : new Map(films.map((film, index) => [film.slug, known[index]]));
+}
+
+function yearTop(year, films) {
+    const isRunning = year === CURRENT_YEAR;
+    const total = yearTotal(year);
+    const before = isRunning ? null : yearTotal(year - 1);
+    // A running year against a whole one would read as a fall all year.
+    const ratio = before ? total / before : null;
+    const percent = ratio === null ? null : Math.round(Math.abs(ratio - 1) * 100);
+    const key = isRunning ? 'year_total_running' : percent === null ? 'year_total' : percent === 0 ? 'year_total_same' : ratio < 1 ? 'year_total_less' : ratio >= 2 ? 'year_total_times' : 'year_total_more';
+    const billions = films.filter(film => film.worldwide >= 1e9).length;
+    const text = films.length ? [
+        say(key, { total: money(total), percent, times: ratio && times(ratio) }),
+        say('year_leader', { film: titleOf(films[0]), gross: money(films[0].worldwide) }),
+        billions ? escapeHtml(plural('year_billion', billions)) : ''
+    ].filter(Boolean).join(' ') : escapeHtml(t('empty_text'));
+    const bars = Array.from({ length: YEARS }, (_, index) => CURRENT_YEAR - YEARS + 1 + index).map(item => {
+        const value = yearTotal(item);
+        return {
+            key: item,
+            value,
+            isWaiting: value === null && waiting.has(`world_${item}`),
+            shown: value === null ? '' : number(value / 1e9, 1),
+            name: String(item),
+            short: `’${String(item).slice(2)}`,
+            label: `${item}: ${value === null ? t('year_missing') : money(value)}`
+        };
+    });
+    return top({ title: t('year_name', { year }), text, note: t(isRunning ? 'year_note_running' : 'year_note'), bars, chosen: year, action: 'year', label: t('years_bars') });
+}
+
+function yearMap(films, genres) {
+    const shown = films.slice(0, MAP_FILMS);
+    matchFilms(shown);
+    const rects = squarify(shown.map(film => film.worldwide), MAP);
+    const share = (value, whole) => `${(value / whole * 100).toFixed(3)}%`;
+    return `<ol class="bo-map">${shown.map((film, index) => {
+        const rect = rects[index];
+        const match = matchOf(film);
+        const path = rect.width > rect.height * 1.1 && match?.backdropPath ? match.backdropPath : match?.posterPath;
+        const href = filmHref(film);
+        const title = titleOf(film);
+        const body = `${path ? Utils.posterHtml(`https://image.tmdb.org/t/p/original${path}`, Math.round(rect.width), 'bo-tile__picture') : ''}
+            <span class="bo-tile__text"><b>${escapeHtml(title)}</b><small>${escapeHtml(money(film.worldwide))}</small></span>`;
+        const place = `--x:${share(rect.x, MAP.width)};--y:${share(rect.y, MAP.height)};--w:${share(rect.width, MAP.width)};--h:${share(rect.height, MAP.height)}`;
+        const isOff = state.genre && genres && genres.get(film.slug) !== state.genre;
+        const label = `title="${escapeHtml(`${film.rank}. ${title}: ${money(film.worldwide)}`)}"`;
+        return `<li class="bo-tile${path ? '' : ' is-plain'}${isOff ? ' is-off' : ''}" data-key="${escapeHtml(film.slug)}" style="${place}">${href ? `<a href="${escapeHtml(href)}" ${label}>${body}</a>` : `<div ${label}>${body}</div>`}</li>`;
+    }).join('')}</ol>`;
+}
+
+function yearRow(film, most, genres) {
+    return `<li class="bo-row bo-row--record" data-key="${escapeHtml(film.slug)}"><span class="bo-rank">${film.rank ?? '–'}</span>${poster(film, 40)}
+        <span class="bo-body"><span class="bo-title">${filmLink(film)}${markHtml(film)}${genres ? `<span class="bo-quiet bo-title__note">${escapeHtml(genreName(genres.get(film.slug)))}</span>` : ''}</span>${splitBar(film, most)}</span>
+        <span class="bo-gross">${escapeHtml(money(film.worldwide))}</span></li>`;
+}
+
+function renderYears() {
+    // January: The Numbers has no films of the new year yet, so the last whole one opens.
+    const isEmptyYet = state.errors.get(`world_${CURRENT_YEAR}`)?.message === 'BOX_OFFICE_PARSE_EMPTY';
+    if (!state.yearChosen && isEmptyYet && state.year === CURRENT_YEAR) state.year = CURRENT_YEAR - 1;
+    const { year } = state;
+    askYear(year);
+    for (let item = CURRENT_YEAR; item > CURRENT_YEAR - YEARS; item -= 1) {
+        if (yearTotal(item) === null) void askYearTotal(item);
+    }
+    const result = state.worldYears.get(year);
+    if (!result) {
+        if (year === CURRENT_YEAR && isEmptyYet) return `${yearTop(year, [])}<div class="panel">${emptyState()}</div>`;
+        return state.errors.has(`world_${year}`) ? errorState(`world_${year}`) : `<div class="panel">${skeleton()}</div>`;
+    }
+    showUpdated(result.fetchedAt);
+    const films = result.data;
+    const genres = yearGenres(year, films);
+    const whole = sum(films, 'worldwide');
+    const groups = genres ? [...Map.groupBy(films, film => genres.get(film.slug))]
+        .map(([genre, list]) => ({ genre, gross: sum(list, 'worldwide') })).sort((left, right) => right.gross - left.gross) : [];
+    if (genres && !groups.some(group => group.genre === state.genre)) state.genre = null;
+    const chip = (genre, body) => `<button type="button" class="chip" data-key="${escapeHtml(genre || 'all')}" data-action="genre" data-genre="${escapeHtml(genre || '')}" aria-pressed="${(state.genre || '') === (genre || '')}">${body}</button>`;
+    const chips = genres
+        ? `<div class="chips chips--scroll" role="group" aria-label="${escapeHtml(t('genres_label'))}">${chip(null, escapeHtml(t('genre_all')))}${groups.map(({ genre, gross }) => {
+            const percent = gross / whole * 100;
+            return chip(genre, `${escapeHtml(genreName(genre))}<span class="bo-chip__share">${percent < 1 ? '&lt;1' : number(percent)}%</span>`);
+        }).join('')}</div>`
+        : `<p class="bo-note bo-pending" role="status">${escapeHtml(t('genres_pending'))}</p>`;
+    const list = state.genre && genres ? films.filter(film => genres.get(film.slug) === state.genre) : films.slice(MAP_FILMS);
+    const isOpen = Boolean(state.genre) || state.showYearList;
+    if (isOpen) matchFilms(list);
+    const heading = state.genre ? t('year_genre_list', { genre: genreName(state.genre) }) : t('year_list');
+    return `${yearTop(year, films)}
+        <section class="bo-section bo-section--tight" data-key="map"><div class="section-header"><h2>${escapeHtml(t('year_map', { year }))}</h2><span class="bo-note">${escapeHtml(t('year_map_note'))}</span></div>
+            ${chips}${yearMap(films, genres)}</section>
+        ${list.length ? `<section class="panel bo-list bo-section--tight" data-key="list">
+            ${isOpen ? `<h2 class="bo-list__title">${escapeHtml(heading)}</h2><ol>${list.map(film => yearRow(film, films[0].worldwide, genres)).join('')}</ol>` : ''}
+            ${state.genre ? '' : `<button type="button" class="bo-more" data-action="toggle-year-list" aria-expanded="${isOpen}">${escapeHtml(isOpen ? t('show_less') : plural('more_films', list.length))}</button>`}
+        </section>` : ''}`;
+}
+
+/** A year whose sum is not known by heart: its table, without the genres. */
+function askYearTotal(year) {
+    return ask(`world_${year}`, options => service.getWorldYear(year, options), result => state.worldYears.set(year, result));
 }
 
 // ----- «Рекорды» -----
 
-/** Loads a scope once: not while it loads, not after it failed (until «Повторить»). */
-async function loadRecords(scope, force = false) {
-    if (state.recordsLoading.has(scope)) return;
-    state.recordsLoading.add(scope);
-    state.recordsErrors[scope] = null;
-    try {
-        const result = await service.getRecords(scope, { force });
-        state.records[scope] = result;
-        markStale(`records_${scope}`, result);
-    } catch (error) {
-        state.recordsErrors[scope] = error;
-    }
-    state.recordsLoading.delete(scope);
-    scheduleRepaint();
+const grossOf = film => film.worldwide ?? film.domestic;
+
+/** The US part of a gross and the rest of the world, on one scale for the whole list. */
+function splitBar(film, most) {
+    const home = Math.min(film.domestic || 0, grossOf(film));
+    const width = value => `${(value / most * 100).toFixed(2)}%`;
+    return `<span class="bo-split"><i style="width:${width(home)}"></i>${film.worldwide ? `<i style="width:${width(grossOf(film) - home)}"></i>` : ''}</span>`;
 }
 
-function ensureRecords(scope) {
-    if (!state.records[scope] && !state.recordsErrors[scope]) loadRecords(scope);
+function nearCards(films) {
+    const fresh = films.map((film, index) => ({ film, ahead: films[index - 1] })).filter(({ film, ahead }) => film.year === CURRENT_YEAR && ahead).slice(0, 3);
+    if (!fresh.length) return '';
+    matchFilms(fresh.flatMap(({ film, ahead }) => [film, ahead]));
+    return `<section aria-label="${escapeHtml(t('near_title'))}"><ul class="bo-near" data-count="${fresh.length}">${fresh.map(({ film, ahead }) => `<li class="panel" data-key="${escapeHtml(film.slug)}">${poster(film, 64, 'bo-near__poster')}
+        <div><h3>${filmLink(film)}</h3><p><b>${escapeHtml(t('near_place', { rank: film.rank }))}</b> ${escapeHtml(t('near_gap', { rank: ahead.rank, film: titleOf(ahead), gross: money(grossOf(ahead) - grossOf(film)) }))}</p></div></li>`).join('')}</ul></section>`;
+}
+
+function recordRow(film, most) {
+    const isMarked = film.slug === state.marked;
+    const note = film.year === CURRENT_YEAR ? `<span class="tag tag--outline">${escapeHtml(t('this_year'))}</span>` : `<span class="bo-quiet bo-title__note">${yearOf(film) || ''}</span>`;
+    return `<li class="bo-row bo-row--record${isMarked ? ' is-marked' : ''}" data-key="${escapeHtml(film.slug)}"><span class="bo-rank">${film.rank ?? '–'}</span>${poster(film, 40)}
+        <span class="bo-body"><span class="bo-title">${filmLink(film)}${markHtml(film)}${note}</span>${splitBar(film, most)}</span>
+        <span class="bo-gross">${escapeHtml(money(grossOf(film)))}</span></li>`;
 }
 
 function renderRecords() {
-    const scope = state.recordsScope;
-    const result = state.records[scope];
-    const failed = state.recordsErrors[scope];
-    const tools = `<div class="bo-card__tools"><div class="segmented" role="group" aria-label="${escapeHtml(t('records_title'))}">
-        <button type="button" data-action="records-scope" data-scope="world" aria-pressed="${scope === 'world'}">${escapeHtml(t('market_world'))}</button>
-        <button type="button" data-action="records-scope" data-scope="domestic" aria-pressed="${scope === 'domestic'}">${escapeHtml(t('market_us'))}</button>
-    </div></div>`;
-    const head = `<div class="bo-card__head"><h2>${escapeHtml(t('records_title'))}</h2><span class="bo-card__note">${escapeHtml(t('records_note'))}</span>${tools}</div>`;
-    if (failed) return `<div class="bo-card">${head}${errorState('retry-records')}</div>`;
-    if (!result) return `<div class="bo-card">${head}<div class="bo-card__body">${skeleton()}</div></div>`;
+    const { scope } = state;
+    askRecords(scope);
+    const segmented = (label, action, options, chosen) => `<div class="segmented" role="group" aria-label="${escapeHtml(label)}">${options.map(([value, text]) => `<button type="button" data-action="${action}" data-value="${value}" aria-pressed="${value === chosen}">${escapeHtml(text)}</button>`).join('')}</div>`;
+    const head = tools => `<div class="bo-tools"><div class="section-header"><h2>${escapeHtml(t('records_title'))}</h2><span class="bo-note">${escapeHtml(t('records_note'))}</span></div><div class="bo-tools__choices">${tools}${segmented(t('market_label'), 'scope', [['world', t('market_world')], ['domestic', t('market_us')]], scope)}</div></div>`;
+    const result = state.records.get(scope);
+    if (!result) return head('') + (state.errors.has(`records_${scope}`) ? errorState(`records_${scope}`) : `<div class="panel">${skeleton()}</div>`);
     showUpdated(result.fetchedAt);
-    if (!result.data.length) return `<div class="bo-card">${head}${emptyState()}</div>`;
-
+    const films = result.data;
+    if (!films.length) return `${head('')}<div class="panel">${emptyState()}</div>`;
     if (state.marked && !state.markShown.records) {
         state.markShown.records = true;
-        const index = result.data.findIndex(film => film.slug === state.marked);
-        if (index >= state.recordsShown) state.recordsShown = Math.ceil((index + 1) / RECORDS_STEP) * RECORDS_STEP;
+        const place = films.findIndex(film => film.slug === state.marked);
+        state.recordsShown = Math.max(state.recordsShown, Math.ceil((place + 1) / RECORDS_STEP) * RECORDS_STEP);
     }
-    const rows = result.data.slice(0, state.recordsShown);
-    matchFilms(rows);
-    const header = scope === 'world'
-        ? `<th class="bo-l" scope="col">${escapeHtml(t('col_rank'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_film'))}</th><th scope="col">${escapeHtml(t('col_world'))}</th><th scope="col">${escapeHtml(t('col_domestic'))}</th><th scope="col">${escapeHtml(t('col_international'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_share'))}</th>`
-        : `<th class="bo-l" scope="col">${escapeHtml(t('col_rank'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_film'))}</th><th scope="col">${escapeHtml(t('col_gross'))}</th><th scope="col">${escapeHtml(t('col_tickets'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_genre'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_release'))}</th>`;
-    const body = rows.map((film, index) => scope === 'world'
-        ? `<tr${rowAttrs(film)}><td class="bo-l">${rank(film.rank, index < 3)}</td><td class="bo-l">${filmCell(film, film.year ? String(film.year) : '')}</td>
-            <td class="bo-strong">${escapeHtml(money(film.worldwide))}</td><td>${escapeHtml(money(film.domestic))}</td><td>${escapeHtml(money(film.international))}</td>
-            <td class="bo-l"><span class="bo-split"><span class="bo-split__track" aria-hidden="true"><span class="bo-split__fill" style="width:${Math.max(0, Math.min(100, film.domesticShare || 0))}%"></span></span><span class="bo-muted">${film.domesticShare === null ? '—' : `${number(film.domesticShare, 1)}%`}</span></span></td></tr>`
-        : `<tr${rowAttrs(film)}><td class="bo-l">${rank(film.rank, index < 3)}</td><td class="bo-l">${filmCell(film, film.year ? String(film.year) : '')}</td>
-            <td class="bo-strong">${escapeHtml(money(film.domestic))}</td><td>${film.tickets === null ? '—' : number(film.tickets)}</td>
-            <td class="bo-l">${escapeHtml(genreName(film.genre))}</td><td class="bo-l">${escapeHtml(i18n.formatDate(film.releaseDate))}</td></tr>`).join('');
-    return `<div class="bo-card">${head}
-        ${tableWrap('boCaptionRecords', `${t('records_title')}: ${t(scope === 'world' ? 'market_world' : 'market_us')}`, header, body, rows.length)}
-        ${result.data.length > state.recordsShown ? `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="more-records">${escapeHtml(t('show_more'))}</button></div>` : ''}
-    </div>`;
-}
-
-// ----- years: shared by «По жанрам» и «По годам» -----
-
-/*
- * Two markets. «Мир»: the 100 films released in a year that took the most worldwide, over
- * their whole run (The Numbers' "released in" records). «США и Канада»: the 100 films that
- * took the most there within the calendar year. The world table has no genres: a film gets
- * The Numbers' US genre by slug (from the US tables of its year and the next), else TMDB's.
- */
-
-const yearsShown = () => Array.from({ length: YEARS_SHOWN }, (_, i) => CURRENT_YEAR - YEARS_SHOWN + 1 + i);
-const firstYear = () => Math.max(BoxOfficeService.FIRST_YEAR, CURRENT_YEAR - 30);
-const isWorld = () => state.market === 'world';
-
-const sources = {
-    us: { data: () => state.years, errors: () => state.yearErrors, get: (year, options) => service.getYear(year, options), stale: year => `year_${year}` },
-    world: { data: () => state.worldYears, errors: () => state.worldYearErrors, get: (year, options) => service.getWorldYear(year, options), stale: year => `world_year_${year}` }
-};
-const known = (kind, year) => sources[kind].data().has(year) || sources[kind].errors().has(year);
-
-// One page at a time, so The Numbers gets one request at a time.
-const loadQueue = [];
-const queued = new Set();
-let queueRunning = false;
-
-/** `first`: the year on screen jumps the queue, so a click is not stuck behind the trend's years. */
-function queueLoad(kind, year, first = false) {
-    const key = `${kind}:${year}`;
-    if (known(kind, year) || year > CURRENT_YEAR || year < BoxOfficeService.FIRST_YEAR) return;
-    if (queued.has(key)) {
-        const index = loadQueue.findIndex(job => job.key === key);
-        if (first && index > 0) loadQueue.unshift(...loadQueue.splice(index, 1));
-        return;
-    }
-    queued.add(key);
-    if (first) loadQueue.unshift({ kind, year, key });
-    else loadQueue.push({ kind, year, key });
-    runQueue();
-}
-
-async function runQueue() {
-    if (queueRunning) return;
-    queueRunning = true;
-    while (loadQueue.length) {
-        const { kind, year, key } = loadQueue.shift();
-        const source = sources[kind];
-        try {
-            const result = await source.get(year);
-            source.data().set(year, result);
-            markStale(source.stale(year), result);
-        } catch (error) {
-            // In January The Numbers has no films of the new year yet: that is an empty table, not a failure.
-            if (year === CURRENT_YEAR && new Date().getMonth() === 0 && /PARSE_EMPTY|HTTP_404/.test(error.message)) {
-                source.data().set(year, { data: [], fetchedAt: Date.now(), stale: false });
-                if (!state.yearChosen) state.genreYear = state.selectedYear = CURRENT_YEAR - 1;
-            } else {
-                source.errors().add(year);
-            }
-        }
-        queued.delete(key);
-        scheduleRepaint();
-    }
-    queueRunning = false;
-}
-
-/** Everything a year needs in the open market; the world also needs the US tables for genres. */
-function ensureYear(year, first = false) {
-    if (isWorld()) {
-        // Unshifted in reverse, so the world table still loads first.
-        if (year < CURRENT_YEAR) queueLoad('us', year + 1, first);
-        queueLoad('us', year, first);
-        queueLoad('world', year, first);
-    } else {
-        queueLoad('us', year, first);
-    }
-}
-
-/** A year's total only: in «Мир» the world table alone, no US tables and no genres. */
-function ensureYearTotal(year) {
-    queueLoad(isWorld() ? 'world' : 'us', year);
-}
-
-function retryYear(year) {
-    [year, year + 1].forEach(each => { state.yearErrors.delete(each); state.worldYearErrors.delete(each); });
-    ensureYear(year);
-}
-
-const sum = (films, key) => films.reduce((total, film) => total + (film[key] || 0), 0);
-
-function yearError(year) {
-    return isWorld() ? state.worldYearErrors.has(year) : state.yearErrors.has(year);
-}
-
-/** The Numbers' US genres by slug, from the US tables of a year and the next. */
-function usGenresFor(year) {
-    const usGenres = new Map();
-    [year, year + 1].forEach(each => (state.years.get(each)?.data || []).forEach(film => {
-        if (!usGenres.has(film.slug)) usGenres.set(film.slug, film.genre);
-    }));
-    return usGenres;
-}
-
-const usGenresKnown = year => known('us', year) && (year >= CURRENT_YEAR || known('us', year + 1));
-
-/**
- * A year's films in the open market, each with gross (worldwide in «Мир») and genre, or null
- * while loading. In «Мир» a film's genre is undefined until TMDB has answered for it, and
- * only the year the page shows asks TMDB (`lookUp`): other years never start a search.
- */
-function marketFilms(year, { lookUp = false } = {}) {
-    if (!isWorld()) return state.years.get(year)?.data || null;
-    const world = state.worldYears.get(year)?.data;
-    if (!world || !usGenresKnown(year)) return null;
-    const usGenres = usGenresFor(year);
-    const films = world.map(film => ({
-        ...film,
-        gross: film.worldwide,
-        genre: BoxOfficeService.worldGenre(film, usGenres, state.matchAnswered.has(film.slug) ? state.matches[film.slug] : undefined)
-    }));
-    if (lookUp) matchFilms(films.filter(film => film.genre === undefined), { first: false });
-    return films;
-}
-
-const genresPending = films => films.filter(film => film.genre === undefined).length;
-const withGenres = films => films.map(film => (film.genre === undefined ? { ...film, genre: 'Other' } : film));
-
-/** A year's sum of grosses; in «Мир» it needs only the world table. */
-function yearTotal(year) {
-    const films = isWorld() ? state.worldYears.get(year)?.data : state.years.get(year)?.data;
-    return films ? sum(films, isWorld() ? 'worldwide' : 'gross') : null;
-}
-
-/**
- * A genre's share of a year for the trend chart. In «Мир» it counts the films whose genre
- * is already known (The Numbers' US one, or a TMDB answer the page or its cache has), the
- * same rule for every year and no new TMDB search for years the page does not show.
- */
-function genreShare(year, genre) {
-    if (!isWorld()) {
-        const films = state.years.get(year)?.data;
-        if (!films) return null;
-        const total = sum(films, 'gross');
-        return total ? sum(films.filter(film => (film.genre || 'Other') === genre), 'gross') / total : 0;
-    }
-    const world = state.worldYears.get(year)?.data;
-    if (!world || !usGenresKnown(year)) return null;
-    const usGenres = usGenresFor(year);
-    knownMatches(world.filter(film => !usGenres.has(film.slug)));
-    const typed = world
-        .map(film => ({ film, genre: BoxOfficeService.worldGenre(film, usGenres, state.matchAnswered.has(film.slug) ? state.matches[film.slug] : undefined) }))
-        .filter(entry => entry.genre !== undefined);
-    const total = typed.reduce((all, entry) => all + (entry.film.worldwide || 0), 0);
-    return total ? typed.filter(entry => (entry.genre || 'Other') === genre).reduce((all, entry) => all + (entry.film.worldwide || 0), 0) / total : 0;
-}
-
-function marketSwitch() {
-    return `<div class="segmented" role="group" aria-label="${escapeHtml(t('market_label'))}">
-        <button type="button" data-action="market" data-market="world" aria-pressed="${isWorld()}">${escapeHtml(t('market_world'))}</button>
-        <button type="button" data-action="market" data-market="us" aria-pressed="${!isWorld()}">${escapeHtml(t('market_us'))}</button>
-    </div>`;
-}
-
-function yearNav(year, action) {
-    return `<div class="bo-year-nav">
-        <button type="button" class="icon-btn icon-btn--sm" data-action="${action}" data-step="-1" ${year <= firstYear() ? 'disabled' : ''} aria-label="${escapeHtml(t('prev_year'))}" title="${escapeHtml(t('prev_year'))}">${icon('CHEVRON_LEFT')}</button>
-        <span class="bo-year-nav__value" aria-live="polite">${year}</span>
-        <button type="button" class="icon-btn icon-btn--sm" data-action="${action}" data-step="1" ${year >= CURRENT_YEAR ? 'disabled' : ''} aria-label="${escapeHtml(t('next_year'))}" title="${escapeHtml(t('next_year'))}">${icon('CHEVRON_RIGHT')}</button>
-    </div>`;
-}
-
-function kpi(label, value, note = '', { film = false } = {}) {
-    return `<div class="bo-kpi"><div class="bo-kpi__label">${escapeHtml(label)}</div>
-        <div class="bo-kpi__value${film ? ` bo-kpi__value--film" title="${escapeHtml(value)}` : ''}">${escapeHtml(value)}</div>
-        ${note ? `<div class="bo-kpi__note">${note}</div>` : ''}</div>`;
-}
-
-/**
- * Horizontal bars: name, bar, share and the money behind it. With an action each row is a
- * button; without one, a plain row. entries: [{ key, name, value, share, note }]
- */
-function barList(entries, { action = null, active = null, extra = '' } = {}) {
-    const max = Math.max(...entries.map(entry => entry.value), 1);
-    return `<div class="bo-hbars">${entries.map(entry => {
-        const isActive = entry.key === active;
-        const inner = `<span class="bo-hbar__name">${escapeHtml(entry.name)}</span>
-            <span class="bo-hbar__track" aria-hidden="true"><span class="bo-hbar__fill" style="width:${(entry.value / max * 100).toFixed(1)}%"></span></span>
-            <span class="bo-hbar__value"><span class="bo-hbar__share">${number(entry.share * 100, 1)}%</span><span class="bo-hbar__note">${escapeHtml(entry.note)}</span></span>`;
-        return action
-            ? `<button type="button" class="bo-hbar${isActive ? ' is-active' : ''}" data-action="${action}" data-key="${escapeHtml(entry.key)}" ${extra} aria-pressed="${isActive}">${inner}</button>`
-            : `<div class="bo-hbar bo-hbar--static">${inner}</div>`;
-    }).join('')}</div>`;
-}
-
-const genreEntries = films => BoxOfficeService.genreTotals(withGenres(films)).map(entry => ({
-    key: entry.genre,
-    name: genreName(entry.genre),
-    value: entry.gross,
-    share: entry.share,
-    note: `${money(entry.gross)} · ${t('films_count', { count: entry.films.length })}`,
-    films: entry.films
-}));
-
-/** A film's sub line in a US year: release date, and the year it opened in when earlier. */
-function releaseNote(film, year) {
-    if (isWorld() || !film.releaseDate) return '';
-    const released = Number(film.releaseDate.slice(0, 4));
-    return released && released < year ? t('released_in', { year: released }) : i18n.formatDate(film.releaseDate, { year: 'never' });
-}
-
-function genreButton(film, year) {
-    if (film.genre === undefined) return '<span class="bo-muted">…</span>';
-    return `<button type="button" class="bo-link" data-action="open-genre" data-genre="${escapeHtml(film.genre || 'Other')}" data-year="${year}" title="${escapeHtml(t('open_genre', { genre: genreName(film.genre) }))}">${escapeHtml(genreName(film.genre))}</button>`;
-}
-
-/**
- * A year's films as a table. «Мир»: worldwide, US and Canada, rest of the world.
- * «США и Канада»: gross that year, tickets, distributor. The main sum follows the film, so a
- * narrow window shows both without scrolling.
- */
-function yearTable(films, year, { showGenre = true, caption = '' } = {}) {
-    matchFilms(films);
-    const world = isWorld();
-    const genreHead = showGenre ? `<th class="bo-l" scope="col">${escapeHtml(t('col_genre'))}</th>` : '';
-    const head = world
-        ? `<th scope="col">${escapeHtml(t('col_world'))}</th><th scope="col">${escapeHtml(t('col_domestic'))}</th><th scope="col">${escapeHtml(t('col_international'))}</th>${genreHead}`
-        : `<th scope="col">${escapeHtml(t('col_year_gross'))}</th><th scope="col">${escapeHtml(t('col_tickets'))}</th>${genreHead}<th class="bo-l" scope="col">${escapeHtml(t('col_distributor'))}</th>`;
-    const rows = films.map(film => {
-        const genre = showGenre ? `<td class="bo-l">${genreButton(film, year)}</td>` : '';
-        return `<tr${rowAttrs(film)}>
-        <td class="bo-l">${rank(film.rank, film.rank <= 3)}</td>
-        <td class="bo-l">${filmCell(film, releaseNote(film, year))}</td>
-        ${world
-        ? `<td class="bo-strong">${escapeHtml(money(film.worldwide))}</td><td>${escapeHtml(money(film.domestic))}</td><td>${escapeHtml(money(film.international))}</td>${genre}`
-        : `<td class="bo-strong">${escapeHtml(money(film.gross))}</td><td>${film.tickets === null || film.tickets === undefined ? '—' : number(film.tickets)}</td>${genre}<td class="bo-l bo-muted">${escapeHtml(film.distributor || '—')}</td>`}
-    </tr>`;
-    }).join('');
-    return tableWrap(showGenre ? 'boCaptionYear' : 'boCaptionGenre', caption,
-        `<th class="bo-l" scope="col">${escapeHtml(t('col_rank'))}</th><th class="bo-l" scope="col">${escapeHtml(t('col_film'))}</th>${head}`,
-        rows, films.length);
-}
-
-function showMore(total, shown, action) {
-    if (total <= shown.limit) return '';
-    return `<div class="bo-card__foot"><button type="button" class="btn btn-sm" data-action="${action}" aria-expanded="${shown.all}">${escapeHtml(shown.all ? t('show_less') : t('show_all_films', { count: total }))}</button></div>`;
-}
-
-/**
- * Small bars, one per year: values[] in the order of yearsShown(), null while loading.
- * Each loaded bar is a button that opens its year.
- */
-function yearBars(values, { chart, selected, action, format, label, height = 200, fallbackWidth = 720 }) {
-    const years = yearsShown();
-    // The measured width (see watchCharts): one SVG unit is one pixel, so labels keep the type scale.
-    const width = Math.max(240, Math.round(state.chartWidths[chart] || fallbackWidth));
-    const max = Math.max(...values.filter(Number.isFinite), 0) * 1.18 || 1;
-    const bottom = 24, top = 18;
-    const slot = width / years.length;
-    const plot = height - top - bottom;
-    // Narrow charts: two-digit years, and the amounts only in each bar's label and tooltip.
-    const shortYears = slot < 34;
-    const showValues = slot >= 30;
-    let svg = `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${escapeHtml(label)}">
-        <line class="bo-gridline" x1="0" x2="${width}" y1="${top + plot}" y2="${top + plot}"></line>`;
-    years.forEach((year, i) => {
-        const value = values[i];
-        const x = i * slot + slot * 0.16;
-        const barWidth = slot * 0.68;
-        const centre = x + barWidth / 2;
-        const active = year === selected;
-        // The running year is not complete: a dashed outline says so next to the note under the chart.
-        const partial = year === CURRENT_YEAR;
-        const axis = `<text class="bo-axis" x="${centre.toFixed(1)}" y="${height - 6}" text-anchor="middle">${shortYears ? `’${String(year).slice(2)}` : year}${partial ? '*' : ''}</text>`;
-        if (Number.isFinite(value)) {
-            const barHeight = Math.max(2, plot * value / max);
-            const y = top + plot - barHeight;
-            const text = `${partial ? `${year}, ${t('year_to_date')}` : year}: ${format(value)}`;
-            svg += `<g class="bo-bar-group${active ? ' is-active' : ''}${partial ? ' is-partial' : ''}" data-action="${action}" data-year="${year}" tabindex="0" role="button" aria-pressed="${active}" aria-label="${escapeHtml(text)}">
-                <title>${escapeHtml(text)}</title>
-                <rect class="bo-bar-hit" x="${(i * slot).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${height}"></rect>
-                <rect class="bo-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${barHeight.toFixed(1)}"></rect>
-                ${showValues ? `<text class="bo-bar-value" x="${centre.toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle">${escapeHtml(format(value, true))}</text>` : ''}
-                ${axis}
-            </g>`;
-        } else {
-            svg += `<rect class="bo-bar bo-bar--pending" aria-hidden="true" x="${x.toFixed(1)}" y="${(top + plot - 6).toFixed(1)}" width="${barWidth.toFixed(1)}" height="6"></rect>
-                ${axis}`;
-        }
-    });
-    return `${svg}</svg>`;
-}
-
-/** The note under a year chart that explains the starred, dashed bar of the running year. */
-const partialNote = () => `<p class="bo-chart-note">${escapeHtml(t('year_partial', { year: CURRENT_YEAR }))}</p>`;
-
-const pendingYears = () => yearsShown().some(year => yearTotal(year) === null && !yearError(year));
-
-function pendingGenresNote(films) {
-    const pending = isWorld() ? genresPending(films) : 0;
-    return pending ? ` · ${escapeHtml(t('genres_pending', { count: pending }))}` : '';
-}
-
-// ----- «По жанрам» -----
-
-function renderGenres() {
-    const year = state.genreYear;
-    const films = marketFilms(year, { lookUp: true });
-    const head = `<div class="bo-card__head"><h2>${escapeHtml(t('genres_title', { year }))}</h2>
-        <span class="bo-card__note">${escapeHtml(t(isWorld() ? 'genres_note_world' : 'genres_note'))}${films ? pendingGenresNote(films) : ''}</span>
-        <div class="bo-card__tools">${marketSwitch()}${yearNav(year, 'genre-year')}</div></div>`;
-    if (yearError(year)) return `<div class="bo-card">${head}${errorState('retry-genre-year')}</div>`;
-    if (!films) return `<div class="bo-card">${head}<div class="bo-card__body">${skeleton(5)}</div></div>`;
-    const updated = (isWorld() ? state.worldYears : state.years).get(year);
-    if (updated) showUpdated(updated.fetchedAt);
-    if (!films.length) return `<div class="bo-card">${head}${emptyState()}</div>`;
-
-    const genres = genreEntries(films);
-    if (!genres.some(entry => entry.key === state.genre)) state.genre = genres[0]?.key || null;
-    const selected = genres.find(entry => entry.key === state.genre);
-    const bars = barList(genres, { action: 'genre', active: state.genre });
-    if (!selected) return `<div class="bo-card">${head}<div class="bo-card__body">${bars}</div></div>`;
-
-    const name = selected.name;
-    const genreFilms = selected.films;
-    const count = genreFilms.length;
-    const fourth = isWorld()
-        ? kpi(t('genre_us_share'), `${number(sum(genreFilms, 'domestic') / (selected.value || 1) * 100, 1)}%`, escapeHtml(money(sum(genreFilms, 'domestic'))))
-        : kpi(t('genre_tickets'), sum(genreFilms, 'tickets') ? number(sum(genreFilms, 'tickets')) : '—', escapeHtml(t('genre_tickets_note')));
-    const kpis = `<div class="bo-kpis bo-kpis--compact">
-        ${kpi(t('genre_gross'), money(selected.value), escapeHtml(t('genre_gross_note', { share: `${number(selected.share * 100, 1)}%` })))}
-        ${kpi(t('genre_films'), number(count), escapeHtml(t('genre_films_note')))}
-        ${kpi(t('genre_average'), money(selected.value / count), escapeHtml(t(isWorld() ? 'genre_average_note_world' : 'genre_average_note')))}
-        ${fourth}
-    </div>`;
-    // Every year by the same rule (genreShare), so no bar is a guess and no year searches TMDB.
-    const shares = yearsShown().map(each => genreShare(each, selected.key));
-    const trend = `<div class="bo-card__sub"><h3>${escapeHtml(t('genre_trend', { genre: name }))}</h3>
-        <span class="bo-card__note">${escapeHtml(t(isWorld() ? 'genre_trend_note_world' : 'genre_trend_note'))}${shares.some(value => value === null) ? ` · ${escapeHtml(t('years_loading'))}` : ''}</span></div>
-        <div class="bo-chart bo-chart--small" data-chart="trend">${yearBars(shares, {
-        chart: 'trend',
-        selected: year,
-        action: 'genre-year-set',
-        label: t('genre_trend', { genre: name }),
-        fallbackWidth: 440,
-        height: 190,
-        format: (value, short) => `${number(value * 100, short ? 0 : 1)}%`
-    })}</div>${partialNote()}`;
-    const limit = 10;
-    const shownFilms = state.genreShowAll ? genreFilms : genreFilms.slice(0, limit);
-    return `<div class="bo-grid">
-        <div class="bo-card">${head}<div class="bo-card__body">${bars}</div></div>
-        <div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(name)} · ${year}</h2></div>
-            <div class="bo-card__body">${kpis}${trend}</div></div>
-    </div>
-    <div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(t('genre_films_title', { genre: name, year }))}</h2>
-        <span class="bo-card__note">${escapeHtml(t(isWorld() ? 'year_films_note_world' : 'year_films_note'))}</span></div>
-        ${yearTable(shownFilms, year, { showGenre: false, caption: t('genre_films_title', { genre: name, year }) })}
-        ${showMore(count, { limit, all: state.genreShowAll }, 'toggle-genre-films')}
-    </div>`;
-}
-
-// ----- «По годам» -----
-
-function renderYears() {
-    const year = state.selectedYear;
-    const world = isWorld();
-    const films = marketFilms(year, { lookUp: true });
-    const chart = `<div class="bo-card">
-        <div class="bo-card__head"><h2>${escapeHtml(t('years_title'))}</h2>
-            <span class="bo-card__note">${escapeHtml(t(world ? 'years_note_world' : 'years_note'))}${pendingYears() ? ` · ${escapeHtml(t('years_loading'))}` : ''}</span>
-            <div class="bo-card__tools">${marketSwitch()}</div></div>
-        <div class="bo-card__body"><div class="bo-chart" data-chart="years">${yearBars(yearsShown().map(yearTotal), {
-        chart: 'years',
-        selected: year,
-        action: 'select-year',
-        label: t('years_title'),
-        height: 260,
-        format: (value, short) => (short ? number(value / 1e9, 1) : money(value))
-    })}</div>${partialNote()}</div>
-        <p class="bo-data-note">${escapeHtml(t(world ? 'data_note_world' : 'data_note'))}</p>
-    </div>`;
-    if (!films) {
-        return chart + (yearError(year)
-            ? `<div class="bo-card">${errorState('retry-selected-year')}</div>`
-            : `<div class="bo-card"><div class="bo-card__body">${skeleton(4)}</div></div>`);
-    }
-    const updated = (world ? state.worldYears : state.years).get(year);
-    if (updated) showUpdated(updated.fetchedAt);
-
-    if (!films.length) return `${chart}<div class="bo-card">${emptyState()}</div>`;
-    const total = sum(films, 'gross');
-    // The running year against a whole one would read as a fall all year, and The Numbers
-    // publishes no same-period figure for last year, so the running year shows no change.
-    const previous = year === CURRENT_YEAR ? null : yearTotal(year - 1);
-    const delta = previous ? (total - previous) / previous * 100 : null;
-    const leader = films[0];
-    matchFilms(leader ? [leader] : []);
-    const deltaNote = delta === null
-        ? (year === CURRENT_YEAR ? escapeHtml(t('year_to_date')) : '')
-        : `${change(delta, 1)} ${escapeHtml(t('year_kpi_vs', { year: year - 1 }))}${year === CURRENT_YEAR ? ` · ${escapeHtml(t('year_to_date'))}` : ''}`;
-    const domestic = sum(films, 'domestic');
-    const second = world
-        ? kpi(t('year_kpi_us_share'), `${number(domestic / (total || 1) * 100, 1)}%`, escapeHtml(money(domestic)))
-        : kpi(t('year_kpi_tickets'), sum(films, 'tickets') ? number(sum(films, 'tickets')) : '—', escapeHtml(t('genre_tickets_note')));
-    const threshold = world ? 1e9 : 1e8;
-    const kpis = `<div class="bo-kpis">
-        ${kpi(t(world ? 'year_kpi_total_world' : 'year_kpi_total'), money(total), deltaNote)}
-        ${second}
-        ${kpi(t('year_kpi_leader'), leaderTitle(leader), escapeHtml(money(leader?.gross)), { film: true })}
-        ${kpi(t(world ? 'year_kpi_billion' : 'year_kpi_big'), number(films.filter(film => film.gross >= threshold).length), escapeHtml(t(world ? 'year_kpi_billion_note' : 'year_kpi_big_note')))}
-    </div>`;
-
-    const genreBars = barList(genreEntries(films), { action: 'open-genre', extra: `data-year="${year}"` });
-    let sideCard;
-    if (world) {
-        // Where the year's money came from: no distributors in the world table.
-        const split = barList([
-            { key: 'us', name: t('market_us'), value: domestic, share: total ? domestic / total : 0, note: money(domestic) },
-            { key: 'rest', name: t('col_international'), value: total - domestic, share: total ? (total - domestic) / total : 0, note: money(total - domestic) }
-        ]);
-        const outside = films.filter(film => film.domestic !== null && film.domesticShare !== null && film.domesticShare < 10).length;
-        sideCard = `<div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(t('year_where', { year }))}</h2><span class="bo-card__note">${escapeHtml(t('year_where_note', { count: outside }))}</span></div>
-            <div class="bo-card__body">${split}</div></div>`;
-    } else {
-        const byDistributor = new Map();
-        films.forEach(film => {
-            const key = film.distributor || '—';
-            const entry = byDistributor.get(key) || { gross: 0, count: 0 };
-            entry.gross += film.gross || 0;
-            entry.count += 1;
-            byDistributor.set(key, entry);
-        });
-        const distributors = [...byDistributor.entries()].sort((a, b) => b[1].gross - a[1].gross).slice(0, 8);
-        const bars = barList(distributors.map(([key, entry]) => ({
-            key,
-            name: key,
-            value: entry.gross,
-            share: total ? entry.gross / total : 0,
-            note: `${money(entry.gross)} · ${t('films_count', { count: entry.count })}`
-        })), { action: 'year-distributor', active: state.yearDistributor });
-        sideCard = `<div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(t('year_distributors', { year }))}</h2><span class="bo-card__note">${escapeHtml(t('year_distributors_note'))}</span></div>
-            <div class="bo-card__body">${bars}</div></div>`;
-    }
-
-    const filtered = !world && state.yearDistributor ? films.filter(film => (film.distributor || '—') === state.yearDistributor) : films;
-    const limit = 20;
-    const shownFilms = state.yearShowAll ? filtered : filtered.slice(0, limit);
-    const filter = !world && state.yearDistributor
-        ? `<button type="button" class="chip bo-chip" data-action="year-distributor" data-key="${escapeHtml(state.yearDistributor)}" title="${escapeHtml(t('filter_clear'))}">${escapeHtml(t('filter_only', { name: state.yearDistributor }))}${icon('CLOSE')}</button>`
-        : '';
-    return `${chart}
-    ${kpis}
-    <div class="bo-grid bo-grid--even">
-        <div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(t('year_genres', { year }))}</h2><span class="bo-card__note">${escapeHtml(t('year_genres_note'))}${pendingGenresNote(films)}</span></div>
-            <div class="bo-card__body">${genreBars}</div></div>
-        ${sideCard}
-    </div>
-    <div class="bo-card"><div class="bo-card__head"><h2>${escapeHtml(t(world ? 'year_films_world' : 'year_films', { year }))}</h2>
-        <span class="bo-card__note">${escapeHtml(t(world ? 'year_films_note_world' : 'year_films_note'))}</span>
-        <div class="bo-card__tools">${filter}${yearNav(year, 'selected-year-step')}</div></div>
-        ${yearTable(shownFilms, year, { caption: t(world ? 'year_films_world' : 'year_films', { year }) })}
-        ${showMore(filtered.length, { limit, all: state.yearShowAll }, 'toggle-year-films')}
-    </div>`;
+    const seen = state.marks ? films.filter(isSeen) : [];
+    const listed = !state.marks || state.seen === 'all' ? films : state.seen === 'yes' ? seen : films.filter(film => !seen.includes(film));
+    const shown = listed.slice(0, state.recordsShown);
+    matchFilms(shown);
+    const most = grossOf(films[0]);
+    const legend = scope === 'world' ? `<p class="bo-legend"><span><i></i>${escapeHtml(t('market_us'))}</span><span><i></i>${escapeHtml(t('rest_of_world'))}</span></p>` : '';
+    const count = state.marks ? `<p class="bo-note">${escapeHtml(t('seen_count', { count: seen.length, total: films.length }))}</p>` : '';
+    const filter = state.marks ? segmented(t('seen_label'), 'seen', [['all', t('seen_all')], ['yes', t('seen_yes')], ['no', t('seen_no')]], state.seen) : '';
+    return `${nearCards(films)}
+        ${head(filter)}
+        ${legend || count ? `<div class="bo-under">${count}${legend}</div>` : ''}
+        <section class="panel bo-list" data-key="records">${shown.length ? `<ol>${shown.map(film => recordRow(film, most)).join('')}</ol>` : emptyState(t('seen_none'), t(state.seen === 'yes' ? 'seen_none_yes' : 'seen_none_no'))}
+            ${listed.length > shown.length ? `<button type="button" class="bo-more" data-action="more-records">${escapeHtml(t('show_more'))}</button>` : ''}</section>`;
 }
 
 // ----- page -----
 
-/** The pages the open tab needs, the shown year first; every other year waits behind it. */
-function requestData() {
-    if (state.tab === 'records') {
-        ensureRecords(state.recordsScope);
-    } else if (state.tab === 'genres') {
-        ensureYear(state.genreYear, true);
-        // The trend needs every year's table, and in «Мир» the US tables for genres too.
-        yearsShown().forEach(year => (isWorld() ? ensureYear(year) : ensureYearTotal(year)));
-    } else if (state.tab === 'years') {
-        ensureYear(state.selectedYear, true);
-        yearsShown().forEach(ensureYearTotal);
+/** The lines are drawn at their measured width, so one unit is one pixel and the names keep their size. */
+const raceObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width > 0 && Math.abs(state.raceWidth - width) > 1) {
+        state.raceWidth = width;
+        scheduleRepaint();
     }
-}
-
-/*
- * Bar charts are drawn at their measured width. A chart that changes width (a window
- * resize, the grid stacking) asks for one repaint with the new width.
- */
-const chartObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
-    let changed = false;
-    entries.forEach(entry => {
-        const name = entry.target.dataset.chart;
-        const width = Math.round(entry.contentRect.width);
-        if (name && width > 0 && Math.abs((state.chartWidths[name] || 0) - width) > 1) {
-            state.chartWidths[name] = width;
-            changed = true;
-        }
-    });
-    if (changed) scheduleRepaint();
 }) : null;
-const watchedCharts = new WeakSet();
-
-function watchCharts(panel) {
-    panel.querySelectorAll('.bo-chart[data-chart]').forEach(chart => {
-        if (watchedCharts.has(chart)) return;
-        watchedCharts.add(chart);
-        chartObserver?.observe(chart);
-    });
-}
+let watchedRace = null;
 
 function render() {
     Object.entries(panels).forEach(([name, panel]) => { panel.hidden = name !== state.tab; });
     const panel = panels[state.tab];
-    requestData();
-    const html = state.tab === 'now' ? renderNow()
-        : state.tab === 'records' ? renderRecords()
-            : state.tab === 'genres' ? renderGenres()
-                : renderYears();
-    if (repaint(panel, html)) watchCharts(panel);
+    const html = state.tab === 'now' ? renderNow() : state.tab === 'years' ? renderYears() : renderRecords();
+    repaint(panel, html);
     panel.setAttribute('aria-busy', String(/bo-skeleton/.test(html)));
+    const race = panel.querySelector('[data-race]');
+    if (race && race !== watchedRace) {
+        raceObserver?.disconnect();
+        raceObserver?.observe(race);
+        watchedRace = race;
+    }
     // Bring the marked film into view once, when its row first appears.
-    const marked = !state.markScrolled && panel.querySelector('.bo-row--marked');
+    const marked = state.marked && !state.markScrolled && panel.querySelector(`li[data-key="${CSS.escape(state.marked)}"]:is(.is-marked, :has([data-action="film"]))`);
     if (marked) {
         state.markScrolled = true;
         marked.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -995,7 +861,7 @@ function selectTab(tab, focus = false) {
         button.tabIndex = selected ? 0 : -1;
         if (selected && focus) button.focus();
     });
-    try { history.replaceState(history.state, '', `${location.pathname}${location.search}#${tab}`); } catch { /* not important */ }
+    history.replaceState(history.state, '', `${location.pathname}${location.search}#${tab}`);
     render();
 }
 
@@ -1012,93 +878,58 @@ function bindTabs() {
     });
 }
 
-function bindActions() {
-    const handle = target => {
-        const action = target.dataset.action;
-        if (['genre-year', 'genre-year-set', 'open-genre', 'select-year', 'selected-year-step'].includes(action)) state.yearChosen = true;
-        if (action === 'toggle-weekend') { state.showAllWeekend = !state.showAllWeekend; render(); }
-        else if (action === 'retry-weekend') { state.weekend = null; render(); loadWeekend(true); }
-        else if (action === 'records-scope') { state.recordsScope = target.dataset.scope; state.recordsShown = RECORDS_STEP; render(); }
-        else if (action === 'more-records') { state.recordsShown += RECORDS_STEP; render(); }
-        else if (action === 'retry-records') { loadRecords(state.recordsScope, true); render(); }
-        else if (action === 'genre') { state.genre = target.dataset.key; state.genreShowAll = false; render(); }
-        else if (action === 'genre-year') { state.genreYear = Math.min(CURRENT_YEAR, state.genreYear + Number(target.dataset.step)); state.genreShowAll = false; render(); }
-        else if (action === 'genre-year-set') { state.genreYear = Number(target.dataset.year); state.genreShowAll = false; render(); }
-        else if (action === 'retry-genre-year') { retryYear(state.genreYear); render(); }
-        else if (action === 'market') {
-            state.market = target.dataset.market === 'us' ? 'us' : 'world';
-            state.yearDistributor = null;
-            state.genreShowAll = false;
-            state.yearShowAll = false;
-            render();
-        }
-        else if (action === 'toggle-genre-films') { state.genreShowAll = !state.genreShowAll; render(); }
-        else if (action === 'open-genre') {
-            // From «По годам»: the same genre and year in «По жанрам».
-            state.genre = target.dataset.genre || target.dataset.key;
-            state.genreYear = Number(target.dataset.year) || state.genreYear;
-            state.genreShowAll = false;
-            selectTab('genres');
-            window.scrollTo({ top: 0, behavior: 'auto' });
-        }
-        else if (action === 'select-year') { setSelectedYear(Number(target.dataset.year)); }
-        else if (action === 'selected-year-step') { setSelectedYear(state.selectedYear + Number(target.dataset.step)); }
-        else if (action === 'retry-selected-year') { retryYear(state.selectedYear); render(); }
-        else if (action === 'year-distributor') {
-            state.yearDistributor = state.yearDistributor === target.dataset.key ? null : target.dataset.key;
-            state.yearShowAll = false;
-            render();
-        }
-        else if (action === 'toggle-year-films') { state.yearShowAll = !state.yearShowAll; render(); }
-    };
-    const setSelectedYear = year => {
-        const first = Math.max(BoxOfficeService.FIRST_YEAR, CURRENT_YEAR - 30);
-        state.selectedYear = Math.max(first, Math.min(CURRENT_YEAR, year));
-        state.yearDistributor = null;
-        state.yearShowAll = false;
-        render();
-    };
-    document.querySelector('.bo').addEventListener('click', event => {
-        const target = event.target.closest('[data-action]');
-        if (target) handle(target);
-    });
-    document.querySelector('.bo').addEventListener('keydown', event => {
-        // Chart bars are SVG groups with role="button"; native buttons need no help.
-        const target = event.target.closest('[role="button"][data-action]');
-        if (!target || (event.key !== 'Enter' && event.key !== ' ')) return;
-        event.preventDefault();
-        // The repaint updates the bar in place, so it keeps the focus.
-        handle(target);
-    });
-}
-
-function ensureNavigation() {
-    if (window.navigation && typeof window.navigation.setActivePage === 'function') {
-        window.navigation.setActivePage('box-office');
-        return;
+const actions = {
+    weekend: ({ value }) => { state.date = value; state.isFilmOpen = false; state.film = null; },
+    film: ({ film }) => {
+        state.isFilmOpen = !(state.isFilmOpen && state.film === film);
+        state.film = film;
+        state.race = null;
+    },
+    race: ({ film }) => { state.race = film; },
+    'toggle-all': () => { state.showAll = !state.showAll; },
+    'retry-film': () => {
+        const film = weekendCharts().flatMap(chart => chart.films).find(item => item.slug === state.film);
+        if (film) askFilm(film, true);
+    },
+    year: ({ value }) => { Object.assign(state, { year: Number(value), yearChosen: true, genre: null, showYearList: false }); },
+    genre: ({ genre }) => { state.genre = genre && genre !== state.genre ? genre : null; },
+    'toggle-year-list': () => { state.showYearList = !state.showYearList; },
+    scope: ({ value }) => { state.scope = value; state.recordsShown = RECORDS_STEP; },
+    seen: ({ value }) => { state.seen = value; state.recordsShown = RECORDS_STEP; },
+    'more-records': () => { state.recordsShown += RECORDS_STEP; },
+    retry: () => {
+        if (state.tab === 'now') askWeekend(true);
+        else if (state.tab === 'years') askYear(state.year, true);
+        else askRecords(state.scope, true);
     }
-    if (typeof Navigation !== 'undefined') window.navigation = new Navigation('box-office');
-}
+};
 
 async function start() {
     const left = Utils.keepPlace(() => ({ view: Object.fromEntries(KEPT_CHOICES.map(name => [name, state[name]])) }));
-    // The marked film was scrolled to when the page was opened by its link.
-    Object.assign(state, left.view, { markScrolled: 'y' in left });
+    // The marked film was chosen and scrolled to when the page was opened by its link.
+    if ('y' in left) Object.assign(state, left.view, { markScrolled: true, markShown: { now: true, records: true } });
     await i18n.init();
     i18n.translatePage();
     document.title = t('page_title');
-    ensureNavigation();
+    if (window.navigation?.setActivePage) window.navigation.setActivePage('box-office');
+    else if (typeof Navigation !== 'undefined') window.navigation = new Navigation('box-office');
     bindTabs();
-    bindActions();
+    document.querySelector('.bo').addEventListener('click', event => {
+        const target = event.target.closest('[data-action]');
+        if (!target) return;
+        actions[target.dataset.action]?.(target.dataset);
+        render();
+    });
     holdRepaintsWhilePressed();
+    narrow.addEventListener('change', () => render());
     i18n.onLocaleChange(() => {
         document.title = t('page_title');
         render();
     });
-    const fromHash = location.hash.replace('#', '');
-    if (panels[fromHash]) selectTab(fromHash);
-    else render();
-    loadWeekend();
+    // «По жанрам» was a tab of its own; the genres are in «Год» now.
+    const hash = location.hash.replace('#', '').replace(/^genres$/, 'years');
+    selectTab(TABS.includes(hash) ? hash : 'now');
+    loadMarks().catch(error => console.warn('[box-office] The marks of films were not read:', error));
 }
 
 start();

@@ -125,11 +125,9 @@ const DEFAULT_NEWS_SETTINGS = Object.freeze({
     /**
      * View. `textSize`: 's', 'm' or 'l'. `spacing`: 'dense', 'normal' or 'roomy'. `images`: 'all',
      * 'top' (only stories several outlets told) or 'none'. `summary`: the teaser under the headline.
-     * `readOn`: 'open' or 'scroll'. `expandFirst`: 'media' or 'text'.
+     * `readOn`: 'open' or 'scroll'. `expandFirst`: 'media' or 'text'. `layout`: 'issue' or 'feed'.
      */
-    view: { textSize: 'm', spacing: 'normal', images: 'all', summary: true, expandFirst: 'media', readOn: 'open', showNavCount: true },
-    /** «Главное за сутки» folded. */
-    topCollapsed: false
+    view: { layout: 'issue', textSize: 'm', spacing: 'normal', images: 'all', summary: true, expandFirst: 'media', readOn: 'open', showNavCount: true }
 });
 
 function cloneDefaults() {
@@ -199,6 +197,7 @@ function normalizeNewsSettings(raw) {
     settings.translation.summaries = boolOr(input.translation?.summaries, false);
     // Before the view choices there was one switch, `density`: 'compact' meant no pictures, tight rows.
     const compact = input.view?.density === 'compact';
+    settings.view.layout = oneOf(input.view?.layout, ['issue', 'feed'], 'issue');
     settings.view.textSize = oneOf(input.view?.textSize, ['s', 'm', 'l'], 'm');
     settings.view.spacing = oneOf(input.view?.spacing, ['dense', 'normal', 'roomy'], compact ? 'dense' : 'normal');
     settings.view.images = oneOf(input.view?.images, ['all', 'top', 'none'], compact ? 'none' : 'all');
@@ -206,7 +205,6 @@ function normalizeNewsSettings(raw) {
     settings.view.expandFirst = oneOf(input.view?.expandFirst, ['media', 'text'], 'media');
     settings.view.readOn = oneOf(input.view?.readOn, ['open', 'scroll'], 'open');
     settings.view.showNavCount = boolOr(input.view?.showNavCount, true);
-    settings.topCollapsed = boolOr(input.topCollapsed, false);
     COMPLETE_SETTINGS.add(settings);
     return settings;
 }
@@ -321,7 +319,7 @@ function itemText(item) {
     const names = (item.titles || []).flatMap(title => [title.title, title.titleRu]);
     const people = (item.people || []).map(person => person.name);
     const alsoTitles = (item.also || []).flatMap(entry => [entry.title, entry.summary]);
-    return ` ${normalizeText([item.title, item.summary, ...alsoTitles, ...names, ...people].filter(Boolean).join(' '))} `;
+    return ` ${normalizeText([item.title, item.summary, item.ru?.title, item.ru?.text, item.story?.name, item.story?.nameRu, ...alsoTitles, ...names, ...people].filter(Boolean).join(' '))} `;
 }
 
 function containsWord(text, word) {
@@ -538,12 +536,6 @@ function filterNewsItems(items, settings, context = null, quick = {}) {
         });
     }
     return { items: visible, hidden };
-}
-
-/** «Главное за сутки»: the head's `top` ids that are still visible, in the head's order. */
-function topNewsItems(head, visibleItems, limit = 5) {
-    const byId = new Map((visibleItems || []).map(item => [item.id, item]));
-    return (head?.top || []).map(id => byId.get(id)).filter(item => item && item.visibleOutletCount >= 2).slice(0, limit);
 }
 
 /** Items newer than the last visit (for the count in «Афиша» and «Вы остановились здесь»). */
@@ -831,7 +823,6 @@ Object.assign(NewsFeedService, {
     isSpoilerHidden,
     visibleAlso,
     filterNewsItems,
-    topNewsItems,
     countNewItems,
     groupItemsByDay,
     titleKey

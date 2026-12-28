@@ -381,7 +381,6 @@ export class NewsSettingsPane {
                     ${this.segRow('readOn', s.view.readOn, this.t('read_on'), '', [['open', this.t('read_open')], ['scroll', this.t('read_scroll')]])}
                     ${s.translation.mode !== 'original' ? this.toggleRow('summaries', s.translation.summaries, this.t('tr_summaries'), '') : ''}
                     ${this.toggleRow('showNavCount', s.view.showNavCount, this.t('nav_count'), '')}
-                    ${this.toggleRow('topCollapsed', s.topCollapsed, this.t('top_collapsed'), '')}
                 </div>`)}</div></div>`);
         for (const input of this.root.querySelectorAll('input[type="checkbox"]')) input.checked = input.hasAttribute('checked');
         this.bind();
@@ -469,7 +468,6 @@ export class NewsSettingsPane {
                 else if (name === 'summaries') settings.translation.summaries = input.checked;
                 else if (name === 'showNavCount') settings.view.showNavCount = input.checked;
                 else if (name === 'summary') settings.view.summary = input.checked;
-                else if (name === 'topCollapsed') settings.topCollapsed = input.checked;
             });
         });
         const addWord = input => {

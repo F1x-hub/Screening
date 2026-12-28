@@ -12,6 +12,9 @@ class TheNumbersService {
     static SOURCE_HOST = 'www.the-numbers.com';
     static SOURCE_YEAR_TOLERANCE = 1;
     static SOURCE_DISCOVERY_LIMIT = 8;
+    /** Shared with BoxOfficeService: the site refused, so nothing asks it before this time. */
+    static BLOCK_KEY = 'the_numbers_blocked_until_v1';
+    static BLOCK_MS = 6 * 60 * 60 * 1000;
 
     constructor(options = {}) {
         this.storage = options.storage || (typeof chrome !== 'undefined' ? chrome.storage?.local : null);
@@ -270,21 +273,38 @@ class TheNumbersService {
         }
     }
 
+    /**
+     * The sums in the tiles at the top of a film's page, which replaced the finance table in
+     * late 2026. A rounded one ("$637.2 million") has its exact value in the title.
+     */
+    static parseHeroAmounts(html) {
+        const amounts = {};
+        for (const [, label, attributes, shown] of html.matchAll(/profile-hero-label">([^<]*)<\/p>\s*<div class="v"([^>]*)>([^<]*)/gi)) {
+            const rounded = shown.match(/\$([\d,.]+)\s*(million|billion)/i);
+            amounts[this.stripHtml(label).toLowerCase()] = this.parseMoney(attributes.match(/title="([^"]*)"/i)?.[1])
+                ?? (rounded
+                    ? Math.round(Number(rounded[1].replace(/,/g, '')) * (/^b/i.test(rounded[2]) ? 1e9 : 1e6))
+                    : this.parseMoney(shown));
+        }
+        return amounts;
+    }
+
     static parseHtml(html, sourceUrl = '') {
         if (typeof html !== 'string' || !html.trim()) throw new Error('THE_NUMBERS_EMPTY_RESPONSE');
 
         const financeTable = html.match(/<table\b[^>]*\bid\s*=\s*["']movie_finances["'][^>]*>[\s\S]*?<\/table>/i)?.[0];
-        if (!financeTable) throw new Error('THE_NUMBERS_FINANCE_TABLE_NOT_FOUND');
+        const hero = this.parseHeroAmounts(html);
+        if (!financeTable && !Object.keys(hero).length) throw new Error('THE_NUMBERS_FINANCE_TABLE_NOT_FOUND');
 
-        const rows = financeTable.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
+        const rows = financeTable?.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi) || [];
         const result = {
             provider: 'the-numbers',
             sourceUrl: this.normalizeUrl(sourceUrl),
             currency: 'USD',
             theatrical: {
-                domestic: null,
-                international: null,
-                worldwide: null
+                domestic: hero.domestic ?? null,
+                international: hero.international ?? null,
+                worldwide: hero.worldwide ?? null
             },
             physicalMedia: {
                 region: 'domestic',
@@ -389,12 +409,16 @@ class TheNumbersService {
 
     async fetchHtml(sourceUrl) {
         if (!this.fetchImpl) throw new Error('THE_NUMBERS_FETCH_UNAVAILABLE');
+        const { BLOCK_KEY, BLOCK_MS } = TheNumbersService;
+        const wait = (Number((await this.storage?.get?.(BLOCK_KEY))?.[BLOCK_KEY]) || 0) - Date.now();
+        if (wait > 0 && wait <= BLOCK_MS) throw new Error('THE_NUMBERS_BLOCKED');
         const response = await this.fetchImpl(sourceUrl, {
             method: 'GET',
             credentials: 'omit',
             cache: 'no-store',
             headers: { Accept: 'text/html,application/xhtml+xml' }
         });
+        if ([401, 403, 429].includes(response.status)) await this.storage?.set?.({ [BLOCK_KEY]: Date.now() + BLOCK_MS });
         if (!response.ok) throw new Error(`THE_NUMBERS_HTTP_${response.status}`);
         return response.text();
     }

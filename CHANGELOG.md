@@ -7,8 +7,28 @@ keeps npm-compatible three-component semver metadata.
 <details open>
 <summary><strong>Unreleased</strong></summary>
 
+### Features
+
+- «Новости» open as an issue of the day instead of one long list. The main news stands on top with a large picture; below it are the films and series with several pieces of news, each with how its story went on, then new trailers, release dates, short news and anime. Every news item stands in the issue once.
+  - Lists, games and advertising stay out of the issue. «Не вошло в выпуск» at the end shows them all and says why.
+  - «Лента» beside it is the full feed by day, now in dense rows. The choice is remembered, and a search always looks through the feed.
+  - News opens in the middle of the window, on a page of its own with large text and the feed dimmed behind it. The headline comes first, then the picture or the trailer and the text; after them the film, the other outlets, the earlier news about the same film and the next news. The arrows beside the page go on without closing it, and the feed keeps its place.
+  - Keys: J and K move through the news, O opens, M marks as read, the arrows turn the open news and Escape closes it.
+  - A streaming service's chart of old titles and lists that hide behind an ordinary headline stay out of the issue too. Two release dates no longer make a section of their own, and short news have pictures.
+  - «Главное» at the side and its setting are gone: the issue does that work.
+- «Прокат» is made anew and says what the numbers mean.
+  - «Уикенд» begins with a sentence: how much the cinemas took, against the week before, who leads and with what share. Eight bars beside it open any of the last eight weekends. Every film shows its gross as a bar, its earlier weekends and its fall or growth.
+  - A chosen film opens beside the list, in a narrow window under its row: what happened to it this weekend in words, its sums in the US and in the world against the budget, grosses by day and by country. Below, «Кто идёт быстрее» compares the runs of up to five films by day in release.
+  - «Год» shows the twenty main films as a map where the area is the worldwide gross. A genre lights up its films and lists all of them; each genre has its share. Bars open any of the last twelve years.
+  - «Рекорды» say how far this year's films are from the next place, split every gross into the US and the rest of the world, and show which of the hundred you have seen, with your scores.
+  - The page asks The Numbers for much less: about 12 pages on a first visit, one at a time with a pause, and only for the tab that is open. When the site refuses, the extension leaves it alone for six hours and says so.
+  - Gone from the page: the US market with its distributors and tickets, and the twelve-year trend of genres.
+- The news collector knows which film or series a piece of news is about, so «Гарри Поттер», "Harry Potter Season 2" and "Harry Potter" meet in one story, and it notices the release dates news names.
+- The collector can write Russian headlines and short retellings with DeepSeek. This is off by default because it spends the balance of the DeepSeek key (`NEWS_AI_DIGEST`).
+
 ### Fixes
 
+- The box office of a film is back on the film page. The Numbers changed its film pages, and the extension no longer found the sums there. Disc sales are still read only from the old layout; none were seen in the new one.
 - The volume stays as it was set when a film starts and when the next episode opens. On Alloha, KinoGo and VidLink the sound went to 0%: the provider muted its video a few milliseconds after the player had set the volume, or while the stream was loading, and the player did not notice.
 
 </details>

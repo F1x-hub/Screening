@@ -5,10 +5,13 @@
  * cache, so an open page costs at most one request per chart per cache period. Parsing is
  * plain text matching on the tables, so it also runs in Node tests.
  *
- * Pages read: the current domestic weekend chart (and the one before it, for the change),
- * the all-time worldwide and domestic records, and a year's top 100 domestic grosses, which
- * also carry each film's genre. The Numbers no longer publishes market-by-year or genre-share
- * pages, so the page counts those from the yearly top 100 and says so.
+ * Pages read: the domestic weekend charts (a past one once, then it is kept), a film's own
+ * page when it is chosen, the all-time worldwide and domestic records, a year's top 100
+ * worldwide, and its top 100 domestic grosses, which carry each film's genre. The Numbers no
+ * longer publishes genre-share pages, so the page counts those from the yearly top 100.
+ *
+ * The site blocks an address that reads much: one request at a time, a pause between them
+ * (`gapMs`), and none at all for BLOCK_MS after it refuses one.
  *
  * Films are matched to TMDB by English title and year, for the Russian title, the poster and
  * the link to the film page. A film without a confident match keeps its English title and no link.
@@ -23,13 +26,18 @@ class BoxOfficeService {
         worldYear: year => `/box-office-records/worldwide/all-movies/cumulative/released-in-${year}`
     };
     static CACHE_PREFIX = 'box_office_v1_';
-    // v3: matches carry TMDB genres (v2 changed the matching rules); older keys are dropped.
-    static MATCH_KEY = 'box_office_tmdb_matches_v3';
-    static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1', 'box_office_tmdb_matches_v2'];
+    // v4: matches carry a backdrop (v3 added TMDB genres); older keys are dropped.
+    static MATCH_KEY = 'box_office_tmdb_matches_v4';
+    static OLD_MATCH_KEYS = ['box_office_tmdb_matches_v1', 'box_office_tmdb_matches_v2', 'box_office_tmdb_matches_v3'];
     /** Matches kept: a world year needs up to 100 films, and twelve years are compared. */
     static MATCH_LIMIT = 2000;
-    /** Films whose own page totals are kept: a few weekend charts' worth. */
-    static FILM_TOTALS_LIMIT = 300;
+    /** Films whose own pages are kept, the latest read. */
+    static FILM_LIMIT = 40;
+    /** Past weekends kept, and the films of each. */
+    static WEEKENDS_KEPT = 12;
+    static WEEKEND_FILMS = 40;
+    /** Shared with TheNumbersService: the time before which the site is not asked. */
+    static BLOCK_KEY = 'the_numbers_blocked_until_v1';
     static HOUR = 60 * 60 * 1000;
     static TTL = {
         weekend: 6 * BoxOfficeService.HOUR,
@@ -39,6 +47,16 @@ class BoxOfficeService {
         film: 12 * BoxOfficeService.HOUR,
         match: 30 * 24 * BoxOfficeService.HOUR,
         noMatch: 3 * 24 * BoxOfficeService.HOUR
+    };
+    static BLOCK_MS = 6 * BoxOfficeService.HOUR;
+    /**
+     * Worldwide grosses of the 100 top films released in each finished year, read on
+     * 28 December 2026. They hardly change any more, so the bars of the years need no page each.
+     */
+    static YEAR_TOTALS = {
+        2015: 28320953558, 2016: 28608101383, 2017: 30192315371, 2018: 30217033254, 2019: 32002658644,
+        2020: 7387899514, 2021: 17240004958, 2022: 20950123469, 2023: 25026112100, 2024: 22189315771,
+        2025: 24126999478
     };
     /** The first year The Numbers' yearly tables are complete for. */
     static FIRST_YEAR = 1995;
@@ -53,7 +71,10 @@ class BoxOfficeService {
         this.tmdbService = options.tmdbService || null;
         this.now = options.now || (() => Date.now());
         this.timeoutMs = options.timeoutMs || BoxOfficeService.FETCH_TIMEOUT_MS;
+        this.gapMs = options.gapMs || 0;
         this.inFlight = new Map();
+        this.requests = [];
+        this.isRequesting = false;
         this.matchesPromise = null;
         // One queue of TMDB searches per service: visible rows go first, genre lookups after.
         this.matchQueue = [];
@@ -287,26 +308,62 @@ class BoxOfficeService {
         }).filter(row => row && row.gross !== null);
     }
 
+    /** "$400.0 million" → 400000000, "$1,234,567" → 1234567. */
+    static roundMoney(value) {
+        const match = /\$([\d,.]+)\s*(million|billion)/i.exec(this.text(value));
+        if (!match) return this.money(value);
+        return Math.round(Number(match[1].replace(/,/g, '')) * (match[2].toLowerCase() === 'billion' ? 1e9 : 1e6));
+    }
+
     /**
-     * A film page's theatrical totals ("Theatrical Performance"). A film released only in
-     * North America has no international row; its worldwide total is then the domestic one.
+     * The sums at the top of a film's page, by label ("domestic", "budget"…). A rounded one
+     * ("$637.2 million") has its exact value in the title. The table they stood in before,
+     * #movie_finances, is gone since late 2026.
      */
-    static parseFilmTotals(html) {
-        const table = /<table\b[^>]*\bid\s*=\s*["']movie_finances["'][^>]*>([\s\S]*?)<\/table>/i.exec(String(html || ''));
-        if (!table) return null;
-        const amounts = {};
-        for (const row of table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
-            const cells = [...row[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
-            const label = this.text(cells[0]?.[2]).toLowerCase();
-            const data = cells.find(cell => /\bclass\s*=\s*["'][^"']*\bdata\b/i.test(cell[1]));
-            if (!data) continue;
-            if (label === 'domestic box office') amounts.domestic = this.money(data[2]);
-            else if (label === 'international box office') amounts.international = this.money(data[2]);
-            else if (label === 'worldwide box office') amounts.worldwide = this.money(data[2]);
-        }
-        const worldwide = amounts.worldwide ?? (amounts.international == null ? amounts.domestic : null);
-        if (worldwide == null) return null;
-        return { worldwide, domestic: amounts.domestic ?? null, international: amounts.international ?? null };
+    static heroAmounts(html) {
+        return Object.fromEntries([...String(html || '').matchAll(/profile-hero-label">([^<]*)<\/p>\s*<div class="v"([^>]*)>([^<]*)/g)]
+            .map(([, label, attrs, shown]) => [this.text(label).toLowerCase(), this.money(/title="([^"]*)"/.exec(attrs)?.[1]) ?? this.roundMoney(shown)]));
+    }
+
+    /** The cells of the table under a heading of a film's page. */
+    static sectionRows(html, heading) {
+        const start = html.indexOf(`<h2>${heading}`);
+        if (start < 0) return [];
+        const table = html.slice(html.indexOf('<table', start), html.indexOf('</table>', start));
+        return [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)]
+            .map(row => [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(cell => cell[1]))
+            .filter(cells => cells.length > 0);
+    }
+
+    /**
+     * A film's own page: totals, budget, running time, grosses by day and by country. The
+     * day of previews is left out: The Numbers counts it in the first Friday as well.
+     */
+    static parseFilm(html) {
+        const source = String(html || '');
+        const { domestic = null, international = null, budget = null, ...sums } = this.heroAmounts(source);
+        // A film released only in North America has no worldwide sum of its own.
+        const worldwide = sums.worldwide ?? (international === null ? domestic : null);
+        if (worldwide === null) return null;
+        const page = source.slice(Math.max(0, source.indexOf('id="desktop_layout"')));
+        const minutes = /Running Time[\s\S]{0,80}?(\d+)\s*minutes/.exec(page);
+        return {
+            worldwide,
+            domestic,
+            international,
+            budget,
+            minutes: minutes ? Number(minutes[1]) : null,
+            days: this.sectionRows(page, 'Daily Box Office')
+                .filter(cells => this.text(cells[1]) !== 'P')
+                .map(cells => ({ date: this.isoDate(cells[0]), gross: this.money(cells[2]) }))
+                .filter(day => day.date && day.gross !== null)
+                .slice(0, 60),
+            countries: this.sectionRows(page, 'Box Office Summary')
+                .map(cells => ({ name: this.text(cells[0]), gross: this.money(cells[6] ?? '') }))
+                .filter(country => country.gross && !/total|rest of world/i.test(country.name))
+                .sort((left, right) => right.gross - left.gross)
+                .slice(0, 8)
+        };
     }
 
     /** Genre totals and shares from a year's films, largest first. */
@@ -327,11 +384,47 @@ class BoxOfficeService {
 
     // ----- fetching and cache -----
 
+    /** The page's HTML in its turn: one request at a time, `first` ahead of those waiting. */
+    fetchHtml(path, { first = false, force = false } = {}) {
+        return new Promise((resolve, reject) => {
+            this.requests[first ? 'unshift' : 'push']({ path, force, resolve, reject });
+            this.runRequests();
+        });
+    }
+
+    async runRequests() {
+        if (this.isRequesting) return;
+        this.isRequesting = true;
+        while (this.requests.length) {
+            // The pause comes before a request, whoever asks for it: a page often asks for the
+            // next one only after an answer. What is asked during the pause may still go first.
+            const pause = Math.min(this.gapMs, this.gapMs - (this.now() - (this.lastRequestAt ?? -Infinity)));
+            if (pause > 0) await new Promise(done => { setTimeout(done, pause); });
+            const { path, force, resolve, reject } = this.requests.shift();
+            try {
+                // Only the user's own «Повторить» asks a site that refused.
+                if (!force && await this.isBlocked()) throw new Error('BOX_OFFICE_BLOCKED');
+                const html = await this.requestHtml(path).finally(() => { this.lastRequestAt = this.now(); });
+                resolve(html);
+            } catch (error) {
+                reject(error);
+            }
+        }
+        this.isRequesting = false;
+    }
+
+    async isBlocked() {
+        const key = BoxOfficeService.BLOCK_KEY;
+        const until = Number((await this.storage?.get?.(key))?.[key]) || 0;
+        // A clock set back must not keep the site closed for long.
+        return until > this.now() && until - this.now() <= BoxOfficeService.BLOCK_MS;
+    }
+
     /**
-     * The page's HTML, or an error after timeoutMs: a site that never answers must not keep
-     * a skeleton up forever or hold the year queue behind it. The body read counts too.
+     * An error after timeoutMs: a site that never answers must not keep a skeleton up
+     * forever or hold the requests behind it. The body read counts too.
      */
-    async fetchHtml(path) {
+    async requestHtml(path) {
         if (!this.fetchImpl) throw new Error('BOX_OFFICE_FETCH_UNAVAILABLE');
         const controller = typeof AbortController === 'function' ? new AbortController() : null;
         let timer = null;
@@ -349,6 +442,9 @@ class BoxOfficeService {
                 headers: { Accept: 'text/html,application/xhtml+xml' },
                 signal: controller?.signal
             });
+            if ([401, 403, 429].includes(response.status)) {
+                await this.storage?.set?.({ [BoxOfficeService.BLOCK_KEY]: this.now() + BoxOfficeService.BLOCK_MS });
+            }
             if (!response.ok) throw new Error(`BOX_OFFICE_HTTP_${response.status}`);
             return response.text();
         })();
@@ -381,16 +477,16 @@ class BoxOfficeService {
      * A parsed page from the cache while it is fresh, otherwise from the site. When the site
      * fails, the last copy is returned marked stale, so the page still shows something.
      */
-    async load(key, path, parse, ttl, { force = false, belongs = null } = {}) {
+    async load(key, path, parse, ttl, { force = false, first = false } = {}) {
         if (this.inFlight.has(key)) return this.inFlight.get(key);
         const promise = (async () => {
             const stored = await this.readCache(key);
-            // A copy that is empty (saved before empties were refused) or of another page is no copy.
-            const cached = stored && !BoxOfficeService.isEmpty(stored.data) && (!belongs || belongs(stored.data)) ? stored : null;
+            // A copy that is empty (saved before empties were refused) is no copy.
+            const cached = stored && !BoxOfficeService.isEmpty(stored.data) ? stored : null;
             const age = this.now() - Number(cached?.fetchedAt || 0);
             if (!force && cached && age >= 0 && age < ttl) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: false };
             try {
-                const data = parse(await this.fetchHtml(path));
+                const data = parse(await this.fetchHtml(path, { first, force }));
                 // Never overwrite a good copy with nothing.
                 if (BoxOfficeService.isEmpty(data)) throw new Error('BOX_OFFICE_PARSE_EMPTY');
                 await this.writeCache(key, data);
@@ -405,30 +501,71 @@ class BoxOfficeService {
     }
 
     getWeekend(options) {
-        return this.load('weekend', BoxOfficeService.PATHS.weekend, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.weekend, options);
+        return this.load('weekend', BoxOfficeService.PATHS.weekend, html => BoxOfficeService.parseWeekend(html), BoxOfficeService.TTL.weekend, { first: true, ...options });
+    }
+
+    /** The Friday `weeks` before a weekend's date. */
+    static weekendBefore(date, weeks) {
+        const [year, month, day] = date.split('-').map(Number);
+        return new Date(Date.UTC(year, month - 1, day - 7 * weeks)).toISOString().slice(0, 10);
+    }
+
+    async readWeekends() {
+        const stored = (await this.readCache('weekends'))?.data;
+        return stored && typeof stored === 'object' ? stored : {};
     }
 
     /**
-     * A past weekend never changes once its actuals are in; it keeps for the year cache's time.
-     * Only the latest one asked for is kept (one key, checked by its path), so the cache
-     * does not grow by a weekend a week.
+     * Past weekends this browser keeps, by date, without a request. A chart is final once it
+     * has no estimates or was read two weeks later (some films stay estimated for good);
+     * an earlier one is asked for again, once a day at most.
      */
-    getWeekendAt(path, options) {
-        if (!/^\/box-office-chart\/weekend\/\d{4}\/\d{2}\/\d{2}$/.test(String(path || ''))) {
-            return Promise.reject(new Error('BOX_OFFICE_BAD_PATH'));
-        }
-        this.dropDatedWeekends();
-        return this.load('weekend_previous', path, html => ({ ...BoxOfficeService.parseWeekend(html), path }),
-            BoxOfficeService.TTL.pastYear, { ...options, belongs: data => data?.path === path });
+    async keptWeekends() {
+        this.dropOldKeys();
+        return Object.fromEntries(Object.entries(await this.readWeekends()).map(([date, { data }]) => [date, data]));
     }
 
-    /** Earlier versions kept every past weekend under its own dated key; drop those once. */
-    dropDatedWeekends() {
-        if (this.datedWeekendsDropped || typeof this.storage?.getKeys !== 'function') return;
-        this.datedWeekendsDropped = true;
+    async getPastWeekend(date) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) throw new Error('BOX_OFFICE_BAD_DATE');
+        const key = `weekend_${date}`;
+        if (this.inFlight.has(key)) return this.inFlight.get(key);
+        const promise = (async () => {
+            const kept = (await this.readWeekends())[date];
+            const isFinal = kept && (!kept.data.films.some(film => film.estimate)
+                || kept.fetchedAt - Date.parse(date) > 14 * 24 * BoxOfficeService.HOUR);
+            if (isFinal || (kept && this.now() - kept.fetchedAt < 24 * BoxOfficeService.HOUR)) return kept.data;
+            try {
+                const data = BoxOfficeService.parseWeekend(await this.fetchHtml(`/box-office-chart/weekend/${date.replaceAll('-', '/')}`));
+                if (BoxOfficeService.isEmpty(data) || data.date !== date) throw new Error('BOX_OFFICE_PARSE_EMPTY');
+                return await this.keepWeekend(data);
+            } catch (error) {
+                if (kept) return kept.data;
+                throw error;
+            }
+        })().finally(() => this.inFlight.delete(key));
+        this.inFlight.set(key, promise);
+        return promise;
+    }
+
+    /** Adds a chart to the kept ones. Written in turn: two charts at once would lose one. */
+    keepWeekend({ date, total, reporting, films }) {
+        const data = { date, total, reporting, films: films.slice(0, BoxOfficeService.WEEKEND_FILMS) };
+        this.weekendWrite = Promise.resolve(this.weekendWrite).catch(() => {}).then(async () => {
+            const weekends = { ...await this.readWeekends(), [date]: { data, fetchedAt: this.now() } };
+            const kept = Object.entries(weekends).sort(([left], [right]) => (left < right ? 1 : -1)).slice(0, BoxOfficeService.WEEKENDS_KEPT);
+            await this.writeCache('weekends', Object.fromEntries(kept));
+            return data;
+        });
+        return this.weekendWrite;
+    }
+
+    /** What earlier versions kept under other keys; dropped once. */
+    dropOldKeys() {
+        if (this.oldKeysDropped || typeof this.storage?.getKeys !== 'function') return;
+        this.oldKeysDropped = true;
         Promise.resolve(this.storage.getKeys())
             .then(keys => {
-                const old = (keys || []).filter(key => /^box_office_v1_weekend_\d{4}-\d{2}-\d{2}$/.test(key));
+                const old = (keys || []).filter(key => /^box_office_v1_(?:weekend_(?:previous|\d{4}-\d{2}-\d{2})|film_totals)$/.test(key));
                 return old.length ? this.storage.remove(old) : null;
             })
             .catch(() => {});
@@ -465,33 +602,33 @@ class BoxOfficeService {
         return this.load(`world_year_${value}`, BoxOfficeService.PATHS.worldYear(value), html => BoxOfficeService.parseWorldRecords(html), ttl, options);
     }
 
+    /** A year's worldwide table this browser has, however old, without a request. */
+    async keptWorldYear(year) {
+        return (await this.readCache(`world_year_${year}`))?.data || null;
+    }
+
     /**
-     * One film's totals from its own page, for a film outside the yearly worldwide top 100.
-     * All films share one cache entry, kept to the newest FILM_TOTALS_LIMIT. When the site
-     * fails, the last copy is returned marked stale; with no copy the call fails.
+     * One film's own page (parseFilm). All films share one cache entry, kept to the newest
+     * FILM_LIMIT. When the site fails, the last copy is returned marked stale; with no copy
+     * the call fails.
      */
-    async getFilmTotals(slug, { force = false } = {}) {
+    async getFilm(slug, { force = false } = {}) {
         if (!/^[^/?#\s]+$/.test(String(slug || ''))) throw new Error('BOX_OFFICE_BAD_SLUG');
         const key = `film_${slug}`;
         if (this.inFlight.has(key)) return this.inFlight.get(key);
-        const storageKey = `${BoxOfficeService.CACHE_PREFIX}film_totals`;
         const promise = (async () => {
-            const stored = this.storage?.get ? (await this.storage.get(storageKey))?.[storageKey] || {} : {};
-            const cached = stored[slug];
+            const cached = (await this.readCache('films'))?.data?.[slug];
             const age = this.now() - Number(cached?.fetchedAt || 0);
             if (!force && cached && age >= 0 && age < BoxOfficeService.TTL.film) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: false };
             try {
-                const data = BoxOfficeService.parseFilmTotals(await this.fetchHtml(`/movie/${slug}`));
+                const data = BoxOfficeService.parseFilm(await this.fetchHtml(`/movie/${slug}`, { first: true, force }));
                 if (!data) throw new Error('BOX_OFFICE_PARSE_EMPTY');
-                if (this.storage?.set) {
-                    // Read again: other films may have been saved while this page loaded.
-                    const latest = (await this.storage.get(storageKey))?.[storageKey] || {};
-                    latest[slug] = { data, fetchedAt: this.now() };
-                    const kept = Object.entries(latest)
-                        .sort((a, b) => (b[1].fetchedAt || 0) - (a[1].fetchedAt || 0))
-                        .slice(0, BoxOfficeService.FILM_TOTALS_LIMIT);
-                    await this.storage.set({ [storageKey]: Object.fromEntries(kept) });
-                }
+                // Read again: other films may have been saved while this page loaded.
+                const latest = { ...(await this.readCache('films'))?.data, [slug]: { data, fetchedAt: this.now() } };
+                const kept = Object.entries(latest)
+                    .sort((a, b) => (b[1].fetchedAt || 0) - (a[1].fetchedAt || 0))
+                    .slice(0, BoxOfficeService.FILM_LIMIT);
+                await this.writeCache('films', Object.fromEntries(kept));
                 return { data, fetchedAt: this.now(), stale: false };
             } catch (error) {
                 if (cached) return { data: cached.data, fetchedAt: cached.fetchedAt, stale: true, error: error.message };
@@ -707,7 +844,7 @@ class BoxOfficeService {
 
     /**
      * TMDB details for each film, keyed by The Numbers slug: { tmdbId, title, originalTitle,
-     * posterPath, genreIds, year } or null when no confident match. Known answers come from the cache;
+     * posterPath, backdropPath, genreIds, year } or null when no confident match. Known answers come from the cache;
      * the rest are searched a few at a time. onMatch is called as each answer arrives.
      */
     /**
@@ -776,6 +913,7 @@ class BoxOfficeService {
                 title: picked.title || picked.original_title || film.title,
                 originalTitle: picked.original_title || film.title,
                 posterPath: picked.poster_path || null,
+                backdropPath: picked.backdrop_path || null,
                 genreIds: Array.isArray(picked.genre_ids) ? picked.genre_ids : [],
                 year: Number(String(picked.release_date || '').slice(0, 4)) || film.year || null
             } : null;

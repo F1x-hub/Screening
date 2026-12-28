@@ -4,6 +4,7 @@ const path = require('path');
 const BoxOfficeService = require('../src/shared/services/BoxOfficeService.js');
 
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-numbers', name), 'utf8');
+const memory = store => ({ get: async key => ({ [key]: store[key] }), set: async values => Object.assign(store, values) });
 
 (async () => {
     // Weekend chart: ranks, the previous rank or «new», money, percentages and the total.
@@ -138,7 +139,7 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
     assert.equal(stale.stale, true);
     assert.equal(stale.data.total, 166569465, 'the last copy shows while the site fails');
     await assert.rejects(service.getYear(1990), /BOX_OFFICE_BAD_YEAR/);
-    await assert.rejects(service.getWeekendAt('/movie/x'), /BOX_OFFICE_BAD_PATH/);
+    await assert.rejects(service.getPastWeekend('../movie/x'), /BOX_OFFICE_BAD_DATE/);
 
     // Matches are searched once and remembered, misses too.
     let searches = 0;
@@ -148,14 +149,14 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
         tmdbService: {
             searchByTitleYearCandidates: async (title) => {
                 searches += 1;
-                return title === 'Ebenezer' ? [{ id: 77, title: 'Эбенезер', original_title: 'Ebenezer', release_date: '2026-11-11', poster_path: '/p.jpg', genre_ids: [27, 53] }] : [];
+                return title === 'Ebenezer' ? [{ id: 77, title: 'Эбенезер', original_title: 'Ebenezer', release_date: '2026-11-11', poster_path: '/p.jpg', backdrop_path: '/b.jpg', genre_ids: [27, 53] }] : [];
             }
         }
     });
     const films = [{ slug: 'Ebenezer-(2026)', title: 'Ebenezer', year: 2026 }, { slug: 'Nope-(2026)', title: 'Nope Nope', year: 2026 }];
     const seen = [];
     const matched = await matcher.matchFilms(films, { onMatch: slug => seen.push(slug) });
-    assert.deepEqual(matched['Ebenezer-(2026)'], { tmdbId: 77, title: 'Эбенезер', originalTitle: 'Ebenezer', posterPath: '/p.jpg', genreIds: [27, 53], year: 2026 });
+    assert.deepEqual(matched['Ebenezer-(2026)'], { tmdbId: 77, title: 'Эбенезер', originalTitle: 'Ebenezer', posterPath: '/p.jpg', backdropPath: '/b.jpg', genreIds: [27, 53], year: 2026 });
 
     // A world film's genre: The Numbers' US one first, else TMDB's in The Numbers' terms.
     const usGenres = new Map([['Ne-Zha-2-(2025-China)', 'Adventure']]);
@@ -241,20 +242,97 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
         await assert.rejects(noCopy.getYear(2025), /BOX_OFFICE_TIMEOUT/);
     }
 
-    // The weekend before is kept under one key, checked by its path.
+    // A past weekend is asked for once: its chart is final when it was read two weeks later.
     {
-        const prevStore = {};
+        const pastStore = {};
         const fetched = [];
-        const prevService = new BoxOfficeService({
-            storage: { get: async key => ({ [key]: prevStore[key] }), set: async values => Object.assign(prevStore, values) },
+        let clock = Date.parse('2026-12-28T12:00:00Z');
+        const past = new BoxOfficeService({
+            storage: memory(pastStore),
+            now: () => clock,
             fetchImpl: async url => { fetched.push(url); return { ok: true, text: async () => fixture('weekend.html') }; }
         });
-        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/13');
-        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/13');
-        await prevService.getWeekendAt('/box-office-chart/weekend/2026/11/20');
-        assert.equal(fetched.length, 2, 'the same weekend comes from the cache, another one is fetched');
-        assert.deepEqual(Object.keys(prevStore), ['box_office_v1_weekend_previous']);
-        assert.equal(prevStore.box_office_v1_weekend_previous.data.path, '/box-office-chart/weekend/2026/11/20');
+        assert.equal(BoxOfficeService.weekendBefore('2026-01-02', 1), '2025-12-26');
+        const chart = await past.getPastWeekend('2026-11-20');
+        assert.equal(chart.total, 166569465);
+        assert.deepEqual(fetched, ['https://www.the-numbers.com/box-office-chart/weekend/2026/11/20']);
+        clock += 60 * 24 * BoxOfficeService.HOUR;
+        await past.getPastWeekend('2026-11-20');
+        assert.equal(fetched.length, 1, 'a final chart is not asked for again, estimates in it or not');
+        assert.deepEqual(Object.keys(await past.keptWeekends()), ['2026-11-20'], 'the kept ones are read without a request');
+        await assert.rejects(past.getPastWeekend('2026-11-13'), /PARSE_EMPTY/, 'a page of another weekend is not taken for this one');
+        assert.equal(fetched.length, 2);
+    }
+
+    // One read within days, with estimates in it, is asked for again a day later; the copy stands in.
+    {
+        const pastStore = {};
+        let fetched = 0;
+        let failing = false;
+        let clock = Date.parse('2026-11-24T12:00:00Z');
+        const past = new BoxOfficeService({
+            storage: memory(pastStore),
+            now: () => clock,
+            fetchImpl: async () => { fetched += 1; return failing ? { ok: false, status: 503 } : { ok: true, text: async () => fixture('weekend.html') }; }
+        });
+        await past.getPastWeekend('2026-11-20');
+        clock += 2 * BoxOfficeService.HOUR;
+        await past.getPastWeekend('2026-11-20');
+        assert.equal(fetched, 1);
+        clock += 24 * BoxOfficeService.HOUR;
+        failing = true;
+        assert.equal((await past.getPastWeekend('2026-11-20')).total, 166569465);
+        assert.equal(fetched, 2);
+    }
+
+    // The site is asked one page at a time, with a pause; a chosen film goes ahead of those waiting.
+    {
+        const order = [];
+        const starts = [];
+        let running = 0;
+        const polite = new BoxOfficeService({
+            storage: null,
+            gapMs: 40,
+            fetchImpl: async url => {
+                order.push(url.replace(BoxOfficeService.HOST, ''));
+                starts.push(Date.now());
+                running += 1;
+                assert.equal(running, 1, 'never two requests at once');
+                await new Promise(resolve => setTimeout(resolve, 5));
+                running -= 1;
+                return { ok: true, text: async () => fixture(url.includes('/movie/') ? 'film.html' : 'weekend.html') };
+            }
+        });
+        await Promise.allSettled([polite.getWeekend(), polite.getPastWeekend('2026-11-20'), polite.getPastWeekend('2026-11-13'), polite.getFilm('A-(2026)')]);
+        assert.deepEqual(order, ['/weekend-box-office-chart', '/movie/A-(2026)', '/box-office-chart/weekend/2026/11/20', '/box-office-chart/weekend/2026/11/13']);
+        assert.ok(starts.every((time, i) => i === 0 || time - starts[i - 1] >= 35), 'a pause before each of the next ones');
+        await polite.getRecords('world').catch(() => {});
+        assert.ok(starts[4] - starts[3] >= 35, 'and before one asked for after the queue emptied');
+    }
+
+    // A refusal closes the site for every page of the extension for BLOCK_MS; only «Повторить» asks it.
+    {
+        const blockStore = {};
+        let clock = Date.parse('2026-12-28T12:00:00Z');
+        let status = 403;
+        let fetched = 0;
+        const options = {
+            storage: memory(blockStore),
+            now: () => clock,
+            fetchImpl: async () => { fetched += 1; return { ok: status === 200, status, text: async () => fixture('weekend.html') }; }
+        };
+        await assert.rejects(new BoxOfficeService(options).getWeekend(), /HTTP_403/);
+        await assert.rejects(new BoxOfficeService(options).getRecords('world'), /BLOCKED/);
+        assert.equal(fetched, 1, 'nothing is asked after a refusal');
+        assert.equal(BoxOfficeService.BLOCK_KEY, require('../src/shared/services/TheNumbersService.js').BLOCK_KEY, 'the film page keeps to it too');
+        status = 200;
+        assert.equal((await new BoxOfficeService(options).getWeekend({ force: true })).data.total, 166569465);
+        assert.equal(fetched, 2);
+        clock += BoxOfficeService.BLOCK_MS + 1;
+        await new BoxOfficeService(options).getPastWeekend('2026-11-20');
+        assert.equal(fetched, 3, 'the time is over');
+        blockStore[BoxOfficeService.BLOCK_KEY] = clock + 10 * BoxOfficeService.BLOCK_MS;
+        assert.equal(await new BoxOfficeService(options).isBlocked(), false, 'a clock set back does not close the site for longer');
     }
 
     // With The Numbers' year known, a TMDB namesake without a date is no match.
@@ -285,41 +363,44 @@ const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', 'the-nu
         assert.equal(searched.get('Film 5'), 4, 'a film in both batches is searched once (ru/en, with and without the year)');
     }
 
-    // A film's own page: worldwide from its finance table; a domestic-only film counts its
-    // domestic total; the page is cached, and a failed site falls back to the copy.
+    // A film's own page: sums, budget, running time, grosses by day (without the previews, which
+    // the first Friday holds as well) and by country, the largest first and without the total.
     {
-        const page = (rows) => `<table id="movie_finances"><tr class="heading"><td colspan="3"><b>Theatrical Performance</b></td></tr>${rows}</table>`;
-        const row = (label, amount, cls = 'data') => `<tr><td><b>${label}</b></td><td class="${cls}">${amount}</td><td></td></tr>`;
-        const full = page(row('Domestic Box Office', '$22,800,000') + row('International Box Office', '$5,100,000', 'data sum') + row('Worldwide Box Office', '$27,900,000'));
-        assert.deepEqual(BoxOfficeService.parseFilmTotals(full), { worldwide: 27900000, domestic: 22800000, international: 5100000 });
-        assert.equal(BoxOfficeService.parseFilmTotals(page(row('Domestic Box Office', '$4,100,000'))).worldwide, 4100000);
-        assert.equal(BoxOfficeService.parseFilmTotals('<html>challenge</html>'), null);
+        const page = fixture('film.html');
+        const film = BoxOfficeService.parseFilm(page);
+        assert.deepEqual({ ...film, days: null, countries: null },
+            { worldwide: 1545183377, domestic: 637183377, international: 908000000, budget: 400000000, minutes: 165, days: null, countries: null });
+        assert.deepEqual(film.days[0], { date: '2026-12-18', gross: 182294375 });
+        assert.equal(film.days.length, 4);
+        assert.deepEqual(film.countries.map(country => country.name), ['Australia', 'Argentina', 'Belgium', 'Austria']);
+        const tile = (label, shown, title = '') => `<p class="profile-hero-label">${label}</p><div class="v"${title && ` title="${title}"`}>${shown}</div>`;
+        assert.equal(BoxOfficeService.parseFilm(tile('Domestic', '$4.1 million', '$4,100,250')).worldwide, 4100250, 'a film shown only in North America');
+        assert.equal(BoxOfficeService.parseFilm(tile('Domestic', '$950,000')).domestic, 950000, 'a small sum is written in full');
+        assert.equal(BoxOfficeService.parseFilm('<html>challenge</html>'), null);
 
         const filmStore = {};
         let now = 1_000_000;
         let failing = false;
         const fetched = [];
         const films = new BoxOfficeService({
-            storage: { get: async key => ({ [key]: filmStore[key] }), set: async values => Object.assign(filmStore, values) },
+            storage: memory(filmStore),
             now: () => now,
             fetchImpl: async url => {
                 fetched.push(url);
-                if (failing) return { ok: false, status: 503 };
-                return { ok: true, text: async () => full };
+                return failing ? { ok: false, status: 503 } : { ok: true, text: async () => page };
             }
         });
-        const first = await films.getFilmTotals('I-Play-Rocky-(2026)');
-        assert.equal(first.data.worldwide, 27900000);
-        assert.deepEqual(fetched, ['https://www.the-numbers.com/movie/I-Play-Rocky-(2026)']);
-        await films.getFilmTotals('I-Play-Rocky-(2026)');
+        assert.equal((await films.getFilm('Avengers-Doomsday-(2026)')).data.worldwide, 1545183377);
+        assert.deepEqual(fetched, ['https://www.the-numbers.com/movie/Avengers-Doomsday-(2026)']);
+        await films.getFilm('Avengers-Doomsday-(2026)');
         assert.equal(fetched.length, 1, 'a fresh copy is read from the cache');
         now += BoxOfficeService.TTL.film + 1;
         failing = true;
-        const stale = await films.getFilmTotals('I-Play-Rocky-(2026)');
+        const stale = await films.getFilm('Avengers-Doomsday-(2026)');
         assert.equal(stale.stale, true);
-        assert.equal(stale.data.worldwide, 27900000);
-        await assert.rejects(films.getFilmTotals('Unknown-(2026)'));
-        await assert.rejects(films.getFilmTotals('../etc'), /BAD_SLUG/);
+        assert.equal(stale.data.worldwide, 1545183377);
+        await assert.rejects(films.getFilm('Unknown-(2026)'), /HTTP_503/);
+        await assert.rejects(films.getFilm('../etc'), /BAD_SLUG/);
     }
 
     console.log('Box office service tests passed');

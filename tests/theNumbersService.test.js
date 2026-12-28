@@ -42,6 +42,12 @@ assert.deepEqual(parsed.chart.points[2], {
     band: { bottom10: 151116516, median: 151116516, top10: 151116516 }
 });
 
+// The page as it is since late 2026: tiles in place of the finance table, whose disc sales are gone.
+const film = TheNumbersService.parseHtml(require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/the-numbers/film.html'), 'utf8'));
+assert.deepEqual(film.theatrical, { domestic: 637183377, international: 908000000, worldwide: 1545183377 });
+assert.equal(film.physicalMedia.total.amount, null);
+assert.throws(() => TheNumbersService.parseHtml('<h1>Just a moment...</h1>'), /FINANCE_TABLE_NOT_FOUND/);
+
 const storageData = {};
 const storage = {
     async get(key) {
@@ -179,6 +185,17 @@ assert.equal(
         year: 1999
     });
     assert.equal(discoveryRequests.length, 1, 'A discovered source should use the 24-hour snapshot cache');
+
+    // A refusal is remembered: the next film asks nothing.
+    const refusedStorage = {};
+    let refused = 0;
+    const refusedService = new TheNumbersService({
+        storage: { get: async key => ({ [key]: refusedStorage[key] }), set: async values => { Object.assign(refusedStorage, values); } },
+        fetchImpl: async () => { refused += 1; return { ok: false, status: 429, text: async () => '' }; }
+    });
+    await assert.rejects(refusedService.fetchHtml('https://www.the-numbers.com/movie/October-Sky'), /HTTP_429/);
+    await assert.rejects(refusedService.fetchHtml('https://www.the-numbers.com/movie/Longlegs-(2024)'), /BLOCKED/);
+    assert.equal(refused, 1);
 
     console.log('TheNumbersService tests passed');
 })().catch(error => {

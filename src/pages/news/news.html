@@ -34,6 +34,11 @@
                 <p class="page-header__sub" id="newsSubtitle"></p>
             </div>
             <div class="page-header__actions">
+                <!-- «Выпуск» puts the day together, «Лента» lists everything; the choice is saved. -->
+                <div class="segmented" id="newsView" role="group" data-i18n="[aria-label]news.view_label" aria-label="Вид">
+                    <button type="button" data-action="view" data-view="issue" aria-pressed="true" data-i18n="[title]news.view_issue_hint" title="Главное за сутки, собранное по сюжетам"><span data-i18n="news.view_issue">Выпуск</span></button>
+                    <button type="button" data-action="view" data-view="feed" aria-pressed="false" data-i18n="[title]news.view_feed_hint" title="Все новости подряд"><span data-i18n="news.view_feed">Лента</span></button>
+                </div>
                 <label class="field-box field-box--sm news-search">
                     <span class="news-search__icon" aria-hidden="true"><svg data-icon="SEARCH" aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3A6 6 0 1 0 9 15A6 6 0 1 0 9 3Z"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M9 3L9 15C12.32 15 15 12.31 15 9C15 5.69 12.32 3 9 3Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M13.6 13.6L17.6 17.6"/></svg></span>
                     <input type="search" id="newsSearch" autocomplete="off" spellcheck="false" data-i18n="[placeholder,aria-label]news.search_placeholder" placeholder="Поиск по новостям" aria-label="Поиск по новостям">
@@ -42,19 +47,18 @@
             </div>
         </header>
 
-        <!-- The reading column on the left; «Главное за сутки» beside it, above the feed on narrow screens. -->
-        <div class="news-layout">
-            <div class="news-bar">
-                <!-- Quick filters: sections and «Моё», then the kinds of news. They change only this view. -->
-                <div class="tabs news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Категория"></div>
-                <div class="chips chips--scroll news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Темы новостей"></div>
-                <!-- One quiet line: what the quick filters show, or what the settings hide -->
-                <p class="news-active" id="newsActive" role="status"></p>
-                <div class="banner banner--warning news-stale" id="newsStale" hidden></div>
-            </div>
-            <aside class="news-side" id="newsTopStories"></aside>
-            <div class="news-main" id="newsFeed" aria-busy="true"></div>
+        <div class="news-bar">
+            <!-- Quick filters: sections and «Моё», and in the feed the kinds of news. They change only this view. -->
+            <div class="tabs news-tabs" id="newsCategories" role="group" data-i18n="[aria-label]news.category" aria-label="Категория"></div>
+            <div class="chips chips--scroll news-types" id="newsTypes" role="group" data-i18n="[aria-label]news.types_list" aria-label="Темы новостей"></div>
+            <!-- One quiet line: what the quick filters show, or what the settings hide -->
+            <p class="news-active" id="newsActive" role="status"></p>
+            <div class="banner banner--warning news-stale" id="newsStale" hidden></div>
         </div>
+        <div class="news-main" id="newsFeed" aria-busy="true"></div>
+
+        <!-- The open news, drawn by news.js; inside <main> for its text size and its presses. -->
+        <dialog class="news-reader" id="newsReader" aria-labelledby="newsReaderTitle"></dialog>
     </main>
 
     <!-- The feed's settings, on this page: the same pane as Settings → «Новости», saved at once. -->

@@ -7,17 +7,30 @@
   page never calls `collection()`). Quick filters (section tabs, «Моё», type chips) pass to
   `filterNewsItems` as `quick`, and the search filters its result on the page (`matchesSearch`,
   loaded days only); none of them changes saved settings. Saved settings have one place, the
-  side panel; the item menu and the fold of «Главное» also save at once, through `updateSettings`.
-- One reading column; on wide screens «Главное» stands to its right (`#newsTopStories`, above
-  the feed up to 1024px). No left column and no «Вид» popover (both removed 2026-12-05; do not
-  bring a second settings surface back). `settings.view.textSize`/`spacing` become `data-size`/
-  `data-spacing` on `#newsPage` and CSS variables in `news.css`; `images` (all/top/none, «top» =
-  `visibleOutletCount >= 2`) and `summary` are applied when items are drawn.
-- An open item is `.news-open[data-action="collapse-area"]`: a press anywhere but `KEEPS_OPEN`
-  (links, buttons, video, the menu, outlets, the title chip) closes it, unless text is selected;
-  Esc closes the current or last opened one. Its bar is `position: sticky;
-  top: var(--nav-height)`, which needs `body:has(> .news)` to stop being a scroll box
-  (`overflow-x: clip`): `common.css` gives `body` `overflow-x: hidden`. The theme greys every `<p>` (`.light-theme p`), so the article's blocks take `color: inherit` with a heavier selector.
+  side panel; the item menu and the view switch also save at once, through `updateSettings`.
+- Two views, `settings.view.layout`: «Выпуск» (`issue`, the default) and «Лента» (`feed`). Ask
+  `view()`, not the setting: a search always shows the feed. What goes where in the issue is decided
+  only in `newsIssue.js` (pure, `tests/newsIssue.test.mjs`); `news.js` draws its answer. A news item
+  stands in the issue once, except a trailer, which may also be an event of its story. «Не вошло в
+  выпуск» lists what was left out and why (lists, streaming charts of old titles, games,
+  advertising); never drop a news item without a trace. Fewer than `MIN_DATES` release dates make no
+  section: that news stands where it would without a date.
+- The issue must hold up without the server's `story`, `event`, `ru` and `noise`: the AI part may be
+  off or out of balance. Headlines from `ru` are shown only in the Russian interface, with the
+  outlet's own headline in the open news.
+- No left column and no «Вид» popover (both removed 2026-12-05; do not bring a second settings
+  surface back). `settings.view.textSize`/`spacing` become `data-size`/`data-spacing` on `#newsPage`
+  and CSS variables in `news.css`; `images` (all/top/none, «top» = `visibleOutletCount >= 2`, feed
+  only) and `summary` are applied when items are drawn. A site's favicon and pictures under 480px
+  are never used as large ones.
+- News is read in the middle of the window (owner's decision, 2026-12-28: never in a panel at the
+  side): `<dialog id="newsReader">` fills the window and scrolls, so the wheel works beside the text,
+  and `.news-reader__page` is the 800px page in it with 680px of text. A press on the dialog itself
+  is a press beside the page and closes it, which `closedby="any"` cannot do here. The arrows are
+  sticky in the grid row of the page, so that row must be as tall as the article (`max-content`).
+  They follow `order`, the ids as the open view shows them; opening marks as read; closing gives the
+  focus to the news read last. The theme greys every `<p>` (`.light-theme p`), so the article's
+  blocks take `color: inherit` with a heavier selector.
 - Every part is drawn through `repaint`; a day is a `data-rows` list filled by `repaintRows`, the
   items that fit the window first and the rest right after that picture. What watches the items or the
   end of the feed (`observeRead`, `observeSentinel`) starts after them. One item is drawn anew by
@@ -44,8 +57,7 @@
   «Дополнительно». Every change repaints the pane, so open folds are remembered in `this.folds`
   and focus is restored by `focusKey`.
 - Both hosts and the page follow `chrome.storage.onChanged` on `newsSettings`
-  (`applyExternal`). The page's own writes (item menu, fold of
-  «Главное») go through `updateSettings`, which starts from the stored copy: saving the tab's
+  (`applyExternal`). The page's own writes (item menu, view switch) go through `updateSettings`, which starts from the stored copy: saving the tab's
   copy is what once brought English news back after «Русскоязычные» alone was saved elsewhere.
   Tests: `tests/newsPage.test.cjs` (keys, scripts, wiring, sync), rig
   `tests/e2e/specs/news.spec.cjs` (seeded feed, two tabs, the panel, both themes, phone width).

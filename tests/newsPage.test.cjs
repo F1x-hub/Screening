@@ -39,7 +39,8 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     for (const kind of ['blog', 'promo']) pageKeys.add(`kind_${kind}`);
     // Keys chosen by a condition (`t(page ? 'text_from_page' : 'text_from_rss')`).
     for (const key of ['text_from_page', 'text_from_rss', 'summary_only', 'headline_only', 'play_trailer', 'play_video', 'trailer', 'video',
-        'search_empty_title', 'search_empty_text', 'open_youtube', 'open_site', 'menu_mark_read', 'menu_mark_unread', 'translate_unavailable', 'translate_failed']) pageKeys.add(key);
+        'search_empty_title', 'search_empty_text', 'view_label', 'view_issue', 'view_issue_hint', 'view_feed', 'view_feed_hint',
+        'section_dates', 'section_brief', 'section_stories', 'section_stories_note', 'section_trailers', 'section_anime', 'aside_list', 'aside_offtopic', 'aside_promo', 'open_youtube', 'open_site', 'menu_mark_read', 'menu_mark_unread', 'translate_unavailable', 'translate_failed']) pageKeys.add(key);
     // One choice of three: «Чьё кино» and the language of outlets.
     for (const origin of ['all', 'foreign', 'ru_cis']) paneKeys.add(`origin_${origin}`);
     paneKeys.add('lang_all');
@@ -55,7 +56,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
         assert.ok(locales[lang].settings.nav.news, `${lang}: settings.nav.news`);
     }
     // Russian counts need every plural form.
-    for (const key of ['new_count', 'outlets', 'also', 'outlets_head']) {
+    for (const key of ['new_count', 'also', 'outlets_head', 'publications', 'from_outlets']) {
         for (const form of ['one', 'few', 'many', 'other']) assert.ok(locales.ru.news[`${key}_${form}`], `ru: news.${key}_${form}`);
     }
 
@@ -124,7 +125,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     assert.strictEqual(lead('earliest').displaySourceId, 'variety');
 
     // «Only Russian, and English news stayed»: an open «Новости» tab kept its own copy of the
-    // settings (no storage listener) and its item menu / «Главное» fold saved that old copy
+    // settings (no storage listener) and its item menu saved that old copy
     // over the newer one. Now the tab follows chrome.storage.onChanged and every write it makes
     // starts from the stored settings.
     assert.match(page, /chrome\.storage\.onChanged\.addListener\(\(changes, area\) => \{\s*const change = changes\[SETTINGS_KEY\]/, 'the page follows settings saved elsewhere');
@@ -200,13 +201,17 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
     assert.match(page, /const translationWanted = item => state\.settings\.translation\.mode !== 'original' && itemLang\(item\) !== uiLang\(\);/);
     assert.match(page, /lang="\$\{itemLang\(item\)\}"/, 'headline lang follows the item');
 
-    // An open item closes the way it opened: by a press on it, not only by «Свернуть».
-    assert.match(page, /class="news-open" data-action="collapse-area"/, 'the open item is one press area');
-    assert.match(page, /case 'collapse-area':[\s\S]*?getSelection\(\)[\s\S]*?toggleItem\(id/, 'a press closes it unless a piece of the text was selected');
-    assert.match(page, /event\.key === 'Escape' && !typingNow/, 'Esc closes the open item');
+    // The Russian headline and digest of the server are named as the AI's work, with the original beside them.
+    assert.match(page, /translated\?\.server \? `<p class="news-reader__src">\$\{esc\(t\('ai_note', \{ source, title: itemTitle\(item\) \}\)\)\}/, 'AI text says what it is');
+
+    // The open news stands in the middle of the window and closes by Esc and by a press beside it; inside
+    // <main>, so it follows the text size.
+    assert.match(page, /if \(isPressOutside && event\.target === readerDialog\(\)\) closeReader\(\);/);
+    assert.match(html, /<dialog class="news-reader" id="newsReader" aria-labelledby="newsReaderTitle"><\/dialog>\s*<\/main>/);
+    assert.match(page, /event\.key === 'Escape'\) event\.preventDefault\(\)/, 'Esc of an open menu does not close the panel under it');
     // One place for the saved settings: no «Вид» popover and no column of sources on the page.
     const markup = read('src/pages/news/news.html');
-    for (const gone of ['newsViewBtn', 'newsViewMenu', 'newsSide', 'newsMarkAll']) {
+    for (const gone of ['newsViewBtn', 'newsViewMenu', 'newsSide', 'newsMarkAll', 'newsTopStories']) {
         assert.ok(!markup.includes(gone) && !page.includes(gone), `${gone} is gone from the page`);
     }
     assert.match(page, /case 'hide-title':[\s\S]*?settings\.keywords\.hide\.push/, '«Не показывать про…» adds the title to the words to hide');

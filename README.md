@@ -65,9 +65,10 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - Watch with an ambient light: the colours of the picture spread behind the player on
   every source («Подсветка» in the player menu). Sources whose picture the page cannot
   read use a tab capture, which needs Chrome's optional access to all sites.
-- Follow the box office on the **Прокат** page (a section of the top bar): the current US and
-  Canada weekend chart, all-time worldwide and domestic records, genre shares and the top
-  films of each year, read from The Numbers and linked to the films' pages; Home lists the
+- Follow the box office on the **Прокат** page (a section of the top bar): the US and Canada
+  weekend chart with the seven weekends before it, each film's grosses by day and country and
+  its budget, a year's main films as a map by gross with their genres, and the all-time
+  records with the films you have seen, read from The Numbers and linked to the films' pages; Home lists the
   weekend's top six, and a film page shows the film's place in the chart or the records.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.

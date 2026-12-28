@@ -7,7 +7,7 @@ const NewsFeedService = require('../src/shared/services/NewsFeedService.js');
 
 const {
     normalizeNewsSettings, buildMineContext, isMine, keywordState, isSpoilerHidden,
-    filterNewsItems, topNewsItems, countNewItems, groupItemsByDay, visibleAlso
+    filterNewsItems, countNewItems, groupItemsByDay, visibleAlso
 } = NewsFeedService;
 const DEFAULTS = NewsFeedService.DEFAULT_SETTINGS;
 
@@ -157,6 +157,8 @@ async function testSettings() {
     const chosen = normalizeNewsSettings({ view: { density: 'compact', textSize: 'l', spacing: 'roomy', images: 'top', summary: false } }).view;
     assert.deepEqual([chosen.textSize, chosen.spacing, chosen.images, chosen.summary], ['l', 'roomy', 'top', false], 'new choices win over the old switch');
     assert.equal(normalizeNewsSettings({ view: { textSize: 'xl', images: 'some' } }).view.textSize, 'm');
+    assert.equal(normalizeNewsSettings(null).view.layout, 'issue', '«Выпуск» opens first');
+    assert.equal(normalizeNewsSettings({ view: { layout: 'feed' } }).view.layout, 'feed');
     assert.equal(normalized.translation.mode, 'auto_titles');
     assert.deepEqual(normalizeNewsSettings(null), JSON.parse(JSON.stringify(DEFAULTS)));
     assert.ok(Object.isFrozen(DEFAULTS));
@@ -244,7 +246,6 @@ function testFilters() {
 
     // «Главное», new counts and day groups.
     const visible = filterNewsItems(items, DEFAULTS, context).items;
-    assert.deepEqual(topNewsItems({ top: ['a', 'missing', 'b'] }, visible).map(entry => entry.id), ['a'], 'only visible stories that several outlets wrote');
     assert.equal(countNewItems(items, T0 - 120_000), 5);
     assert.equal(countNewItems(items, T0), 0);
     const groups = groupItemsByDay([item('p', { publishedAt: '2026-11-29T21:30:00Z' }), item('q', { publishedAt: '2026-11-29T19:00:00Z' })], 'Asia/Tbilisi');
