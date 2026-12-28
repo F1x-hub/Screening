@@ -79,6 +79,26 @@ function cleanCandidate(text) {
     .trim();
 }
 
+/** Names a headline itself points at: in quotes (weight 5) or in a title pattern (4). */
+function headlineNames(headline) {
+  const names = [];
+  const add = (text, weight) => {
+    const name = cleanCandidate(text);
+    if (isPlausible(name)) names.push({ text: name, weight });
+  };
+  for (const pattern of QUOTE_PATTERNS) {
+    for (const match of headline.matchAll(pattern)) {
+      // A quote of five or more words is speech, not a title.
+      if (wordCount(match[1]) <= 6) add(match[1], 5);
+    }
+  }
+  for (const pattern of TITLE_PATTERNS) {
+    const match = headline.match(pattern);
+    if (match) add(match[1], 4);
+  }
+  return names;
+}
+
 /** Lookup phrases for an item, strongest first, at most `CANDIDATES_PER_ITEM`. */
 function extractCandidates(item) {
   const found = [];
@@ -91,16 +111,7 @@ function extractCandidates(item) {
     else found.push({ key, text: candidate, weight });
   };
   const headline = item.title || "";
-  for (const pattern of QUOTE_PATTERNS) {
-    for (const match of headline.matchAll(pattern)) {
-      // A quote of five or more words is speech, not a title.
-      if (wordCount(match[1]) <= 6) add(match[1], 5);
-    }
-  }
-  for (const pattern of TITLE_PATTERNS) {
-    const match = headline.match(pattern);
-    if (match) add(match[1], 4);
-  }
+  for (const { text, weight } of headlineNames(headline)) add(text, weight);
   for (const phrase of item.emphasized || []) add(phrase, 3);
   const text = `${headline} ${item.summary || ""}`.toLowerCase();
   for (const tag of item.categories || []) {
@@ -349,6 +360,8 @@ module.exports = {
   createNewsLinker,
   createTmdbClient,
   extractCandidates,
+  headlineNames,
+  normalizeName,
   parseCache,
   originCountries,
   pickSearchResult,

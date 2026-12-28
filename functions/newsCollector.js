@@ -13,14 +13,17 @@
  *   paragraphs joined by a blank line. Append-only, written with merge and no read. A
  *   cluster's `bodyRef` names its part, so opening an item costs at most one read.
  * - `newsState/collector` and `newsState/tmdbCache`: server-only state (ETags, feed
- *   failures, TMDB lookups).
+ *   failures, the names of the week's stories, the digest's daily count, TMDB lookups).
+ * Clusters of the 48-hour window also get `story` (newsStories.js), `event` (a date the news names)
+ * and, when a digester is given, `ru`, `subject` and `noise` (newsDigest.js).
  * Days older than `RETENTION_DAYS` are deleted by the same run, by id from the head.
  */
 const { NEWS_SOURCES, listFeeds, publicSourceList } = require("./newsSources");
 const { parseFeed, hashId, decodeFeedBody } = require("./newsParser");
-const { categorize, detectSpoiler, detectTypes, isRelevant } = require("./newsTagging");
+const { categorize, detectEvent, detectSpoiler, detectTypes, isRelevant } = require("./newsTagging");
 const { addToCluster, buildIdf, findCluster, tokenize } = require("./newsClustering");
-const { createNewsLinker, parseCache } = require("./newsTmdb");
+const { createNewsLinker, normalizeName, parseCache } = require("./newsTmdb");
+const { assignStories } = require("./newsStories");
 const { PAGE_LIMIT, addPageMedia } = require("./newsPageMedia");
 
 const TIME_ZONE = "Asia/Tbilisi";
@@ -217,6 +220,7 @@ function newCluster(item) {
     textChecked: item.textChecked || undefined,
     bodySource: item.body?.length ? item.bodySource : undefined,
     spoiler: item.spoiler || { flagged: false },
+    event: item.event || undefined,
     bodyRef: null,
     tokens: item.tokens,
     memberTokens: [item.tokens],
@@ -232,13 +236,15 @@ function memberTokensOf(cluster) {
 }
 
 /**
- * One collector run. `request` is a TMDB client (see newsTmdb.createTmdbClient) or null.
+ * One collector run. `request` is a TMDB client (see newsTmdb.createTmdbClient) or null;
+ * `digester` writes Russian headlines and retellings (newsDigest.createNewsDigester) or is null.
  * Returns a summary for the log.
  */
 async function runNewsCollector({
   db,
   fetchImpl = fetch,
   request = null,
+  digester = null,
   now = () => Date.now(),
   logger = console,
   sources = NEWS_SOURCES,
@@ -355,7 +361,8 @@ async function runNewsCollector({
 
   // 3. TMDB links, newest first, within the run's request budget.
   let linker = null;
-  if (request && (fresh.length || pendingClusters.length)) {
+  const undigested = Boolean(digester) && pool.some(cluster => !cluster.digested);
+  if (request && (fresh.length || pendingClusters.length || undigested)) {
     const cacheSnap = await cacheRef.get();
     summary.reads += 1;
     linker = createNewsLinker({
@@ -373,6 +380,7 @@ async function runNewsCollector({
     if (link.titles.length || link.people.length) summary.linked += 1;
     item.types = detectTypes(item, { youtube: item.youtube });
     item.spoiler = detectSpoiler(item);
+    item.event = detectEvent(item, runAt);
     item.category = categorize(item, item.titles);
     item.tokens = tokenize(item.title);
   }
@@ -407,6 +415,37 @@ async function runNewsCollector({
     created.push(cluster);
   }
   summary.created = created.length;
+
+  // 4b. Russian headlines and retellings; the film the digest names is linked like any other.
+  const touch = cluster => { if (cluster._part) cluster._part.dirty = true; };
+  let digestState = previousState.digest || {};
+  if (digester) {
+    const named = [];
+    const digested = await digester.digest(pool, {
+      state: digestState,
+      now: runAt,
+      textOf: cluster => cluster._body?.join(" "),
+      onChange: cluster => {
+        touch(cluster);
+        if (cluster.subject) named.push(cluster);
+      },
+    });
+    digestState = digested.state;
+    summary.digest = digested.stats;
+    for (const cluster of linker ? named : []) {
+      const { name } = cluster.subject;
+      const link = await linker.linkCandidates([{ key: normalizeName(name), text: name, lang: "en" }]);
+      if (link.pending.length) cluster.pendingLookups = [...link.pending, ...(cluster.pendingLookups || [])].slice(0, 4);
+      const [title] = link.titles;
+      if (!title) continue;
+      cluster.titles = [title, ...(cluster.titles || []).filter(known => known.tmdbId !== title.tmdbId || known.mediaType !== title.mediaType)].slice(0, 3);
+      if (cluster.category === "other") cluster.category = title.anime ? "anime" : title.mediaType;
+    }
+  }
+
+  // 4c. Which film or series each cluster is about.
+  const stories = assignStories(pool, { registry: previousState.stories, now: runAt, onChange: touch });
+  summary.stories = new Set(pool.map(cluster => cluster.story?.key).filter(Boolean)).size;
 
   // 5. Place new clusters into day parts, and texts (of new clusters, and page texts of stored
   // ones) into body parts.
@@ -518,7 +557,7 @@ async function runNewsCollector({
     summary.writes += 1;
   }
   summary.tmdbRequests = linker?.requestsUsed || 0;
-  await stateRef.set(clean({ feeds: feedStates, lastRun: { at: runAt, ...summary, durationMs: now() - runAt } }));
+  await stateRef.set(clean({ feeds: feedStates, stories, digest: digestState, lastRun: { at: runAt, ...summary, durationMs: now() - runAt } }));
   summary.writes += 1;
   summary.durationMs = now() - runAt;
   return { ...summary, tmdb: linker?.stats || null, head: nextHead };

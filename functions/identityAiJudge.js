@@ -4,8 +4,8 @@
 // there, or admits it is unsure. The key stays in the provider key vault; the page
 // only ever sees the verdict.
 
-const DEEPSEEK_API_URL = "https://api.deepseek.com";
-const DEFAULT_MODEL = "deepseek-flash";
+const { DEFAULT_MODEL, createAiError: createJudgeError, createDeepseekClient } = require("./deepseekClient");
+
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 const MAX_CANDIDATES = 8;
 const REQUEST_TIMEOUT_MS = 45_000;
@@ -27,13 +27,6 @@ const SYSTEM_PROMPT = [
   "{\"verdict\":\"match|no_match|uncertain\",\"id\":<candidate id or null>,\"confidence\":<0..1>,\"reasons\":[\"<short reason in Russian>\", ...]}",
   "Give at most three reasons, each under 120 characters. id is required for \"match\" and must be null otherwise.",
 ].join("\n");
-
-function createJudgeError(code, message, statusCode = 400) {
-  const error = new Error(message);
-  error.code = code;
-  error.statusCode = statusCode;
-  return error;
-}
 
 function cleanText(value, maxLength) {
   if (value === null || value === undefined) return "";
@@ -153,66 +146,8 @@ function getRequestBody(req) {
   return {};
 }
 
-function createIdentityAiJudge({ keyPool, fetchImpl = (...args) => fetch(...args), timeoutMs = REQUEST_TIMEOUT_MS }) {
-  if (!keyPool || typeof keyPool.getActiveKeys !== "function") {
-    throw new Error("DeepSeek key pool is not configured");
-  }
-
-  // Tries the active keys in turn; a rejected or unpaid key is parked by the pool.
-  async function callDeepseek(path, init) {
-    const { keys } = await keyPool.getActiveKeys();
-    if (!keys.length) {
-      throw createJudgeError("AI_KEY_MISSING", "No active DeepSeek key", 409);
-    }
-    let lastError = null;
-    for (const key of keys) {
-      let response;
-      try {
-        response = await fetchImpl(`${DEEPSEEK_API_URL}${path}`, {
-          ...init,
-          headers: {
-            Accept: "application/json",
-            ...(init.body ? { "Content-Type": "application/json" } : {}),
-            Authorization: `Bearer ${key.value}`,
-          },
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch (error) {
-        lastError = createJudgeError(
-          error?.name === "TimeoutError" ? "AI_TIMEOUT" : "AI_UNAVAILABLE",
-          error?.name === "TimeoutError" ? "DeepSeek did not answer in time" : "DeepSeek is unavailable",
-          502
-        );
-        continue;
-      }
-      if (response.status === 401 || response.status === 402 || response.status === 403) {
-        keyPool.reportOutcome?.({ keyId: key.keyId, outcome: "rejected" });
-        lastError = createJudgeError(
-          response.status === 402 ? "AI_BALANCE_EMPTY" : "AI_KEY_REJECTED",
-          response.status === 402 ? "DeepSeek balance is empty" : "DeepSeek rejected the key",
-          402
-        );
-        continue;
-      }
-      if (response.status === 429) {
-        throw createJudgeError("AI_RATE_LIMITED", "DeepSeek rate limit reached", 429);
-      }
-      if (!response.ok) {
-        lastError = createJudgeError("AI_UNAVAILABLE", `DeepSeek answered ${response.status}`, 502);
-        continue;
-      }
-      let payload;
-      try {
-        payload = await response.json();
-      } catch {
-        lastError = createJudgeError("AI_UNAVAILABLE", "DeepSeek answered with invalid JSON", 502);
-        continue;
-      }
-      keyPool.reportOutcome?.({ keyId: key.keyId, outcome: "success" });
-      return payload;
-    }
-    throw lastError || createJudgeError("AI_UNAVAILABLE", "DeepSeek is unavailable", 502);
-  }
+function createIdentityAiJudge({ keyPool, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS }) {
+  const callDeepseek = createDeepseekClient({ keyPool, fetchImpl, timeoutMs });
 
   async function judge({ model, from, to, source, candidates }) {
     const normalizedModel = normalizeModel(model);

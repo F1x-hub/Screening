@@ -39,6 +39,7 @@ const { createReactionNotifier } = require("./reactionNotifications");
 const { achievementStatsDelta, rebuildStats, statsUpdate } = require("./achievementStats");
 const { runNewsCollector } = require("./newsCollector");
 const { createTmdbClient } = require("./newsTmdb");
+const { createNewsDigester } = require("./newsDigest");
 const { runYearAudience } = require("./yearReviewAudience");
 
 const app = initializeApp();
@@ -52,11 +53,15 @@ const WATCH_ROOM_STAGING_DATABASE_URL = defineString("WATCH_ROOM_STAGING_DATABAS
 const RATING_INTEGRITY_AUTO_REPAIR = defineString("RATING_INTEGRITY_AUTO_REPAIR", {
   default: "false",
 });
+// Russian headlines and retellings in «Новости», paid from the DeepSeek balance: off until the owner
+// sets it to "true".
+const NEWS_AI_DIGEST = defineString("NEWS_AI_DIGEST", { default: "false" });
 const verifyAdminRequest = createAdminAuthVerifier({ auth: getAuth(), db });
 const notifyReactionOwner = createReactionNotifier({ db });
 let providerKeyManagementHandler = null;
 const providerKeyPools = new Map();
 let newsTmdbKeyPool = null;
+let newsDigester = null;
 const DEFAULT_COMMENT_REACTION_TYPES = [
   "like",
   "love",
@@ -716,7 +721,7 @@ exports.collectNewsFeeds = onSchedule(
     memory: "256MiB",
     cpu: "gcf_gen1",
     concurrency: 1,
-    timeoutSeconds: 120,
+    timeoutSeconds: 180,
     maxInstances: 1,
     retryCount: 0,
     secrets: [TMDB_API_TOKEN],
@@ -734,9 +739,21 @@ exports.collectNewsFeeds = onSchedule(
       keyPool: newsTmdbKeyPool,
       getLegacySecretValue: () => TMDB_API_TOKEN.value(),
     });
+    const isDigestOn = NEWS_AI_DIGEST.value() === "true";
+    if (isDigestOn) {
+      newsDigester = newsDigester || createNewsDigester({
+        keyPool: createProviderKeyPool({
+          db,
+          vault: createProviderKeyVault(),
+          provider: "deepseek",
+          cacheTtlMs: 6 * 60 * 60 * 1000,
+        }),
+      });
+    }
     const { head, ...summary } = await runNewsCollector({
       db,
       request,
+      digester: isDigestOn ? newsDigester : null,
       toTimestamp: (ms) => Timestamp.fromMillis(ms),
     });
     console.log("[collectNewsFeeds]", JSON.stringify({ ...summary, days: head.days.length }));

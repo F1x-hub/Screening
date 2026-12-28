@@ -224,5 +224,6 @@ module.exports = {
   buildIdf,
   findCluster,
   similarity,
+  stem,
   tokenize,
 };

@@ -63,7 +63,8 @@ const TYPE_RULES = {
   ],
   digest: [
     /\b(top \d+|\d+ best|best (?:new )?(?:movies|films|shows|series|anime)|ranked|every .{2,40} ranked|\d+ (?:movies|films|shows|series|anime|things|actors|characters|moments|scenes|episodes)\b|what to watch|new (?:on|to) (?:netflix|prime video|disney\+|hulu|max|hbo max|apple tv\+?|paramount\+|peacock|crunchyroll)|everything coming to|coming to .{2,30} this (?:week|month)|streaming this week|this week in|roundup|weekly recap|guide to)\b/i,
-    ru("топ-?\\d+", "\\d+ (?:лучш~|главн~|фильм~|сериал~|аниме|мультфильм~|актер~|актёр~|момент~|сцен~)", "лучши~ (?:фильм~|сериал~|аниме)", "подборк~", "дайджест~", "итоги (?:недели|месяца|года)", "неделя кино", "что посмотреть", "новинки (?:недели|месяца|стриминг~)", "все част~", "по порядку", "главные (?:фильмы|сериалы|премьеры)", "гид по", "новые (?:сериалы|фильмы|аниме) [—–-]"),
+    /^(?:the )?\d{1,2} (?:[\p{L}\d’'-]+ ){0,6}(?:movies|films|shows|sitcoms|thrillers|books|villains|heroes|performances|people share)\b/iu,
+    ru("топ-?\\d+", "\\d+ (?:лучш~|главн~|фильм~|сериал~|аниме|мультфильм~|актер~|актёр~|момент~|сцен~)", "лучши~ (?:фильм~|сериал~|аниме)", "подборк~", "дайджест~", "итоги (?:недели|месяца|года)", "неделя кино", "что посмотреть", "(?:главные )?трейлеры (?:за неделю|недели)", "новинки (?:недели|месяца|стриминг~)", "все част~", "по порядку", "главные (?:фильмы|сериалы|премьеры)", "гид по", "новые (?:сериалы|фильмы|аниме) [—–-]"),
   ],
 };
 
@@ -225,10 +226,50 @@ function detectSpoiler(item) {
   return spoiler;
 }
 
+const MONTHS = [
+  "jan(?:uary)?|январ\\p{L}*", "feb(?:ruary)?|феврал\\p{L}*", "mar(?:ch)?|март\\p{L}*", "apr(?:il)?|апрел\\p{L}*", "may|ма[йяе]", "june?|июн\\p{L}*",
+  "july?|июл\\p{L}*", "aug(?:ust)?|август\\p{L}*", "sept?(?:ember)?|сентябр\\p{L}*", "oct(?:ober)?|октябр\\p{L}*", "nov(?:ember)?|ноябр\\p{L}*", "dec(?:ember)?|декабр\\p{L}*",
+];
+const MONTH = `(${MONTHS.join("|")})\\.?`;
+const DAY = "(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:%])";
+const YEAR = "(?:,?\\s+(20\\d{2}))?";
+const HEADLINE_DATES = [
+  { pattern: new RegExp(`(?<!\\p{L})${MONTH}\\s+${DAY}${YEAR}`, "iu"), month: 1, day: 2 },
+  { pattern: new RegExp(`(?<!\\d)${DAY}\\s+${MONTH}(?!\\p{L})${YEAR}`, "iu"), month: 2, day: 1 },
+  // A month alone needs its year: "April 2027 Debut".
+  { pattern: new RegExp(`(?<!\\p{L})${MONTH}\\s+(20\\d{2})(?!\\d)`, "iu"), month: 1, year: 2 },
+];
+
+/**
+ * The upcoming date that a headline about a release, a trailer or a new season names ("Sets April 4
+ * Premiere", «выйдет 14 января»), as `{ date: "YYYY-MM-DD" }`, or `"YYYY-MM"` when it names only a
+ * month; null for none. Without a year it is the next such day; a past one is not an event.
+ */
+function detectEvent(item, now) {
+  if (!(item.types || []).some(type => ["release_date", "trailer", "renewal"].includes(type))) return null;
+  for (const { pattern, month, day, year = 3 } of HEADLINE_DATES) {
+    const match = String(item.title || "").match(pattern);
+    if (!match) continue;
+    const at = MONTHS.findIndex(name => new RegExp(`^(?:${name})$`, "iu").test(match[month]));
+    const start = new Date(now);
+    const today = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate());
+    if (!day) {
+      const date = `${match[year]}-${String(at + 1).padStart(2, "0")}`;
+      return date > start.toISOString().slice(0, 7) ? { date } : null;
+    }
+    let time = Date.UTC(Number(match[year]) || start.getUTCFullYear(), at, Number(match[day]));
+    if (!match[year] && time < today - 24 * 60 * 60 * 1000) time = Date.UTC(start.getUTCFullYear() + 1, at, Number(match[day]));
+    if (new Date(time).getUTCMonth() !== at || time < today) return null;
+    return { date: new Date(time).toISOString().slice(0, 10) };
+  }
+  return null;
+}
+
 module.exports = {
   NEWS_CATEGORIES,
   NEWS_TYPES,
   categorize,
+  detectEvent,
   detectSpoiler,
   detectTypes,
   isRelevant,

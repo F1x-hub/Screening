@@ -150,12 +150,22 @@
   `get()` calls are billed reads). Sources and feed addresses live only in `functions/newsSources.js`;
   the head carries their public list and health (`status` `down` after 3 failed runs in a row, or
   when a feed never answered) for Settings.
-- Read budget: a page opens with the head and the changed parts of the newest day, a further day
-  is 1-2 reads, an opened item at most 1 (`bodyRef` names its text part).
+- Read budget: a page opens with the head and the changed parts of the three newest days
+  (`OPEN_DAYS`, the issue needs them), a further day is 1-2 reads, an opened item at most 1 (`bodyRef` names its text part).
   `src/shared/services/NewsFeedService.js` caches parts by id and `rev`, and reads nothing
   until the next run is due. Keep parts under `PART_BYTE_LIMIT` (750 KB, well below 1 MiB), keep
   long fields as JSON strings or `bodies.{id}` strings (not maps of maps) so index entries stay
   few, and never query collections: retention deletes days older than 7 by id from the head.
+- Stories: `functions/newsStories.js` gives a cluster `story: { key, name, nameRu? }`, the film or
+  series it is about. The names of the last 7 days stay in `newsState/collector.stories`, so keys do
+  not change between runs. `event: { date, what? }` is a date the news names, `YYYY-MM-DD` or
+  `YYYY-MM`. Only clusters of the 48-hour window are looked at again; older ones keep what they have.
+- AI digest: `functions/newsDigest.js` asks DeepSeek for `ru: { title, text }`, `subject`, `event` and
+  `noise` and marks the cluster `digested`, so none is paid for twice (at most 30 a run and 250 a UTC
+  day, counted in `newsState/collector.digest`). It spends the owner's balance and is **off** unless
+  `NEWS_AI_DIGEST=true` in the git-ignored `functions/.env.movielistdb-13208`. Every field of the
+  answer is checked before it is stored; a failure leaves the news as the outlets wrote it.
+- `head.top` is no longer read by the page but stays for released versions of the extension.
 - Text comes from RSS, else from the article's page where the source names its `pageText`
   element (owner's decision, 2026-12-05, reversing the RSS-only rule of 2026-12-04). Page text
   is kept only when it says 40+ characters more than the teaser, is stored like RSS text in
