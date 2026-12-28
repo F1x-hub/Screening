@@ -39,7 +39,7 @@
             this.canRestoreSound = canRestoreSound;
             this.level = 1; this.kept = false;
             this.changedAt = 0; this.levelBefore = 1;
-            this.enforcing = false; this.timer = null; this.disposed = false;
+            this.writing = false; this.disposed = false;
             // Only the viewer mutes: set(0), the mute button, the page's word that they did.
             this.userMuted = false;
             this.sound = new WeakMap();
@@ -72,12 +72,13 @@
             if (this.userMuted) video.muted = true;
             else if (video.muted) this.keepSound(video);
         }
-        /** @private Our own writes fire volumechange a moment later. */
+        /**
+         * @private Holds enforce() back only between two of our own writes. The volumechange that comes
+         * later finds the viewer's sound, or the mute Allplay adds a few milliseconds after us.
+         */
         whileWriting(write) {
-            this.enforcing = true;
-            write();
-            global.clearTimeout(this.timer);
-            this.timer = global.setTimeout(() => { this.enforcing = false; this.timer = null; }, 50);
+            this.writing = true;
+            try { write(); } finally { this.writing = false; }
         }
         /** A new element (the next episode, a provider swap) takes the viewer's volume. */
         adopt(video) {
@@ -112,7 +113,7 @@
         }
         enforce(video, event) {
             if (this.disposed) return;
-            if (!this.enforcing) {
+            if (!this.writing) {
                 if (Math.abs(video.volume - this.current()) > .01) {
                     video.volume = this.current(); video.muted = this.userMuted;
                 }
@@ -177,7 +178,7 @@
             global.removeEventListener?.('keydown', this.gesture, true);
             this.gesture = null;
         }
-        destroy() { this.disposed = true; global.clearTimeout(this.timer); this.timer = null; this.stopGesture(); }
+        destroy() { this.disposed = true; this.stopGesture(); }
     }
     /** The viewer's speed: every new element, stream, episode and source of the title plays at it. */
     class PlayerRateController {

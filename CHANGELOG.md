@@ -4,6 +4,15 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Fixes
+
+- The volume stays as it was set when a film starts and when the next episode opens. On Alloha, KinoGo and VidLink the sound went to 0%: the provider muted its video a few milliseconds after the player had set the volume, or while the stream was loading, and the player did not notice.
+
+</details>
+
 <details>
 <summary><strong>1.8.3</strong> — one design for every page, a rebuilt film page, faster loading, a player that keeps the viewer's place, voice input in reviews and a new Popcorn</summary>
 

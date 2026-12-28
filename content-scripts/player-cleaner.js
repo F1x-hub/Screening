@@ -6485,6 +6485,10 @@
                     if (!isActiveVideo()) return;
                     volumeController.enforce(videoEl, e);
                 }, true);
+                // Loading a stream drops the volumechange of a mute made just before it (VidLink).
+                ['loadedmetadata', 'playing'].forEach(kind => listenerScope.listen(videoEl, kind, () => {
+                    if (isActiveVideo()) volumeController.enforce(videoEl);
+                }));
                 listenerScope.listen(videoEl, 'ratechange', () => {
                     if (isActiveVideo()) rateController.enforce(videoEl);
                 });

@@ -203,4 +203,6 @@
   embedding page lets it play sound. `PlayerVolumeController` gives the volume back once the film
   plays; when Chrome refuses (it pauses the unmuted film) it plays on muted until the next click or
   key. Only the viewer mutes (`userMuted`): a provider's mute or 0 is never kept, arrow keys start from
-  `current()`, and a live broadcast keeps its muted start (`canRestoreSound`).
+  `current()`, and a live broadcast keeps its muted start (`canRestoreSound`). Allplay mutes 5–20 ms after
+  the player sets the volume, so `volumechange` is never ignored for a time after our own write; a `load()`
+  drops a queued `volumechange` (VidLink), so the sound is checked on `loadedmetadata` and `playing` too.

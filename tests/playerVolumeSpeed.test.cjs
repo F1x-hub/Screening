@@ -63,6 +63,25 @@ test('every source plays at the volume and speed the page keeps, and tells it wh
     assert.equal(next.video.volume, .4, 'the sound comes back as loud as it was'); assert.equal(next.video.muted, false);
 });
 
+test('a mute whose volumechange was lost while the next episode loaded is undone when it plays', t => {
+    const h = boot(t, undefined, { inPage: true });
+    h.say({ type: 'PLAYER_LEVELS', volume: .15, muted: false, rate: 1 });
+    // VidLink: muted and at full volume just before load(), which drops the queued volumechange.
+    const state = { muted: true, volume: 1 };
+    for (const key of ['muted', 'volume']) {
+        Object.defineProperty(h.video, key, { configurable: true, get: () => state[key], set: value => { state[key] = value; } });
+    }
+    Object.defineProperty(h.video, 'paused', { configurable: true, get: () => false });
+    h.video.dispatchEvent(new h.w.Event('playing'));
+    assert.deepEqual(state, { muted: false, volume: .15 });
+    assert.equal(h.fill.style.width, '15%');
+    // The viewer's own mute is put back the same way.
+    h.press('m');
+    Object.assign(state, { muted: false, volume: 1 });
+    h.video.dispatchEvent(new h.w.Event('playing'));
+    assert.deepEqual(state, { muted: true, volume: 0 });
+});
+
 test('the picture says how far the keys went, one run of presses as one sum', t => {
     const h = boot(t);
     Object.defineProperty(h.video, 'duration', { value: 6000 });

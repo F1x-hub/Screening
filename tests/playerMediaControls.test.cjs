@@ -16,7 +16,7 @@ test('media stays controllable with blocked storage; replacement and disposal re
     control.toggle(); assert.equal(video.volume, .7);
     const old = video; video = { volume: 1, muted: false };
     control.set(.2); assert.equal(video.volume, .2); assert.equal(old.volume, .7);
-    control.destroy(); control.set(.8); assert.equal(video.volume, .2); assert.equal(control.timer, null);
+    control.destroy(); control.set(.8); assert.equal(video.volume, .2);
 });
 test('the viewer\'s speed outlives a new stream, a new element and a provider\'s own start, within reason', () => {
     let video = { playbackRate: 1, defaultPlaybackRate: 1 };
@@ -125,6 +125,18 @@ test('a provider\'s mute is undone once the film plays and never saved as the vi
     assert.equal(refused.state.paused, false, 'and played on');
     assert.equal(saved.get('movieExtension_videoVolume'), '0.5', 'the refusal is not the viewer\'s volume');
     control2.destroy();
+});
+test('a provider that mutes the next episode right after the viewer\'s volume was set does not keep it silent', () => {
+    const storage = { getItem: () => '0.15', setItem() {} };
+    const ref = {};
+    const { video, state } = media(ref);
+    const control = ref.current = new PlayerVolumeController({ getVideo: () => video, storage });
+    control.restore();
+    control.adopt(video);
+    video.muted = true; // Allplay, 5–20 ms later, before it plays
+    state.paused = false; video.emit('playing');
+    assert.equal(video.muted, false); assert.equal(video.volume, .15);
+    control.destroy();
 });
 test('the viewer\'s mute stays, and the mute button gives back the volume a provider muted', async () => {
     const saved = new Map([['movieExtension_videoVolume', '0.35']]);
