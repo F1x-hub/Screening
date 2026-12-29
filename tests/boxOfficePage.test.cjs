@@ -10,7 +10,8 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 // jsdom starts its frame over with every repaint asked for, so all the answers have to be in first.
-const frames = () => tick(300);
+// In short steps: after a stall of the process one long timer would fire before the page's own.
+const frames = async () => { for (let step = 0; step < 30; step += 1) await tick(10); };
 const DECEMBER = new Date(2026, 11, 29, 12).getTime();
 
 const GENRES = ['action', 'animation', 'drama'];

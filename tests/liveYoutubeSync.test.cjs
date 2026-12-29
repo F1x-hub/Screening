@@ -19,7 +19,15 @@ const embedHtml = read('public/player/embed.html');
 
 const WRAPPER_ORIGIN = 'https://movielistdb-13208.web.app';
 
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** In short steps: after a stall of the process one long timer would fire before the page's own. */
+const wait = async ms => {
+    for (let left = ms; left > 0; left -= 10) await new Promise(resolve => setTimeout(resolve, 10));
+};
+/** The show plays from `atSec` since a moment after `since`, however long the test has waited meanwhile. */
+const assertPlaysFrom = (startedAt, atSec, since, message) => {
+    const from = startedAt.getTime() + atSec * 1000;
+    assert.ok(from >= since - 1000 && from <= Date.now() + 1000, message);
+};
 
 function createChannelBus(initialChannel, initialSchedule = {}) {
     let currentDoc = structuredClone(initialChannel);
@@ -322,15 +330,16 @@ test('broadcast heading links to the current YouTube video, preserves movie link
 });
 
 test('YouTube on air mounts the movie-player page and hands it the broadcast clock like a movie', async () => {
+    const clock = { now: FIXED_NOW };
     const bus = createChannelBus({
         ...YT,
-        startedAt: new Date(Date.now() - 30_000),
+        startedAt: new Date(clock.now - 30_000),
         youtube: { videoId: 'dQw4w9WgXcQ', live: false, durationSec: 300, pausedAtSec: null }
     });
-    const admin = await mountLiveClient(bus, { uid: 'admin-1', isAdmin: true, cachedAdmin: true });
-    const viewer = await mountLiveClient(bus, { uid: 'viewer-1', isAdmin: false });
+    const admin = await mountLiveClient(bus, { clock, uid: 'admin-1', isAdmin: true, cachedAdmin: true });
+    const viewer = await mountLiveClient(bus, { clock, uid: 'viewer-1', isAdmin: false });
     try {
-        assert.match(viewer.frame().src, /youtube-player\.html\?v=dQw4w9WgXcQ&start=(29|30|31)&live=0$/);
+        assert.match(viewer.frame().src, /youtube-player\.html\?v=dQw4w9WgXcQ&start=30&live=0$/);
         assert.equal(viewer.window.document.getElementById('liveControls').hidden, true, 'no page overlay: the movie player draws the controls');
 
         viewer.emitFrame({ type: 'BROADCAST_READY' });
@@ -338,7 +347,7 @@ test('YouTube on air mounts the movie-player page and hands it the broadcast clo
         const viewerState = stateMessages(viewer).at(-1);
         assert.equal(viewerState.admin, false);
         assert.equal(viewerState.pausedAtSec, null);
-        assert.ok(Math.abs(Date.now() - viewerState.startMs - 30_000) < 1500);
+        assert.equal(viewerState.startMs, clock.now - 30_000);
         assert.equal(stateMessages(admin).at(-1).admin, true);
 
         viewer.clearCommands();
@@ -411,11 +420,12 @@ test('admin pause/seek/resume reported by the player become the shared timeline;
         await wait(450);
         assert.equal(bus.getDoc().youtube.pausedAtSec, 120, 'a paused seek keeps the pause');
 
+        const resumedAt = Date.now();
         admin.emitFrame({ type: 'BROADCAST_ADMIN_ACTION', action: 'resume', atSec: 120 });
         await wait(450);
         const doc = bus.getDoc();
         assert.equal(doc.youtube.pausedAtSec, null);
-        assert.ok(Math.abs((Date.now() - doc.startedAt.getTime()) / 1000 - 120) < 2, 'resumed from 120 s');
+        assertPlaysFrom(doc.startedAt, 120, resumedAt, 'resumed from 120 s');
         assert.equal(doc.youtube.videoId, 'dQw4w9WgXcQ');
     } finally {
         admin.close();
@@ -437,12 +447,13 @@ for (const mode of ['movie', 'youtube']) test(`${mode}: rapid pause/seek and res
         assert.equal(bus.getDoc()[mode].pausedAtSec, 40);
         assert.equal(stateMessages(viewer).at(-1).pausedAtSec, 40);
         assert.equal(bus.writes.length, 2, 'phase is published immediately; scrub position follows');
+        const resumedAt = Date.now();
         admin.emitFrame({ type: 'BROADCAST_ADMIN_ACTION', action: 'resume', atSec: 40 });
         admin.emitFrame({ type: 'BROADCAST_ADMIN_ACTION', action: 'seek', atSec: 80 });
         await wait(450);
         assert.equal(bus.getDoc()[mode].pausedAtSec, null);
         assert.equal(stateMessages(viewer).at(-1).pausedAtSec, null);
-        assert.ok(Math.abs((Date.now() - bus.getDoc().startedAt.getTime()) / 1000 - 80) < 2);
+        assertPlaysFrom(bus.getDoc().startedAt, 80, resumedAt);
         assert.equal(bus.writes.length, 4);
         assert.ok(bus.writes.every(write => write.uid === 'admin-1'));
     } finally { admin.close(); viewer.close(); }
@@ -520,12 +531,13 @@ test('in-flight Firestore write (adminBusy) preserves follow-up resume instead o
 });
 
 test('a YouTube video running out is not an admin pause, and a pause stuck at its end is released by the admin page', async () => {
+    const clock = { now: FIXED_NOW };
     const bus = createChannelBus({
         ...YT,
-        startedAt: new Date(Date.now() - 297_000),
+        startedAt: new Date(clock.now - 297_000),
         youtube: { videoId: 'dQw4w9WgXcQ', live: false, durationSec: 300, pausedAtSec: null }
     });
-    const admin = await mountLiveClient(bus, { uid: 'admin-1', isAdmin: true, cachedAdmin: true });
+    const admin = await mountLiveClient(bus, { clock, uid: 'admin-1', isAdmin: true, cachedAdmin: true });
     try {
         admin.emitFrame({ type: 'BROADCAST_ADMIN_ACTION', action: 'pause', atSec: 299.6 });
         admin.emitFrame({ type: 'BROADCAST_ADMIN_ACTION', action: 'resume', atSec: 299.8 });
