@@ -1,5 +1,13 @@
 export const whatsNew = [
     {
+        id: '1.8.4', version: '1.8.4', date: '2026-12-29',
+        highlights: [
+            { id: 'news-issue', title: { ru: 'Новости выпуском дня', en: 'News as an issue of the day' }, text: { ru: 'Сверху главная новость, под ней истории о фильмах, трейлеры, даты выхода и аниме. Новость открывается посередине окна, стрелки листают дальше. Вся лента по дням осталась на вкладке «Лента».', en: 'The main news stands on top, with stories about films, trailers, release dates and anime below. News opens in the middle of the window, and the arrows go on to the next one. The full feed by day is still there, in the Feed view.' } },
+            { id: 'box-office-worldwide', title: { ru: 'Мировые сборы в «Прокате»', en: 'Worldwide grosses in Box office' }, text: { ru: 'Страница показывает, сколько фильмы собрали по всему миру и окупили ли бюджет. График «Кто идёт быстрее» сравнивает пятёрку лидеров по дням. Сборов по выходным и по странам больше нет.', en: 'The page shows what films earned around the world and whether that covers the budget. A chart compares the five leaders day by day. Weekend charts and grosses by country are gone.' } },
+            { id: 'volume-stays', title: { ru: 'Звук не падает до нуля', en: 'The sound no longer drops to zero' }, text: { ru: 'На Alloha, KinoGo и VidLink громкость сбрасывалась до 0% в начале фильма и на новой серии. Теперь она остаётся такой, какой вы её поставили.', en: 'On Alloha, KinoGo and VidLink the volume fell to 0% when a film started or the next episode opened. Now it stays as you set it.' } }
+        ]
+    },
+    {
         id: '1.8.3', version: '1.8.3', date: '2026-12-27',
         highlights: [
             { id: 'one-design', title: { ru: 'Новый вид всех страниц', en: 'A new look for every page' }, text: { ru: 'Все страницы и окно расширения теперь оформлены одинаково. На странице фильма постер, оценки, «Смотреть» и ваш статус остаются на виду, а у сериала сразу открыт список серий.', en: 'Every page and the popup now share one design. On a film page the poster, the scores, the Watch button and your status stay in view, and a series opens on its list of episodes.' } },
