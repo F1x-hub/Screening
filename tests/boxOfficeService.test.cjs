@@ -119,6 +119,29 @@ function tmdb(films, pages) {
         assert.equal(await new BoxOfficeService({ storage: memory({}), now: () => NOW }).findPlace({ titles: ['Avatar'], year: 2026, worldwide: 1e9 }), null, 'no TMDB, no place and no error');
     }
 
+    // How a film's gross grew: the server's notes, kept for six hours, end with the chart's own sum.
+    {
+        const history = { since: '2026-12-20', updatedAtMs: NOW, films: { 1: { releaseDate: '2026-12-16', dates: ['2026-12-20', '2026-12-25'], sums: [500, 900] } } };
+        const store = {};
+        let reads = 0;
+        let clock = NOW;
+        const box = new BoxOfficeService({ storage: memory(store), now: () => clock });
+        const db = { collection: name => ({ doc: id => ({ get: async () => { reads += 1; return { data: () => ({ 'boxOffice/history': history })[`${name}/${id}`] }; } }) }) };
+        assert.equal(await box.getHistory(async () => null), null, 'a guest has none');
+        assert.deepEqual(await box.getHistory(async () => db), { since: history.since, films: history.films });
+        await box.getHistory(async () => db);
+        assert.equal(reads, 1);
+        clock += 7 * HOUR;
+        assert.deepEqual((await box.getHistory(async () => { throw new Error('offline'); })).since, '2026-12-20', 'the last copy stands in');
+
+        const film = { id: 1, releaseDate: '2026-12-16', worldwide: 1000 };
+        const growth = (values = {}, notes = history) => BoxOfficeService.growth({ ...film, ...values }, notes, NOW).map(({ day, gross }) => [day, gross]);
+        assert.deepEqual(growth(), [[5, 500], [10, 900], [14, 1000]]);
+        assert.deepEqual(growth({ worldwide: 900 }), [[5, 500], [10, 900]], 'a standing sum adds no day');
+        assert.deepEqual(growth({ worldwide: 700 }), [[5, 500], [14, 700]], 'notes above the chart are left out');
+        assert.deepEqual(growth({}, null), [[14, 1000]]);
+    }
+
     // Links and titles.
     assert.equal(BoxOfficeService.pageUrl('records', 9), 'src/pages/box-office/box-office.html?film=9#records');
     assert.match(BoxOfficeService.filmPageUrl({ id: 9, titleRu: 'Аватар', originalTitle: 'Avatar', year: 2009 }), /resolveTmdbId=9&source=home-tmdb-only&.*originalTitle=Avatar&year=2009&mediaType=movie/);

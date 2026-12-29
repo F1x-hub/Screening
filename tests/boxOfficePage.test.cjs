@@ -67,6 +67,7 @@ function openPage(hash, behaviour = {}) {
     window.eval(read('src/shared/services/BoxOfficeService.js'));
     window.BoxOfficeService = class extends window.BoxOfficeService {
         async kept(key) { return behaviour.kept?.[key] || null; }
+        async getHistory() { return behaviour.history || null; }
         async getChart(key) {
             calls.asked.push(key);
             await tick(5);
@@ -108,6 +109,29 @@ function openPage(hash, behaviour = {}) {
         assert.match(now.querySelector('.bo-film__actions a').getAttribute('href'), /resolveTmdbId=101/);
         now.querySelector('[data-action="toggle-all"]').click();
         assert.equal(now.querySelectorAll('.bo-list li').length, 20);
+    }
+
+    // «Кто идёт быстрее»: five leaders; straight lines are called so, noted days bend them.
+    {
+        const { panel } = openPage('#now');
+        await frames();
+        const race = () => panel('Now').querySelector('[data-key="race"]');
+        assert.deepEqual([...race().querySelectorAll('.chip')].map(chip => chip.textContent), ['Фильм 1', 'Фильм 2', 'Фильм 3', 'Фильм 4', 'Фильм 5']);
+        assert.match(race().textContent, /В среднем \$114\sмлн в день, 14 дней в прокате\./);
+        assert.match(race().textContent, /Линии прямые/);
+        assert.equal(race().querySelectorAll('.bo-line path').length, 5);
+        race().querySelector('[data-film="102"]').click();
+        assert.equal(race().querySelector('.chip[aria-pressed="true"]').textContent, 'Фильм 3');
+        assert.equal(panel('Now').querySelector('.bo-film h3').textContent, 'Фильм 1', 'the card stays on its film');
+        panel('Now').querySelector('.bo-list [data-film="101"]').click();
+        assert.equal(race().querySelector('.chip[aria-pressed="true"]').textContent, 'Фильм 2', 'a film chosen in the list is chosen here');
+
+        const noted = openPage('#now', { history: { since: '2026-12-20', films: { 100: { releaseDate: '2026-12-16', dates: ['2026-12-20', '2026-12-25'], sums: [700e6, 1300e6] } } } });
+        await frames();
+        await frames();
+        const section = noted.panel('Now').querySelector('[data-key="race"]');
+        assert.deepEqual([...section.querySelectorAll('.is-chosen title')].map(title => title.textContent.replace(/\s/g, ' ')), ['5-й день: $700 млн', '10-й день: $1,30 млрд', '14-й день: $1,60 млрд']);
+        assert.match(section.textContent, /записываем с 20 декабря/);
     }
 
     // The last visit's copy shows at once and names the film's place in the other charts.

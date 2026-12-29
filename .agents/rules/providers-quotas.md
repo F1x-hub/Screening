@@ -57,6 +57,10 @@
     stands in, marked stale. An empty chart (`BOX_OFFICE_EMPTY`) never replaces a copy.
   - Russian titles and posters come from the ru-RU list, English titles and sums from the en-US page.
     A film TMDB has no Russian title for shows the English one.
+  - `getHistory` reads `boxOffice/history`, the sums of new films noted every six hours by
+    `recordBoxOfficeHistory` (`functions/boxOfficeHistory.js`, about 42 TMDB requests a run), for «Кто идёт
+    быстрее». Only changed sums are noted; the days before `since` cannot be recovered. Guests have no access
+    and see straight lines (the average pace). `growth()` never shows a sum above the chart's own.
   - `findPlace` reads the records only for a film that took `RECORDS_FROM`; for others a kept copy serves.
 - **«Прокат»** (`src/pages/box-office/`) only draws. `render()` must never cause another repaint by
   itself: `askChart()` asks once and remembers a failure until «Повторить», and shows the kept copy

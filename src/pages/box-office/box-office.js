@@ -5,7 +5,7 @@ import { repaint } from '../../shared/utils/repaint.js';
 /**
  * «Прокат»: what is in cinemas now, a year and the all-time records, all by worldwide gross.
  * BoxOfficeService reads and keeps the charts from TMDB; this file only draws. Every sum on
- * screen is TMDB's own or a sum of its films.
+ * screen is TMDB's own or a sum of its films; how a sum grew is what our server noted.
  */
 
 const service = new BoxOfficeService({ tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null });
@@ -15,6 +15,7 @@ const TABS = ['now', 'years', 'records'];
 const TOP = 10;
 const YEARS = 12;
 const MAP_FILMS = 20;
+const RACE_FILMS = 5;
 const RECORDS_STEP = 25;
 /** The map is laid out for this box; its tiles are placed in per cent, so any width will do. */
 const MAP = { width: 1248, height: 640 };
@@ -29,6 +30,10 @@ const state = {
     /** On a narrow window the film's card opens under its row, and only when asked. */
     isFilmOpen: false,
     showAll: false,
+    /** «Кто идёт быстрее»: the noted grosses, the line chosen by hand and the measured width. */
+    history: null,
+    race: null,
+    raceWidth: 1200,
     year: CURRENT_YEAR,
     // Chosen by hand; until then a year without films yet gives way to the last whole one.
     yearChosen: false,
@@ -45,7 +50,7 @@ const state = {
 };
 
 /** The choices «Back» from a film returns to; the tab is in the address. */
-const KEPT_CHOICES = ['film', 'isFilmOpen', 'showAll', 'year', 'yearChosen', 'genre', 'showYearList', 'recordsShown', 'seen'];
+const KEPT_CHOICES = ['film', 'isFilmOpen', 'showAll', 'race', 'year', 'yearChosen', 'genre', 'showYearList', 'recordsShown', 'seen'];
 
 const panels = {
     now: document.getElementById('boPanelNow'),
@@ -218,6 +223,15 @@ async function showKept(key) {
     scheduleRepaint();
 }
 
+let historyAsked = false;
+async function askHistory() {
+    if (historyAsked) return;
+    historyAsked = true;
+    const manager = window.firebaseManager;
+    state.history = await service.getHistory(async () => ((await manager?.getVisitor?.()) ? manager.db : null));
+    if (state.history) scheduleRepaint();
+}
+
 const filmsOf = key => state.charts.get(key)?.data;
 
 /** The sum of a year's hundred films: from its chart when it is here, else the one known by heart. */
@@ -335,8 +349,69 @@ function filmCard(film) {
             <a class="btn" href="https://www.themoviedb.org/movie/${film.id}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('film_source'))}</a></div>`;
 }
 
+/**
+ * «Кто идёт быстрее»: the leaders' grosses by day in release. Before our notes began a line is
+ * straight, the average pace, and the page says so.
+ */
+function raceSection(films) {
+    const { fetchedAt } = state.charts.get('now');
+    const lines = films.slice(0, RACE_FILMS).map(film => ({ film, points: BoxOfficeService.growth(film, state.history, fetchedAt) }));
+    if (lines.length < 2) return '';
+    const chosen = lines.find(({ film }) => film.id === state.race) || lines.find(({ film }) => film.id === state.film) || lines[0];
+    const width = state.raceWidth;
+    const isSmall = width < 640;
+    const box = { left: 4, right: isSmall ? 72 : 230, top: 12, bottom: 28, height: 320 };
+    const floor = box.height - box.bottom;
+    const lastDay = Math.max(...lines.map(({ points }) => points.at(-1).day));
+    const most = films[0].worldwide;
+    const x = day => box.left + day / lastDay * (width - box.left - box.right);
+    const y = gross => floor - gross / most * (floor - box.top);
+    // Two or more lines of the grid on round sums; on a narrow drawing the leader climbs over their left ends.
+    const step = [1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9].find(size => most / size <= 5) || 1e9;
+    const grid = Array.from({ length: Math.floor(most / step) + 1 }, (_, index) => index * step)
+        .map(value => `<line x1="${box.left}" x2="${width - box.right}" y1="${y(value).toFixed(1)}" y2="${y(value).toFixed(1)}"/>${value ? `<text x="${isSmall ? width - box.right : box.left}" y="${(y(value) - 6).toFixed(1)}"${isSmall ? ' text-anchor="end"' : ''}>${escapeHtml(money(value))}</text>` : ''}`).join('');
+    const ticks = [1, 10, 20, 30, 40, 50, 60].filter(day => day <= lastDay)
+        .map(day => `<text x="${x(day).toFixed(1)}" y="${box.height - 8}"${day === 1 ? '' : ' text-anchor="middle"'}>${day === 1 && !isSmall ? escapeHtml(t('race_first_day')) : day}</text>`).join('');
+    const dot = ({ day, gross }, size) => `<rect x="${(x(day) - size / 2).toFixed(1)}" y="${(y(gross) - size / 2).toFixed(1)}" width="${size}" height="${size}" rx="2"/>`;
+    const drawn = [...lines.filter(line => line !== chosen), chosen].map(line => {
+        const { film, points } = line;
+        const path = [{ day: 0, gross: 0 }, ...points].map(point => `${x(point.day).toFixed(1)} ${y(point.gross).toFixed(1)}`).join('L');
+        // The chosen line tells its sum of a day anywhere above or below the point.
+        const days = line === chosen ? points.map((point, index) => {
+            const from = index ? (x(points[index - 1].day) + x(point.day)) / 2 : x(point.day) - 12;
+            const to = index < points.length - 1 ? (x(point.day) + x(points[index + 1].day)) / 2 : x(point.day) + 12;
+            return `${dot(point, 5)}<rect class="bo-race__day" x="${from.toFixed(1)}" y="${box.top}" width="${(to - from).toFixed(1)}" height="${floor - box.top}"><title>${escapeHtml(t('race_day', { day: point.day, gross: money(point.gross) }))}</title></rect>`;
+        }).join('') : '';
+        return `<g class="bo-line${line === chosen ? ' is-chosen' : ''}" data-key="${film.id}"><path d="M${path}"/>${dot(points.at(-1), 8)}${days}</g>`;
+    }).join('');
+    // The names at the ends of the lines: moved apart when they would lie over each other.
+    const ends = lines.map(line => ({ line, x: x(line.points.at(-1).day) + 12, y: y(line.film.worldwide) - 4 }))
+        .filter(end => !isSmall || end.line === chosen).sort((left, right) => left.y - right.y);
+    ends.forEach((end, index) => {
+        const above = ends.slice(0, index).filter(other => Math.abs(other.x - end.x) < 220).at(-1);
+        if (above && end.y - above.y < 17) end.y = above.y + 17;
+    });
+    const names = ends.map(({ line, ...end }) => {
+        const title = titleOf(line.film);
+        const short = title.length > 24 ? `${title.slice(0, 23).trimEnd()}…` : title;
+        const gross = money(line.film.worldwide);
+        return `<text class="bo-line__name${line === chosen ? ' is-chosen' : ''}" x="${end.x.toFixed(1)}" y="${end.y.toFixed(1)}">${escapeHtml(isSmall ? gross : `${short} · ${gross}`)}</text>`;
+    }).join('');
+    const label = lines.map(({ film, points }) => `${titleOf(film)}: ${t('race_day', { day: points.at(-1).day, gross: money(film.worldwide) })}`).join('. ');
+    const { day } = chosen.points.at(-1);
+    const since = state.history?.since;
+    const note = !lines.some(({ points }) => points.length > 1) ? t('race_average')
+        : lines.some(({ film }) => film.releaseDate < since) ? t('race_since', { date: dayName(since) }) : '';
+    return `<section class="bo-section" data-key="race"><div class="section-header"><h2>${escapeHtml(t('race_title'))}</h2><span class="bo-note">${escapeHtml(t('race_note'))}</span></div>
+        <div class="panel"><div class="chips chips--scroll" role="group" aria-label="${escapeHtml(t('race_films'))}">${lines.map(line => `<button type="button" class="chip" data-key="${line.film.id}" data-action="race" data-film="${line.film.id}" aria-pressed="${line === chosen}">${escapeHtml(titleOf(line.film))}</button>`).join('')}</div>
+            <p class="bo-race__pace">${say('race_pace', { gross: money(chosen.film.worldwide / day), days: plural('days', day) })}</p>
+            <div class="bo-race" data-race><svg viewBox="0 0 ${width} ${box.height}" role="img" aria-label="${escapeHtml(label)}"><g class="bo-grid">${grid}${ticks}</g>${drawn}${names}</svg></div>
+            ${note ? `<p class="bo-note bo-race__note">${escapeHtml(note)}</p>` : ''}</div></section>`;
+}
+
 function renderNow() {
     void askChart('now');
+    void askHistory();
     const films = filmsOf('now');
     if (!films) return state.errors.has('now') ? errorState() : `<div class="panel">${skeleton()}</div>`;
     showUpdated(state.charts.get('now').fetchedAt);
@@ -359,7 +434,8 @@ function renderNow() {
                 ${hidden > 0 ? `<button type="button" class="bo-more" data-action="toggle-all" aria-expanded="${state.showAll}">${escapeHtml(state.showAll ? t('show_less') : plural('more_films', hidden))}</button>` : ''}
             </section>
             ${narrow.matches ? '' : `<aside class="panel bo-film" aria-label="${escapeHtml(t('film_pick'))}">${card}</aside>`}
-        </div>`;
+        </div>
+        ${raceSection(films)}`;
 }
 
 // ----- «Год» -----
@@ -529,12 +605,28 @@ function renderRecords() {
 
 // ----- page -----
 
+/** The lines are drawn at their measured width, so one unit is one pixel and the names keep their size. */
+const raceObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width > 0 && Math.abs(state.raceWidth - width) > 1) {
+        state.raceWidth = width;
+        scheduleRepaint();
+    }
+}) : null;
+let watchedRace = null;
+
 function render() {
     Object.entries(panels).forEach(([name, panel]) => { panel.hidden = name !== state.tab; });
     const panel = panels[state.tab];
     const html = state.tab === 'now' ? renderNow() : state.tab === 'years' ? renderYears() : renderRecords();
     repaint(panel, html);
     panel.setAttribute('aria-busy', String(/bo-skeleton/.test(html)));
+    const race = panel.querySelector('[data-race]');
+    if (race && race !== watchedRace) {
+        raceObserver?.disconnect();
+        raceObserver?.observe(race);
+        watchedRace = race;
+    }
     // Bring the marked film into view once, when its row first appears.
     const marked = state.marked && !state.markScrolled && panel.querySelector(`li[data-key="${state.marked}"]:is(.is-marked, :has([data-action="film"]))`);
     if (marked) {
@@ -573,7 +665,9 @@ const actions = {
         const id = Number(film);
         state.isFilmOpen = !(state.isFilmOpen && state.film === id);
         state.film = id;
+        state.race = null;
     },
+    race: ({ film }) => { state.race = Number(film); },
     'toggle-all': () => { state.showAll = !state.showAll; },
     year: ({ value }) => { Object.assign(state, { year: Number(value), yearChosen: true, genre: null, showYearList: false }); },
     genre: ({ genre }) => { state.genre = genre && genre !== state.genre ? genre : null; },

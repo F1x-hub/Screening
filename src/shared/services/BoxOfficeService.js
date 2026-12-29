@@ -4,6 +4,7 @@
  *
  * TMDB keeps one sum per film, its whole worldwide run: nothing by weekend, day or country. Its
  * users write the sums, so a chart takes only films with a few votes: invented ones have none.
+ * How new films' sums grew comes from our own server, which notes them (getHistory).
  */
 class BoxOfficeService {
     static CACHE_PREFIX = 'box_office_v2_';
@@ -139,6 +140,43 @@ class BoxOfficeService {
     static genre(ids = []) {
         if (ids.includes(16)) return 'animation';
         return ids.map(id => this.GENRES[id]).find(Boolean) || 'other';
+    }
+
+    // ----- growth -----
+
+    /**
+     * What recordBoxOfficeHistory (functions/boxOfficeHistory.js) noted: { since, films }, or null
+     * when there is nothing to show. `openDb` gives Firestore for a signed-in visitor, else null.
+     */
+    async getHistory(openDb) {
+        const name = `${BoxOfficeService.CACHE_PREFIX}history`;
+        const kept = (await this.storage?.get?.(name))?.[name];
+        const age = this.now() - Number(kept?.fetchedAt || 0);
+        // The server adds to it every six hours.
+        if (kept && age >= 0 && age < 6 * BoxOfficeService.HOUR) return kept.data;
+        try {
+            const db = await openDb();
+            const history = (await db?.collection('boxOffice').doc('history').get())?.data();
+            if (!history) return kept?.data || null;
+            const data = { since: history.since, films: history.films };
+            await this.storage?.set?.({ [name]: { data, fetchedAt: this.now() } })?.catch?.(() => {});
+            return data;
+        } catch (error) {
+            console.info('[BoxOffice] The growth of grosses was not read:', error.message);
+            return kept?.data || null;
+        }
+    }
+
+    /** A film's gross by day in release, the premiere being day 1; ends with the chart's own sum. */
+    static growth(film, history, fetchedAt) {
+        const dayOf = time => Math.floor((time - Date.parse(film.releaseDate)) / (24 * this.HOUR)) + 1;
+        const { dates = [], sums = [] } = history?.films?.[film.id] || {};
+        const today = dayOf(fetchedAt);
+        const points = dates.map((date, index) => ({ day: dayOf(Date.parse(date)), gross: sums[index] }))
+            // The notes may be newer than the chart: the two must not disagree on one page.
+            .filter(point => point.day >= 1 && point.gross <= film.worldwide);
+        if (points.at(-1)?.gross === film.worldwide) return points;
+        return [...points.filter(point => point.day < today), { day: Math.max(today, 1), gross: film.worldwide }];
     }
 
     // ----- a film's place -----

@@ -41,7 +41,8 @@ IMDb and provider players, plus the Windows update hub (Extension Hub, built in
 - **Server changes deploy separately**: Firestore, RTDB and Storage rules and Cloud Functions are
   not part of an extension build. A change there is not live until it is deployed on its own.
 - **Credentials**: Kinopoisk, TMDB and DeepSeek keys live only in Secret Manager behind `kinopoiskProxy`,
-  `tmdbProxy`, `identityAiJudge`, `collectNewsFeeds` and `providerKeysAdmin`; Firestore keeps only safe key metadata and audit records.
+  `tmdbProxy`, `identityAiJudge`, `collectNewsFeeds`,
+  `recordBoxOfficeHistory` and `providerKeysAdmin`; Firestore keeps only safe key metadata and audit records.
   Never put a provider credential in `src`, `manifest.json`, `dist`, storage, DOM attributes, logs
   or API responses. Client Kinopoisk API calls need a Firebase ID token and go through
   `kinopoiskProxy`; Kinopoisk HTML scraping is a separate browser-context path. Secret Manager

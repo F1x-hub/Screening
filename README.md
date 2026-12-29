@@ -67,8 +67,9 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
   read use a tab capture, which needs Chrome's optional access to all sites.
 - Follow the worldwide box office on the **Прокат** page (a section of the top bar): the films now
   in cinemas with their grosses against their budgets, a year's main films as a map by gross with
-  their genres, and the all-time records with the films you have seen, read from TMDB and linked
-  to the films' pages; Home lists the top six, and a film page shows the film's place.
+  their genres, the pace of the leaders day by day, and the all-time records with the films you
+  have seen, read from TMDB and linked to the films' pages; Home lists the top six, and a film
+  page shows the film's place.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.
 - Meet Popcorn, the pixel mascot (off until switched on in Settings → «Маскот»). He lives in
