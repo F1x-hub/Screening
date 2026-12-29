@@ -540,12 +540,6 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // «Прокат»: how the grosses of new films grew, written by recordBoxOfficeHistory only.
-    match /boxOffice/{docId} {
-      allow read: if isAuthenticated();
-      allow write: if false;
-    }
-
     match /commentReactionSummaries/{ratingId} {
       allow read: if true;
       allow write: if false;

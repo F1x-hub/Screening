@@ -119,27 +119,49 @@ function tmdb(films, pages) {
         assert.equal(await new BoxOfficeService({ storage: memory({}), now: () => NOW }).findPlace({ titles: ['Avatar'], year: 2026, worldwide: 1e9 }), null, 'no TMDB, no place and no error');
     }
 
-    // How a film's gross grew: the server's notes, kept for six hours, end with the chart's own sum.
+    // How a film's gross grew: TMDB's change log by fortnights, then only the days since the last reading.
     {
-        const history = { since: '2026-12-20', updatedAtMs: NOW, films: { 1: { releaseDate: '2026-12-16', dates: ['2026-12-20', '2026-12-25'], sums: [500, 900] } } };
+        const film = { id: 1, releaseDate: '2026-12-10', worldwide: 1000 };
+        const item = (time, value) => ({ time, value, action: 'updated' });
+        const log = { '2026-12-10': [item('2026-12-14 09:00:00 UTC', 500), item('2026-12-13 08:00:00 UTC', 300)], '2026-12-24': [item('2026-12-25 07:00:00 UTC', 900), item('2026-12-26 07:00:00 UTC', 0)] };
+        const asked = [];
+        let isDown = false;
+        const tmdbService = { getJson: async (path, params) => {
+            asked.push([path, params.start_date, params.end_date]);
+            if (isDown) throw new Error('offline');
+            return { changes: [{ key: 'title', items: [item('2026-12-12 00:00:00 UTC', 'x')] }, { key: 'revenue', items: log[params.start_date] || [] }] };
+        } };
         const store = {};
-        let reads = 0;
         let clock = NOW;
-        const box = new BoxOfficeService({ storage: memory(store), now: () => clock });
-        const db = { collection: name => ({ doc: id => ({ get: async () => { reads += 1; return { data: () => ({ 'boxOffice/history': history })[`${name}/${id}`] }; } }) }) };
-        assert.equal(await box.getHistory(async () => null), null, 'a guest has none');
-        assert.deepEqual(await box.getHistory(async () => db), { since: history.since, films: history.films });
-        await box.getHistory(async () => db);
-        assert.equal(reads, 1);
+        const box = new BoxOfficeService({ storage: memory(store), tmdbService, now: () => clock });
+        const edits = [['2026-12-13 08:00:00 UTC', 300], ['2026-12-14 09:00:00 UTC', 500], ['2026-12-25 07:00:00 UTC', 900]];
+        assert.deepEqual(await box.getEdits([film]), { 1: edits });
+        assert.deepEqual(asked, [['/movie/1/changes', '2026-12-10', '2026-12-23'], ['/movie/1/changes', '2026-12-24', '2026-12-29']]);
+        await box.getEdits([film]);
+        assert.equal(asked.length, 2, 'fresh for six hours');
         clock += 7 * HOUR;
-        assert.deepEqual((await box.getHistory(async () => { throw new Error('offline'); })).since, '2026-12-20', 'the last copy stands in');
+        isDown = true;
+        assert.deepEqual(await box.getEdits([film]), { 1: edits }, 'what was read stands in for a failure');
+        isDown = false;
+        log['2026-12-29'] = [item('2026-12-29 18:00:00 UTC', 1000)];
+        asked.length = 0;
+        assert.deepEqual((await box.getEdits([film]))[1].at(-1), ['2026-12-29 18:00:00 UTC', 1000]);
+        assert.deepEqual(asked, [['/movie/1/changes', '2026-12-29', '2026-12-29']], 'only the days since');
+    }
 
+    // Every day in release has a sum: written ones as they are, the days between them on the way.
+    {
         const film = { id: 1, releaseDate: '2026-12-16', worldwide: 1000 };
-        const growth = (values = {}, notes = history) => BoxOfficeService.growth({ ...film, ...values }, notes, NOW).map(({ day, gross }) => [day, gross]);
-        assert.deepEqual(growth(), [[5, 500], [10, 900], [14, 1000]]);
-        assert.deepEqual(growth({ worldwide: 900 }), [[5, 500], [10, 900]], 'a standing sum adds no day');
-        assert.deepEqual(growth({ worldwide: 700 }), [[5, 500], [14, 700]], 'notes above the chart are left out');
-        assert.deepEqual(growth({}, null), [[14, 1000]]);
+        const growth = (edits, values = {}, fetchedAt = Date.UTC(2026, 11, 20)) => BoxOfficeService.growth({ ...film, ...values }, edits, fetchedAt)
+            .map(({ gross, isKnown }) => (isKnown ? gross : -gross));
+        const day = (date, gross) => [`2026-12-${date} 09:00:00 UTC`, gross];
+        assert.deepEqual(growth([]), [-200, -400, -600, -800, 1000]);
+        assert.deepEqual(growth(undefined, { worldwide: 100 }, Date.UTC(2026, 11, 16)), [100]);
+        assert.deepEqual(growth([day(17, 400), day(17, 500), day(18, 700)]), [-250, 500, 700, -850, 1000], 'the last sum of a day stands for it');
+        assert.deepEqual(growth([day(16, 300), day(17, 5), day(18, 700), day(19, 90000)]), [300, -500, 700, -850, 1000], 'slips of the pen are left out');
+        assert.deepEqual(growth([day(16, 300), day(17, 600), day(17, 550), day(18, 700)]), [300, 550, 700, -850, 1000], 'a correction wins');
+        assert.deepEqual(growth([day(16, 300), day(18, 1000)]), [300, -650, 1000], 'the line ends on the day the last sum was written');
+        assert.deepEqual(growth([day(15, 50), day(16, 300), day(28, 1000)]).length, 5, 'nothing before the premiere or after the chart');
     }
 
     // Links and titles.

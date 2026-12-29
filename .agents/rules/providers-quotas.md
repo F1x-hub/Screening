@@ -51,16 +51,16 @@
   - `/discover/movie` orders by `revenue.desc` but does not return the sum, so every film costs one
     more request: 21 for `'now'`, 105 for a year or the records (about 5 s). Kept 12 h, a day, and 30 days
     for years before the last one. The bars of finished years are `YEAR_TOTALS`: add the finished year each January.
-  - TMDB has one sum per film, its whole run: no weekends, days, countries or US part. Its users write
+  - TMDB has one sum per film, its whole run: no weekends, countries or US part. Its users write
     the sums; invented films have no votes, hence `vote_count.gte` (3, and 50 for the records).
   - A film's page that fails twice fails the chart, or the ranks below would be wrong. The last copy then
     stands in, marked stale. An empty chart (`BOX_OFFICE_EMPTY`) never replaces a copy.
   - Russian titles and posters come from the ru-RU list, English titles and sums from the en-US page.
     A film TMDB has no Russian title for shows the English one.
-  - `getHistory` reads `boxOffice/history`, the sums of new films noted every six hours by
-    `recordBoxOfficeHistory` (`functions/boxOfficeHistory.js`, about 42 TMDB requests a run), for «Кто идёт
-    быстрее». Only changed sums are noted; the days before `since` cannot be recovered. Guests have no access
-    and see straight lines (the average pace). `growth()` never shows a sum above the chart's own.
+  - `getEdits(films)` reads how the sums grew, for «Кто идёт быстрее», from `/movie/{id}/changes` (key
+    `revenue`; at most 14 days a request, so up to 5 a film once, then one per film every 6 h). The log is what
+    TMDB's users typed: several edits a day, slips ($1.8M for $1.8B, `1`) and corrections. `rising()` keeps the
+    longest run that never falls; `growth()` fills the days between, `isKnown: false`, shown with «≈».
   - `findPlace` reads the records only for a film that took `RECORDS_FROM`; for others a kept copy serves.
 - **«Прокат»** (`src/pages/box-office/`) only draws. `render()` must never cause another repaint by
   itself: `askChart()` asks once and remembers a failure until «Повторить», and shows the kept copy

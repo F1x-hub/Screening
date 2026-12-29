@@ -552,7 +552,11 @@
 }
 
 .bo-race {
+    position: relative;
     margin-top: 12px;
+    border-radius: var(--radius-sm);
+    /* A finger moves along the days; up and down it still scrolls the page. */
+    touch-action: pan-y;
 }
 
 .bo-race svg {
@@ -597,8 +601,63 @@
     fill: var(--ui-color-content);
 }
 
-.bo-line.is-chosen .bo-race__day {
-    fill: transparent;
+.bo-race__mark[hidden] {
+    display: none;
+}
+
+.bo-race__mark line {
+    stroke: var(--ui-color-content-muted);
+}
+
+.bo-race__mark rect {
+    fill: var(--ui-color-content);
+    stroke: var(--ui-color-surface-card);
+    stroke-width: 2;
+}
+
+.bo-race__tip {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    width: max-content;
+    max-width: min(300px, 75%);
+    padding: 10px 12px;
+    color: var(--ui-color-content-muted);
+    font-size: var(--font-size-xs);
+    pointer-events: none;
+}
+
+.bo-race__tip b {
+    color: var(--ui-color-content);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.bo-race__sum b {
+    font-size: var(--font-size-base);
+}
+
+.bo-race__tip ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 8px 0 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--ui-color-border);
+    list-style: none;
+}
+
+.bo-race__tip li {
+    display: flex;
+    gap: 16px;
+    justify-content: space-between;
+}
+
+.bo-race__tip li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .bo-race .bo-line__name {

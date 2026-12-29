@@ -5,7 +5,7 @@ import { repaint } from '../../shared/utils/repaint.js';
 /**
  * «Прокат»: what is in cinemas now, a year and the all-time records, all by worldwide gross.
  * BoxOfficeService reads and keeps the charts from TMDB; this file only draws. Every sum on
- * screen is TMDB's own or a sum of its films; how a sum grew is what our server noted.
+ * screen is TMDB's own, a sum of its films or, marked «≈», a day between two sums of its log.
  */
 
 const service = new BoxOfficeService({ tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null });
@@ -30,9 +30,10 @@ const state = {
     /** On a narrow window the film's card opens under its row, and only when asked. */
     isFilmOpen: false,
     showAll: false,
-    /** «Кто идёт быстрее»: the noted grosses, the line chosen by hand and the measured width. */
-    history: null,
+    /** «Кто идёт быстрее»: TMDB's log of the sums, the line chosen by hand, the day pointed at and the measured width. */
+    edits: {},
     race: null,
+    raceDay: null,
     raceWidth: 1200,
     year: CURRENT_YEAR,
     // Chosen by hand; until then a year without films yet gives way to the last whole one.
@@ -223,13 +224,15 @@ async function showKept(key) {
     scheduleRepaint();
 }
 
-let historyAsked = false;
-async function askHistory() {
-    if (historyAsked) return;
-    historyAsked = true;
-    const manager = window.firebaseManager;
-    state.history = await service.getHistory(async () => ((await manager?.getVisitor?.()) ? manager.db : null));
-    if (state.history) scheduleRepaint();
+let editsAsked = '';
+async function askEdits(films) {
+    const racers = films.slice(0, RACE_FILMS);
+    const ids = String(racers.map(film => film.id));
+    // The leaders can change when the kept chart gives way to a fresh one.
+    if (editsAsked === ids) return;
+    editsAsked = ids;
+    Object.assign(state.edits, await service.getEdits(racers));
+    scheduleRepaint();
 }
 
 const filmsOf = key => state.charts.get(key)?.data;
@@ -349,13 +352,16 @@ function filmCard(film) {
             <a class="btn" href="https://www.themoviedb.org/movie/${film.id}" target="_blank" rel="noopener noreferrer">${escapeHtml(t('film_source'))}</a></div>`;
 }
 
+/** What the pointer needs of the drawn race: showRaceDay() reads it. */
+let race = null;
+
 /**
- * «Кто идёт быстрее»: the leaders' grosses by day in release. Before our notes began a line is
- * straight, the average pace, and the page says so.
+ * «Кто идёт быстрее»: the leaders' grosses by day in release. The chosen line has a dot for every
+ * day, a small one where the sum lies between two known ones.
  */
 function raceSection(films) {
     const { fetchedAt } = state.charts.get('now');
-    const lines = films.slice(0, RACE_FILMS).map(film => ({ film, points: BoxOfficeService.growth(film, state.history, fetchedAt) }));
+    const lines = films.slice(0, RACE_FILMS).map(film => ({ film, points: BoxOfficeService.growth(film, state.edits[film.id], fetchedAt) }));
     if (lines.length < 2) return '';
     const chosen = lines.find(({ film }) => film.id === state.race) || lines.find(({ film }) => film.id === state.film) || lines[0];
     const width = state.raceWidth;
@@ -376,13 +382,8 @@ function raceSection(films) {
     const drawn = [...lines.filter(line => line !== chosen), chosen].map(line => {
         const { film, points } = line;
         const path = [{ day: 0, gross: 0 }, ...points].map(point => `${x(point.day).toFixed(1)} ${y(point.gross).toFixed(1)}`).join('L');
-        // The chosen line tells its sum of a day anywhere above or below the point.
-        const days = line === chosen ? points.map((point, index) => {
-            const from = index ? (x(points[index - 1].day) + x(point.day)) / 2 : x(point.day) - 12;
-            const to = index < points.length - 1 ? (x(point.day) + x(points[index + 1].day)) / 2 : x(point.day) + 12;
-            return `${dot(point, 5)}<rect class="bo-race__day" x="${from.toFixed(1)}" y="${box.top}" width="${(to - from).toFixed(1)}" height="${floor - box.top}"><title>${escapeHtml(t('race_day', { day: point.day, gross: money(point.gross) }))}</title></rect>`;
-        }).join('') : '';
-        return `<g class="bo-line${line === chosen ? ' is-chosen' : ''}" data-key="${film.id}"><path d="M${path}"/>${dot(points.at(-1), 8)}${days}</g>`;
+        const days = line === chosen ? points.slice(0, -1).map(point => dot(point, point.isKnown ? 8 : 5)).join('') : '';
+        return `<g class="bo-line${line === chosen ? ' is-chosen' : ''}" data-key="${film.id}"><path d="M${path}"/>${days}${dot(points.at(-1), 8)}</g>`;
     }).join('');
     // The names at the ends of the lines: moved apart when they would lie over each other.
     const ends = lines.map(line => ({ line, x: x(line.points.at(-1).day) + 12, y: y(line.film.worldwide) - 4 }))
@@ -399,21 +400,85 @@ function raceSection(films) {
     }).join('');
     const label = lines.map(({ film, points }) => `${titleOf(film)}: ${t('race_day', { day: points.at(-1).day, gross: money(film.worldwide) })}`).join('. ');
     const { day } = chosen.points.at(-1);
-    const since = state.history?.since;
-    const note = !lines.some(({ points }) => points.length > 1) ? t('race_average')
-        : lines.some(({ film }) => film.releaseDate < since) ? t('race_since', { date: dayName(since) }) : '';
+    race = { chosen, others: lines.filter(line => line !== chosen), x, y, width, step: x(1) - x(0) };
     return `<section class="bo-section" data-key="race"><div class="section-header"><h2>${escapeHtml(t('race_title'))}</h2><span class="bo-note">${escapeHtml(t('race_note'))}</span></div>
         <div class="panel"><div class="chips chips--scroll" role="group" aria-label="${escapeHtml(t('race_films'))}">${lines.map(line => `<button type="button" class="chip" data-key="${line.film.id}" data-action="race" data-film="${line.film.id}" aria-pressed="${line === chosen}">${escapeHtml(titleOf(line.film))}</button>`).join('')}</div>
             <p class="bo-race__pace">${say('race_pace', { gross: money(chosen.film.worldwide / day), days: plural('days', day) })}</p>
-            <div class="bo-race" data-race><svg viewBox="0 0 ${width} ${box.height}" role="img" aria-label="${escapeHtml(label)}"><g class="bo-grid">${grid}${ticks}</g>${drawn}${names}</svg></div>
-            ${note ? `<p class="bo-note bo-race__note">${escapeHtml(note)}</p>` : ''}</div></section>`;
+            <div class="bo-race" data-race tabindex="0" role="slider" aria-label="${escapeHtml(t('race_slider', { film: titleOf(chosen.film) }))}" aria-valuemin="1" aria-valuemax="${day}" aria-valuenow="${day}" aria-valuetext="${escapeHtml(t('race_day', { day, gross: money(chosen.film.worldwide) }))}"><svg viewBox="0 0 ${width} ${box.height}" role="img" aria-label="${escapeHtml(label)}"><g class="bo-grid">${grid}${ticks}</g>${drawn}${names}<g class="bo-race__mark" hidden><line y1="${box.top}" y2="${floor}"/><rect width="12" height="12" rx="3"/></g></svg><div class="bo-race__tip tooltip-surface" hidden></div></div>
+            <p class="bo-note bo-race__note">${escapeHtml(t('race_source'))}</p></div></section>`;
+}
+
+/** The day pointed at: a line through the chart, its dot and what every film had by that day. */
+function showRaceDay(day) {
+    state.raceDay = day;
+    const chart = panels.now.querySelector('[data-race]');
+    if (!chart || !race) return;
+    const [mark, tip] = [chart.querySelector('.bo-race__mark'), chart.querySelector('.bo-race__tip')];
+    mark.toggleAttribute('hidden', !day);
+    tip.hidden = !day;
+    if (!day) return;
+    const { chosen: { film, points }, others, x, y, width } = race;
+    const point = points[Math.min(day, points.length) - 1];
+    const about = item => `${item.isKnown ? '' : '≈\u00a0'}${money(item.gross)}`;
+    const before = points[point.day - 2];
+    const isExact = point.isKnown && before?.isKnown;
+    const gain = before && money(before.gross) !== money(point.gross) ? t('race_gain', { gain: `${isExact ? '' : '≈\u00a0'}+${money(point.gross - before.gross)}` }) : '';
+    const date = dayName(new Date(Date.parse(film.releaseDate) + (point.day - 1) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+    const rows = others.filter(line => line.points.length >= point.day)
+        .map(line => `<li><span>${escapeHtml(titleOf(line.film))}</span><b>${escapeHtml(about(line.points[point.day - 1]))}</b></li>`).join('');
+    tip.innerHTML = `<p>${escapeHtml(t('race_tip', { day: point.day, date }))}</p><p class="bo-race__sum"><b>${escapeHtml(about(point))}</b>${gain ? ` <span>${escapeHtml(gain)}</span>` : ''}</p>${rows ? `<ul>${rows}</ul>` : ''}`;
+    const [left, top] = [x(point.day), y(point.gross)];
+    mark.querySelector('line').setAttribute('x1', left);
+    mark.querySelector('line').setAttribute('x2', left);
+    mark.querySelector('rect').setAttribute('x', left - 6);
+    mark.querySelector('rect').setAttribute('y', top - 6);
+    // A gross only grows, so the line leaves free what is below it on the right and above it on the left.
+    const { offsetWidth: wide, offsetHeight: high } = tip;
+    const isBelow = top + 14 + high <= chart.clientHeight && left + 14 + wide <= width;
+    const isRight = isBelow || left - 14 - wide < 0;
+    tip.style.left = `${isRight ? Math.min(left + 14, width - wide) : left - 14 - wide}px`;
+    tip.style.top = `${isBelow ? top + 14 : Math.max(0, top - 14 - high)}px`;
+    chart.setAttribute('aria-valuenow', point.day);
+    chart.setAttribute('aria-valuetext', [t('race_day', { day: point.day, gross: about(point) }), gain].filter(Boolean).join(', '));
+}
+
+/** The race follows the pointer, a finger and the arrow keys. */
+function bindRace() {
+    const inChart = event => event.target.closest?.('[data-race]');
+    const lastDay = () => race.chosen.points.length;
+    const point = event => {
+        const chart = inChart(event);
+        if (!chart) return;
+        const day = Math.round((event.clientX - chart.getBoundingClientRect().left - race.x(0)) / race.step);
+        const next = Math.min(Math.max(day, 1), lastDay());
+        if (next !== state.raceDay) showRaceDay(next);
+    };
+    panels.now.addEventListener('pointerdown', point);
+    panels.now.addEventListener('pointermove', point);
+    panels.now.addEventListener('pointerout', event => {
+        // A finger's day stays on screen after it is lifted.
+        if (event.pointerType !== 'touch' && inChart(event) && !event.relatedTarget?.closest?.('[data-race]')) showRaceDay(null);
+    });
+    panels.now.addEventListener('focusin', event => {
+        if (inChart(event) && !state.raceDay && event.target.matches(':focus-visible')) showRaceDay(lastDay());
+    });
+    panels.now.addEventListener('focusout', event => { if (inChart(event)) showRaceDay(null); });
+    panels.now.addEventListener('keydown', event => {
+        if (!inChart(event)) return;
+        const day = state.raceDay || lastDay();
+        const next = { ArrowRight: day + 1, ArrowUp: day + 1, ArrowLeft: day - 1, ArrowDown: day - 1, Home: 1, End: lastDay() }[event.key];
+        if (event.key === 'Escape') showRaceDay(null);
+        if (next === undefined) return;
+        event.preventDefault();
+        showRaceDay(Math.min(Math.max(next, 1), lastDay()));
+    });
 }
 
 function renderNow() {
     void askChart('now');
-    void askHistory();
     const films = filmsOf('now');
     if (!films) return state.errors.has('now') ? errorState() : `<div class="panel">${skeleton()}</div>`;
+    void askEdits(films);
     showUpdated(state.charts.get('now').fetchedAt);
     if (state.marked && !state.markShown.now) {
         state.markShown.now = true;
@@ -621,12 +686,13 @@ function render() {
     const html = state.tab === 'now' ? renderNow() : state.tab === 'years' ? renderYears() : renderRecords();
     repaint(panel, html);
     panel.setAttribute('aria-busy', String(/bo-skeleton/.test(html)));
-    const race = panel.querySelector('[data-race]');
-    if (race && race !== watchedRace) {
+    const chart = panel.querySelector('[data-race]');
+    if (chart && chart !== watchedRace) {
         raceObserver?.disconnect();
-        raceObserver?.observe(race);
-        watchedRace = race;
+        raceObserver?.observe(chart);
+        watchedRace = chart;
     }
+    if (chart && state.raceDay) showRaceDay(state.raceDay);
     // Bring the marked film into view once, when its row first appears.
     const marked = state.marked && !state.markScrolled && panel.querySelector(`li[data-key="${state.marked}"]:is(.is-marked, :has([data-action="film"]))`);
     if (marked) {
@@ -693,6 +759,7 @@ async function start() {
         actions[target.dataset.action]?.(target.dataset);
         render();
     });
+    bindRace();
     holdRepaintsWhilePressed();
     narrow.addEventListener('change', () => render());
     i18n.onLocaleChange(() => {

@@ -22,7 +22,7 @@ keeps npm-compatible three-component semver metadata.
   - «Год» shows the twenty main films as a map where the area is the worldwide gross. A genre lights up its films and lists all of them; each genre has its share. Bars open any of the last twelve years.
   - «Рекорды» say how far this year's films are from the next place and show which of the hundred you have seen, with your scores.
   - The page keeps what it has read: a second visit draws at once and asks TMDB again only after 12 hours, for the year and the records after a day.
-  - «Кто идёт быстрее» draws the worldwide gross of the five leaders by day in release. TMDB keeps no history, so the server notes the sums of new films every six hours (`recordBoxOfficeHistory`); before the first note a line is straight, the average pace, and the page says so.
+  - «Кто идёт быстрее» draws the worldwide gross of the five leaders by day in release. The chosen film has a dot for every day; under the pointer, a finger or the arrow keys the chart tells the sum of that day, the gain since the day before and what the other films had by then. The sums come from TMDB's change log: a large dot is a sum its users wrote that day, a small one and «≈» an estimate between two of them.
   - Gone from the page: weekend charts, grosses by country and the US part of a gross. TMDB has one worldwide sum per film.
   - Home's «Сейчас в кино» and a film's place on its page follow the same charts.
 - The Numbers is gone from the extension: the film page's «Подробнее о деньгах» with the growth chart, disc sales and the US and foreign parts, the daily background refresh, the saved data and the access to the site. «Деньги» keeps the sums Kinopoisk has and the film's place in «Прокат».

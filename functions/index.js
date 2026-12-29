@@ -41,7 +41,6 @@ const { runNewsCollector } = require("./newsCollector");
 const { createTmdbClient } = require("./newsTmdb");
 const { createNewsDigester } = require("./newsDigest");
 const { runYearAudience } = require("./yearReviewAudience");
-const { runBoxOfficeHistory } = require("./boxOfficeHistory");
 
 const app = initializeApp();
 const db = getFirestore(app);
@@ -780,30 +779,6 @@ exports.buildYearReviewAudience = onSchedule(
   async () => {
     const result = await runYearAudience({ db, toTimestamp: (ms) => Timestamp.fromMillis(ms) });
     if (!result.skipped) console.log("[buildYearReviewAudience]", JSON.stringify(result));
-  }
-);
-
-/**
- * «Кто идёт быстрее» on «Прокат»: notes the worldwide grosses of new films in boxOffice/history,
- * about 42 TMDB requests and one write a run. Details: functions/boxOfficeHistory.js.
- */
-exports.recordBoxOfficeHistory = onSchedule(
-  {
-    schedule: "every 6 hours",
-    timeZone: "Asia/Tbilisi",
-    region: "us-central1",
-    memory: "256MiB",
-    timeoutSeconds: 120,
-    maxInstances: 1,
-    retryCount: 1,
-    secrets: [TMDB_API_TOKEN],
-  },
-  async () => {
-    const request = createTmdbClient({
-      keyPool: getProviderKeyPool("tmdb"),
-      getLegacySecretValue: () => TMDB_API_TOKEN.value(),
-    });
-    console.log("[recordBoxOfficeHistory]", JSON.stringify(await runBoxOfficeHistory({ db, request })));
   }
 );
 

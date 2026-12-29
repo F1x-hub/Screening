@@ -67,7 +67,7 @@ function openPage(hash, behaviour = {}) {
     window.eval(read('src/shared/services/BoxOfficeService.js'));
     window.BoxOfficeService = class extends window.BoxOfficeService {
         async kept(key) { return behaviour.kept?.[key] || null; }
-        async getHistory() { return behaviour.history || null; }
+        async getEdits() { return behaviour.edits || {}; }
         async getChart(key) {
             calls.asked.push(key);
             await tick(5);
@@ -111,14 +111,13 @@ function openPage(hash, behaviour = {}) {
         assert.equal(now.querySelectorAll('.bo-list li').length, 20);
     }
 
-    // «Кто идёт быстрее»: five leaders; straight lines are called so, noted days bend them.
+    // «Кто идёт быстрее»: five leaders; the chosen one has a dot for every day, read out under the pointer.
     {
         const { panel } = openPage('#now');
         await frames();
         const race = () => panel('Now').querySelector('[data-key="race"]');
         assert.deepEqual([...race().querySelectorAll('.chip')].map(chip => chip.textContent), ['Фильм 1', 'Фильм 2', 'Фильм 3', 'Фильм 4', 'Фильм 5']);
         assert.match(race().textContent, /В среднем \$114\sмлн в день, 14 дней в прокате\./);
-        assert.match(race().textContent, /Линии прямые/);
         assert.equal(race().querySelectorAll('.bo-line path').length, 5);
         race().querySelector('[data-film="102"]').click();
         assert.equal(race().querySelector('.chip[aria-pressed="true"]').textContent, 'Фильм 3');
@@ -126,12 +125,34 @@ function openPage(hash, behaviour = {}) {
         panel('Now').querySelector('.bo-list [data-film="101"]').click();
         assert.equal(race().querySelector('.chip[aria-pressed="true"]').textContent, 'Фильм 2', 'a film chosen in the list is chosen here');
 
-        const noted = openPage('#now', { history: { since: '2026-12-20', films: { 100: { releaseDate: '2026-12-16', dates: ['2026-12-20', '2026-12-25'], sums: [700e6, 1300e6] } } } });
+        const { panel: written, window } = openPage('#now', { edits: { 100: [['2026-12-19 09:00:00 UTC', 700e6], ['2026-12-20 09:00:00 UTC', 900e6]] } });
         await frames();
         await frames();
-        const section = noted.panel('Now').querySelector('[data-key="race"]');
-        assert.deepEqual([...section.querySelectorAll('.is-chosen title')].map(title => title.textContent.replace(/\s/g, ' ')), ['5-й день: $700 млн', '10-й день: $1,30 млрд', '14-й день: $1,60 млрд']);
-        assert.match(section.textContent, /записываем с 20 декабря/);
+        const chart = written('Now').querySelector('[data-race]');
+        const tip = chart.querySelector('.bo-race__tip');
+        const text = () => tip.textContent.replace(/\s/g, ' ');
+        const sizes = [...chart.querySelectorAll('.is-chosen rect')].map(rect => Number(rect.getAttribute('width')));
+        assert.deepEqual(sizes, [5, 5, 5, 8, 8, ...Array(8).fill(5), 8], 'a dot a day, a large one where the sum is written');
+        assert.equal(tip.hidden, true);
+        const send = (type, values) => chart.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), values));
+        // Unmeasured, the chart is 1200 wide with room for the names on the right.
+        const dayX = day => 4 + day / 14 * (1200 - 4 - 230);
+        send('pointermove', { clientX: dayX(5) + 9 });
+        assert.match(text(), /^5-й день, 20 декабря\$900 млн \+\$200 млн за день/);
+        assert.match(text(), /Фильм 2/, 'the others stand beside it');
+        send('pointermove', { clientX: dayX(2) });
+        assert.match(text(), /^2-й день, 17 декабря≈ \$350 млн ≈ \+\$175 млн за день/, 'a day between two sums is an estimate');
+        written('Now').querySelector('[data-action="toggle-all"]').click();
+        assert.match(text(), /^2-й день/, 'a repaint keeps the day pointed at');
+        send('pointerout', { relatedTarget: null });
+        assert.equal(tip.hidden, true);
+        send('keydown', { key: 'Home' });
+        assert.equal(chart.getAttribute('aria-valuenow'), '1');
+        assert.doesNotMatch(text(), /за день/, 'the first day has no day before');
+        send('keydown', { key: 'ArrowRight' });
+        assert.match(chart.getAttribute('aria-valuetext').replace(/\s/g, ' '), /^2-й день: ≈ \$350 млн, ≈ \+\$175 млн за день$/);
+        send('pointermove', { clientX: 5000 });
+        assert.equal(chart.getAttribute('aria-valuenow'), '14', 'past the end it stays on the last day');
     }
 
     // The last visit's copy shows at once and names the film's place in the other charts.

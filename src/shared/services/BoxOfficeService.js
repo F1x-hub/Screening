@@ -4,7 +4,7 @@
  *
  * TMDB keeps one sum per film, its whole worldwide run: nothing by weekend, day or country. Its
  * users write the sums, so a chart takes only films with a few votes: invented ones have none.
- * How new films' sums grew comes from our own server, which notes them (getHistory).
+ * How a sum grew is in TMDB's change log (getEdits): the days its users wrote a new one.
  */
 class BoxOfficeService {
     static CACHE_PREFIX = 'box_office_v2_';
@@ -18,6 +18,8 @@ class BoxOfficeService {
     /** The last of the hundred records took $859M in December 2026; below this no film is looked for there. */
     static RECORDS_FROM = 800e6;
     static FIRST_YEAR = 1995;
+    /** TMDB gives at most this many days of a change log at once. */
+    static LOG_DAYS = 14;
     /**
      * Worldwide grosses of the 100 top films released in each finished year, read from TMDB on
      * 29 December 2026. They hardly change any more, so the bars of the years need no requests.
@@ -145,38 +147,86 @@ class BoxOfficeService {
     // ----- growth -----
 
     /**
-     * What recordBoxOfficeHistory (functions/boxOfficeHistory.js) noted: { since, films }, or null
-     * when there is nothing to show. `openDb` gives Firestore for a signed-in visitor, else null.
+     * How TMDB's users changed the films' sums since the premieres, from its change log:
+     * { [id]: [[time, sum], …] }, the oldest first. What was read is kept, so a later visit asks
+     * only for the days since. A film whose log fails keeps what this browser has of it.
      */
-    async getHistory(openDb) {
-        const name = `${BoxOfficeService.CACHE_PREFIX}history`;
-        const kept = (await this.storage?.get?.(name))?.[name];
-        const age = this.now() - Number(kept?.fetchedAt || 0);
-        // The server adds to it every six hours.
-        if (kept && age >= 0 && age < 6 * BoxOfficeService.HOUR) return kept.data;
-        try {
-            const db = await openDb();
-            const history = (await db?.collection('boxOffice').doc('history').get())?.data();
-            if (!history) return kept?.data || null;
-            const data = { since: history.since, films: history.films };
-            await this.storage?.set?.({ [name]: { data, fetchedAt: this.now() } })?.catch?.(() => {});
-            return data;
-        } catch (error) {
-            console.info('[BoxOffice] The growth of grosses was not read:', error.message);
-            return kept?.data || null;
-        }
+    async getEdits(films) {
+        const { CACHE_PREFIX, HOUR, LOG_DAYS } = BoxOfficeService;
+        const name = `${CACHE_PREFIX}edits`;
+        const kept = (await this.storage?.get?.(name))?.[name] || {};
+        const iso = time => new Date(time).toISOString().slice(0, 10);
+        const now = this.now();
+        const logs = await Promise.all(films.filter(film => film.releaseDate).map(async ({ id, releaseDate }) => {
+            const log = kept[id] || { readAt: 0, edits: [] };
+            if (now >= log.readAt && now - log.readAt < 6 * HOUR) return [id, log];
+            // The day of the last reading was not over yet: it is read again.
+            const from = log.readAt ? iso(log.readAt) : releaseDate;
+            const starts = [];
+            for (let start = Date.parse(from); start <= now; start += LOG_DAYS * 24 * HOUR) starts.push(start);
+            try {
+                const parts = await Promise.all(starts.map(start => this.read(`/movie/${id}/changes`, {
+                    start_date: iso(start), end_date: iso(Math.min(start + (LOG_DAYS - 1) * 24 * HOUR, now))
+                })));
+                const read = parts.flatMap(part => part?.changes || []).filter(change => change.key === 'revenue')
+                    .flatMap(change => change.items).filter(item => Number(item.value) > 0).map(item => [item.time, Number(item.value)]);
+                const edits = [...log.edits.filter(([time]) => time < from), ...read].sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+                return [id, { readAt: now, edits }];
+            } catch (error) {
+                console.info('[BoxOffice] The change log of a film was not read:', id, error.message);
+                return [id, log];
+            }
+        }));
+        const store = Object.fromEntries(logs);
+        await this.storage?.set?.({ [name]: store })?.catch?.(() => {});
+        return Object.fromEntries(logs.map(([id, { edits }]) => [id, edits]));
     }
 
-    /** A film's gross by day in release, the premiere being day 1; ends with the chart's own sum. */
-    static growth(film, history, fetchedAt) {
+    /**
+     * A film's gross for every day in release, the premiere being day 1: { day, gross, isKnown }.
+     * A day whose sum nobody wrote down lies evenly between its neighbours and is not `isKnown`.
+     * Ends with the chart's own sum, or on the day that sum was written.
+     */
+    static growth(film, edits = [], fetchedAt) {
         const dayOf = time => Math.floor((time - Date.parse(film.releaseDate)) / (24 * this.HOUR)) + 1;
-        const { dates = [], sums = [] } = history?.films?.[film.id] || {};
-        const today = dayOf(fetchedAt);
-        const points = dates.map((date, index) => ({ day: dayOf(Date.parse(date)), gross: sums[index] }))
-            // The notes may be newer than the chart: the two must not disagree on one page.
-            .filter(point => point.day >= 1 && point.gross <= film.worldwide);
-        if (points.at(-1)?.gross === film.worldwide) return points;
-        return [...points.filter(point => point.day < today), { day: Math.max(today, 1), gross: film.worldwide }];
+        const today = Math.max(dayOf(fetchedAt), 1);
+        const written = edits.map(([time, gross]) => ({ day: dayOf(Date.parse(time.slice(0, 10))), gross }))
+            // The log may be newer than the chart: the two must not disagree on one page.
+            .filter(({ day, gross }) => day >= 1 && day <= today && gross <= film.worldwide);
+        const sums = this.rising([...written, { day: today, gross: film.worldwide }]);
+        if (sums.at(-2)?.gross === film.worldwide) sums.pop();
+        const points = [];
+        let last = { day: 0, gross: 0 };
+        // The last sum of a day stands for it.
+        for (const sum of new Map(sums.map(item => [item.day, item])).values()) {
+            for (let day = last.day + 1; day < sum.day; day += 1) {
+                points.push({ day, gross: last.gross + (sum.gross - last.gross) * (day - last.day) / (sum.day - last.day), isKnown: false });
+            }
+            points.push({ ...sum, isKnown: true });
+            last = sum;
+        }
+        return points;
+    }
+
+    /**
+     * The longest run of sums that never falls and ends with the last one. A gross only grows, so
+     * this leaves out typing mistakes both ways ($1.8M or $18B for $1.8B) and sums corrected later.
+     */
+    static rising(sums) {
+        const runs = [];
+        sums.forEach((sum, index) => {
+            let before = null;
+            for (let i = 0; i < index; i += 1) {
+                if (sums[i].gross > sum.gross) continue;
+                // Of equally long runs the later one: its last sum is the correction, unless it is several times less.
+                const isCorrection = runs[i].length === before?.length && sums[i].gross > before.sum.gross / 2;
+                if (runs[i].length > (before?.length || 0) || isCorrection) before = runs[i];
+            }
+            runs.push({ sum, before, length: (before?.length || 0) + 1 });
+        });
+        const run = [];
+        for (let item = runs.at(-1); item; item = item.before) run.unshift(item.sum);
+        return run;
     }
 
     // ----- a film's place -----
