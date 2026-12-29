@@ -841,8 +841,6 @@ class MovieDetailsManager {
                 const tab = document.getElementById('tab-btn-actors');
                 tab.click();
                 tab.focus();
-            } else if (action === 'toggle-finance') {
-                this.toggleRegion(actionBtn);
             } else if (action === 'toggle-production-companies') {
                 this.toggleProductionCompanies(actionBtn);
             } else if (action === 'episode-rating-choice') {
@@ -1024,7 +1022,6 @@ class MovieDetailsManager {
             }
         }, true);
 
-        this.setupTheNumbersChartTooltip();
         this.setupImageErrorHandlers();
 
         // Global spoiler reveal logic
@@ -2736,10 +2733,7 @@ class MovieDetailsManager {
         // Resolve & Render Trailer (TMDB Structured -> KP Structured -> Scraper Fallback)
         this.resolveAndRenderTrailer(movie);
 
-        // The Numbers is a non-blocking personal-use enrichment. The cached
-        // value renders immediately when available; a stale/missing snapshot
-        // is refreshed without delaying the MovieDetails critical path.
-        this.loadTheNumbersInBackground(movie, pageContext);
+        this.loadBoxOfficePlace(movie, pageContext);
         
         const isSeries = this.isSeriesMovie(movie);
         if (!isSeries) {
@@ -2799,12 +2793,8 @@ class MovieDetailsManager {
             this.updateProviderRatingsUI(current);
         }
 
-        if (snapshot.boxOffice || snapshot.boxOfficePlace) {
-            this.selectedMovie = {
-                ...this.selectedMovie,
-                ...(snapshot.boxOffice ? { boxOffice: snapshot.boxOffice } : {}),
-                ...(snapshot.boxOfficePlace ? { boxOfficePlace: snapshot.boxOfficePlace } : {})
-            };
+        if (snapshot.boxOfficePlace) {
+            this.selectedMovie = { ...this.selectedMovie, boxOfficePlace: snapshot.boxOfficePlace };
             this.updateFinanceSection(this.selectedMovie, pageContext);
         }
 
@@ -2839,52 +2829,25 @@ class MovieDetailsManager {
         const grid = this.elements.movieDetailsContainer?.querySelector('.movie-detail-meta-grid');
         if (!grid) return;
 
-        // Richer numbers arrive late: what the viewer opened stays open, the focus stays on its button.
-        const current = grid.querySelector('[data-meta-group="finance"]');
-        const more = current?.querySelector('[data-action="toggle-finance"]');
         const holder = document.createElement('div');
-        holder.innerHTML = this.renderFinanceGroup(movie, { isOpen: more?.getAttribute('aria-expanded') === 'true' });
-        const next = holder.firstElementChild;
-        const chart = next?.querySelector('details');
-        if (chart) chart.open = Boolean(current?.querySelector('details')?.open);
-        const hadFocus = Boolean(more) && document.activeElement === more;
-        current?.remove();
-        if (next) grid.append(next);
-        if (hadFocus) next?.querySelector('[data-action="toggle-finance"]')?.focus({ preventScroll: true });
-    }
-
-    async loadTheNumbersInBackground(movie, pageContext = this.capturePageContext(movie)) {
-        if (!movie || !this.isPageContextCurrent(pageContext) || typeof TheNumbersService !== 'function') return;
-        let sourceUrl = null;
-        try {
-            const service = new TheNumbersService();
-            const boxOffice = await service.refreshMovie(movie);
-            if (!boxOffice || !this.isPageContextCurrent(pageContext)) return;
-            sourceUrl = boxOffice.sourceUrl || null;
-
-            const updatedMovie = { ...this.selectedMovie, boxOffice };
-            this.selectedMovie = updatedMovie;
-            const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);
-            if (snapshot) snapshot.boxOffice = boxOffice;
-            this.updateFinanceSection(updatedMovie, pageContext);
-        } catch (error) {
-            console.info('[MovieDetails] The Numbers data unavailable:', error.message);
-        } finally {
-            // Without The Numbers' page for the film, its place is found by title and year.
-            if (this.isPageContextCurrent(pageContext)) this.loadBoxOfficePlace(movie, sourceUrl, pageContext);
-        }
+        holder.innerHTML = this.renderFinanceGroup(movie);
+        grid.querySelector('[data-meta-group="finance"]')?.remove();
+        if (holder.firstElementChild) grid.append(holder.firstElementChild);
     }
 
     /**
-     * The film's place in the «Прокат» charts: this weekend's rank for a recent film, else
-     * its place among the all-time worldwide records. Both charts are cached, so this costs
-     * at most one request per chart per cache period. No place, no line.
+     * The film's place in the «Прокат» charts by worldwide gross: among the films now in cinemas,
+     * else among the all-time records. The charts are cached. No place, no line.
      */
-    async loadBoxOfficePlace(movie, sourceUrl, pageContext) {
+    async loadBoxOfficePlace(movie, pageContext) {
         if (typeof BoxOfficeService !== 'function' || !movie || this.selectedMovie?.boxOfficePlace) return;
         try {
-            const titles = [movie.enName, movie.alternativeName, movie.originalName, movie.name].filter(Boolean);
-            const place = await new BoxOfficeService().findChartPlace(sourceUrl, { year: movie.year, titles });
+            const place = await new BoxOfficeService({ tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null }).findPlace({
+                tmdbId: movie.tmdbId,
+                titles: [movie.enName, movie.alternativeName, movie.originalName, movie.name].filter(Boolean),
+                year: movie.year,
+                worldwide: this.selectedMovie?.fees?.world
+            });
             if (!place || !this.isPageContextCurrent(pageContext)) return;
             this.selectedMovie = { ...this.selectedMovie, boxOfficePlace: place };
             const snapshot = this.getRenderEnrichmentSnapshot(movie.kinopoiskId);

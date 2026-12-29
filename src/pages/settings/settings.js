@@ -49,8 +49,6 @@ const SAFE_LOCAL_STORAGE_CACHE_PREFIXES = Object.freeze([
     'ratings_cache',
     'recent_ratings_',
     'slim_movie_',
-    'the_numbers_box_office_',
-    'the_numbers_cache_',
     'tmdb_airing_details_',
     'tmdb_collection_cache_',
     'tmdb_season_cache_'

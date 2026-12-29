@@ -239,6 +239,19 @@ class TMDBService {
     }
 
     /**
+     * A TMDB answer as it is, for callers with their own shape of data.
+     * @param {string} path - API path, e.g. '/discover/movie'
+     * @param {Object} params - Query parameters
+     * @returns {Promise<Object|null>} null when TMDB has no such entry
+     */
+    async getJson(path, params = {}) {
+        const response = await this._fetchWithRotation(`${this.baseUrl}${path}?${new URLSearchParams(params)}`, { method: 'GET' });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`TMDB HTTP error: ${response.status}`);
+        return response.json();
+    }
+
+    /**
      * Find a movie or TV show through its reliable IMDb ID. This method never falls back to a title search.
      * @param {string} imdbId - IMDb title ID, e.g. tt0110912
      * @param {string|null} [mediaType=null] - Optional media type hint: 'tv' or 'movie'

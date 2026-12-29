@@ -182,7 +182,7 @@ that grows past about 20 KB is split and its parts listed here.
 | `visual-design.md` | Neutral palette, tokens, theme parity, owners of shared components |
 | `firestore-data.md` | Ratings and the `movies` projection, other collections, News data |
 | `identity-caches.md` | TMDB and Kinopoisk ID mapping, `MediaAggregatorService` DTOs, cache healing |
-| `providers-quotas.md` | Kinopoisk API and search, TMDB, IMDb, The Numbers and the other providers; quota breakers |
+| `providers-quotas.md` | Kinopoisk API and search, TMDB, IMDb and the other providers; quota breakers |
 | `card-ratings.md` | Ratings shown on film cards |
 | `player/selection-progress.md` | `PlaybackController`, explicit selections, `ProgressService`, auto-next |
 | `player/provider-frames.md` | Provider iframes, `player-cleaner.js`, bridges |

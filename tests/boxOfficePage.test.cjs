@@ -1,25 +1,33 @@
-// «Прокат» page in jsdom, over its real texts: what each tab asks for, how failures stay apart, a
-// repaint in place, the running year and January, the user's own marks, links into the page.
+// «Прокат» page in jsdom, over its real texts: what each tab asks for, how failures stay apart, the
+// copy of the last visit, the running year and January, the user's own marks, links into the page.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const { pageScript } = require('./helpers/i18n.cjs');
-const BoxOfficeService = require('../src/shared/services/BoxOfficeService.js');
 
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
-const fixture = name => read(`tests/fixtures/the-numbers/${name}`);
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
 // jsdom starts its frame over with every repaint asked for, so all the answers have to be in first.
 const frames = () => tick(300);
+const DECEMBER = new Date(2026, 11, 29, 12).getTime();
 
-const WEEKEND = BoxOfficeService.parseWeekend(fixture('weekend.html'));
-const WORLD = BoxOfficeService.parseWorldRecords(fixture('records-worldwide.html'));
-const DOMESTIC = BoxOfficeService.parseDomesticRecords(fixture('records-domestic.html'));
-const YEAR = BoxOfficeService.parseYear(fixture('year-2025.html'));
-const FILM = BoxOfficeService.parseFilm(fixture('film.html'));
-const TUESDAY = new Date(2026, 10, 24, 12).getTime();
+const GENRES = ['action', 'animation', 'drama'];
+const film = (index, values = {}) => ({
+    id: 100 + index, rank: index + 1, title: `Film ${index + 1}`, titleRu: `Фильм ${index + 1}`, originalTitle: `Film ${index + 1}`,
+    releaseDate: '2026-12-16', year: 2026, posterPath: `/${index}.jpg`, backdropPath: null, genre: GENRES[index % 3], minutes: 152,
+    worldwide: (40 - index) * 40e6, budget: 400e6, ...values
+});
+const NEW_FILMS = Array.from({ length: 20 }, (_, index) => film(index));
+NEW_FILMS[1].budget = null;
+const YEAR = Array.from({ length: 30 }, (_, index) => film(index));
+const RECORDS = [
+    film(0, { id: 1, title: 'Avengers: Endgame', titleRu: 'Мстители: Финал', year: 2019, worldwide: 2943e6 }),
+    film(1, { id: 2, title: 'Avatar', titleRu: 'Аватар', year: 2009, worldwide: 2924e6 }),
+    film(2, { id: 3, title: 'Titanic', titleRu: 'Титаник', year: 1997, worldwide: 2264e6 }),
+    ...Array.from({ length: 27 }, (_, index) => film(index + 3))
+];
 
 /** The page with a fake service; `behaviour` decides what each chart answers. */
 function openPage(hash, behaviour = {}) {
@@ -31,8 +39,8 @@ function openPage(hash, behaviour = {}) {
         pretendToBeVisual: true
     });
     const { window } = dom;
-    const calls = { asked: [], onMatch: null, scrolled: [] };
-    const now = behaviour.now || TUESDAY;
+    const calls = { asked: [], scrolled: [] };
+    const now = behaviour.now || DECEMBER;
     const RealDate = window.Date;
     window.Date = class extends RealDate {
         constructor(...args) { super(...(args.length ? args : [now])); }
@@ -40,16 +48,13 @@ function openPage(hash, behaviour = {}) {
     };
     window.eval(pageScript);
     Object.assign(window.i18n, { currentLocale: 'ru', init: async () => {}, translatePage: () => {}, onLocaleChange: () => {} });
-    window.eval(`${read('src/shared/data/countries.js').replace(/^export /gm, '')}\nwindow.countryCode = countryCode;`);
-    const { Utils } = { Utils: require('../src/shared/utils/Utils.js') };
     window.Utils = {
         escapeHtml: value => (value === null || value === undefined ? '' : String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')),
         keepPlace: () => window.history.state?.place || {},
-        posterHtml: Utils.posterHtml
+        posterHtml: require('../src/shared/utils/Utils.js').posterHtml
     };
     window.Icons = {};
     window.matchMedia = query => ({ matches: query.includes('max-width') && Boolean(behaviour.isNarrow), addEventListener: () => {} });
-    window.CSS = { escape: value => value.replace(/[^\w-]/g, '\\$&') };
     window.Element.prototype.scrollIntoView = function scrollIntoView() { calls.scrolled.push(this.dataset.key); };
     if (behaviour.library) {
         window.firebaseManager = { savedUserId: async () => 'reader' };
@@ -60,122 +65,92 @@ function openPage(hash, behaviour = {}) {
         };
     }
     window.eval(read('src/shared/services/BoxOfficeService.js'));
-    const Real = window.BoxOfficeService;
-    const answer = async (name, data) => {
-        calls.asked.push(name);
-        await tick(5);
-        if (behaviour.fail?.[name]) throw new Error(behaviour.fail[name]);
-        return { data, fetchedAt: now, stale: false };
-    };
-    window.BoxOfficeService = class extends Real {
-        getWeekend() { return answer('weekend', WEEKEND); }
-        async keptWeekends() { return {}; }
-        async getPastWeekend(date) {
-            const films = WEEKEND.films.map(film => ({ ...film, gross: film.gross * 2, isNew: false, days: film.days && film.days - 7 }));
-            return (await answer(date, { ...WEEKEND, date, total: WEEKEND.total * 2, films })).data;
+    window.BoxOfficeService = class extends window.BoxOfficeService {
+        async kept(key) { return behaviour.kept?.[key] || null; }
+        async getChart(key) {
+            calls.asked.push(key);
+            await tick(5);
+            if (behaviour.fail?.[key]) throw new Error(behaviour.fail[key]);
+            return { data: { now: NEW_FILMS, records: RECORDS }[key] || YEAR, fetchedAt: now, stale: Boolean(behaviour.stale) };
         }
-        getFilm(slug) { return answer(slug, FILM); }
-        async keptWorldYear() { return null; }
-        getRecords(scope) { return answer(scope, scope === 'world' ? WORLD : DOMESTIC); }
-        getYear(year) { return answer(`us ${year}`, YEAR); }
-        getWorldYear(year) { return answer(`world ${year}`, YEAR.map(film => ({ ...film, worldwide: film.gross * 2, domestic: film.gross }))); }
-        async matchFilms(_films, { onMatch } = {}) { calls.onMatch = onMatch; return {}; }
     };
     // jsdom has no moveBefore; it differs from insertBefore only in what a browser keeps.
     window.Element.prototype.moveBefore = window.Node.prototype.insertBefore;
     const source = read('src/pages/box-office/box-office.js').replace(/^(?:import .*\r?\n)+/, '');
     const helpers = ['intl', 'repaint'].map(name => read(`src/shared/utils/${name}.js`).replace(/^export /gm, ''));
     window.eval(`(() => { const { i18n } = window;\n${[...helpers, source].join('\n')}\n})();`);
-    const panel = name => window.document.getElementById(`boPanel${name}`);
-    return { window, document: window.document, calls, panel };
+    return { window, document: window.document, calls, panel: name => window.document.getElementById(`boPanel${name}`) };
 }
 
 (async () => {
-    // «Уикенд»: the chart, one film's page and the weekends before it, nothing of the other tabs.
+    // «Сейчас в кино»: one chart, nothing of the other tabs; the budget in words, on the bar and as a ratio.
     {
         const { document, calls, panel } = openPage('');
         await frames();
-        await frames();
         const now = panel('Now');
-        const [leader, second] = WEEKEND.films;
-        assert.equal(calls.asked[0], 'weekend');
-        assert.equal(calls.asked.filter(name => name === leader.slug).length, 1);
-        assert.deepEqual(calls.asked.slice(1).filter(name => name !== leader.slug), Array.from({ length: 7 }, (_, i) => BoxOfficeService.weekendBefore(WEEKEND.date, i + 1)));
-        assert.equal(now.querySelector('.bo-top h2').textContent, '20–22 ноября');
-        assert.match(now.querySelector('.bo-say').textContent, /\$167\s.*на 50% меньше/, 'the sum against the weekend before');
+        assert.deepEqual(calls.asked, ['now']);
+        assert.match(now.querySelector('.bo-say').textContent, /\$24,40\sмлрд.*«Фильм 1»: \$1,60\sмлрд, это 7%/);
         assert.equal(now.querySelectorAll('.bo-list li').length, 10);
-        assert.equal(now.querySelectorAll('.bo-bar').length, 8);
-        assert.match(now.querySelector('.bo-film').textContent, /\$1,55\sмлрд/, "the film's own page is in its card");
-        assert.match(now.querySelector('.bo-film').textContent, /Австралия/);
-
-        // Another film, all films, another weekend.
-        now.querySelector(`[data-action="film"][data-film="${second.slug}"]`).click();
-        await frames();
-        assert.equal(calls.asked.at(-1), second.slug, 'a film is asked for once it is chosen');
-        assert.equal(now.querySelector('.bo-film h3').textContent, second.title);
-        now.querySelector('[data-action="toggle-all"]').click();
-        assert.equal(now.querySelectorAll('.bo-list li').length, WEEKEND.films.length);
-        now.querySelectorAll('.bo-bar')[6].click();
-        assert.equal(now.querySelector('.bo-top h2').textContent, '13–15 ноября');
-        assert.equal(now.querySelectorAll('.bo-bar')[6].getAttribute('aria-pressed'), 'true');
+        assert.doesNotMatch(document.body.textContent, /box_office\.|\{\w+\}|undefined|NaN/, 'every text is there and filled in');
+        const rows = now.querySelectorAll('.bo-list li');
+        assert.equal(rows[0].querySelector('.bo-payback').textContent, '×4,0');
+        assert.equal(rows[0].querySelector('.bo-track b').style.left, '25%');
+        assert.equal(rows[1].querySelector('.bo-payback').textContent, '—');
+        assert.ok(!rows[1].querySelector('.bo-track b'), 'an unknown budget is not drawn');
+        assert.match(now.querySelector('.bo-film').textContent, /Касса в 4 раза больше бюджета\..*13 дней/s);
         assert.equal(document.querySelectorAll('.bo-panel:not([hidden])').length, 1);
+
+        const second = now.querySelector('[data-film="101"]');
+        second.focus();
+        second.click();
+        assert.equal(now.querySelector('.bo-film h3').textContent, 'Фильм 2');
+        assert.equal(document.activeElement, second, 'the focus stays where it was');
+        assert.match(now.querySelector('.bo-film__actions a').getAttribute('href'), /resolveTmdbId=101/);
+        now.querySelector('[data-action="toggle-all"]').click();
+        assert.equal(now.querySelectorAll('.bo-list li').length, 20);
     }
 
-    // A background answer (a TMDB match) repaints in place: the focused row keeps the focus.
+    // The last visit's copy shows at once and names the film's place in the other charts.
     {
-        const { document, calls, panel } = openPage('#now');
+        const copy = data => ({ data, fetchedAt: DECEMBER - 1 });
+        const { panel, document } = openPage('#now', { fail: { now: 'TMDB HTTP error: 502' }, kept: { now: copy(NEW_FILMS), 2026: copy(YEAR), records: copy(RECORDS) } });
         await frames();
-        const [film] = WEEKEND.films;
-        const row = panel('Now').querySelector(`[data-film="${film.slug}"]`);
-        row.focus();
-        calls.onMatch(film.slug, { tmdbId: 1, title: 'Голодные игры: Рассвет', originalTitle: film.title, posterPath: '/x.jpg', genreIds: [], year: 2026 });
         await frames();
-        assert.equal(row.querySelector('.bo-name').textContent, 'Голодные игры: Рассвет', 'the match is painted into the same row');
-        assert.equal(document.activeElement, row, 'the focus stays where it was');
-        assert.match(panel('Now').querySelector('.bo-film__actions a').getAttribute('href'), /resolveTmdbId=1/);
+        const record = RECORDS[5];
+        panel('Now').querySelector(`[data-film="${record.id}"]`).click();
+        assert.match(panel('Now').querySelector('.bo-film__say').textContent, /6-е место среди фильмов 2026 года\. 6-е место за всё время/);
+        assert.equal(document.getElementById('boStale').hidden, true);
+
+        const stale = openPage('#now', { stale: true });
+        await frames();
+        assert.equal(stale.document.getElementById('boStale').hidden, false, 'an old copy instead of an answer is said');
     }
 
-    // On a narrow window the card opens under its row, and no film is asked for before that.
+    // On a narrow window the card opens under its row.
     {
-        const { calls, panel } = openPage('#now', { isNarrow: true });
+        const { panel } = openPage('#now', { isNarrow: true });
         await frames();
-        assert.ok(!panel('Now').querySelector('.bo-film') && !calls.asked.includes(WEEKEND.films[0].slug));
-        const row = () => panel('Now').querySelector(`[data-film="${WEEKEND.films[0].slug}"]`);
+        const row = () => panel('Now').querySelector('[data-film="100"]');
+        assert.ok(!panel('Now').querySelector('.bo-film'));
         row().click();
         assert.ok(row().parentElement.querySelector('.bo-film--inline'));
         row().click();
         assert.ok(!panel('Now').querySelector('.bo-film--inline'), 'the second press closes it');
     }
 
-    // A failed film leaves its figures from the chart and its own «Повторить».
+    // A failed tab leaves the others alone, and only «Повторить» asks again.
     {
-        const { slug } = WEEKEND.films[0];
-        const { calls, panel } = openPage('#now', { fail: { [slug]: 'BOX_OFFICE_HTTP_503' } });
+        const { calls, panel, document } = openPage('#records', { fail: { records: 'TMDB HTTP error: 502' } });
         await frames();
-        assert.match(panel('Now').querySelector('.bo-figures').textContent, /\$119\sмлн/);
-        const asked = () => calls.asked.filter(name => name === slug).length;
-        assert.equal(asked(), 1, 'a failure is not asked again on every repaint');
-        panel('Now').querySelector('[data-action="retry-film"]').click();
+        assert.match(panel('Records').querySelector('.error-state').textContent, /TMDB не ответил/);
+        assert.deepEqual(calls.asked, ['records'], 'a failure is not asked again on every repaint');
+        document.getElementById('boTabNow').click();
         await frames();
-        assert.equal(asked(), 2);
-    }
-
-    // «Мир» failing leaves «США и Канада» to load on its own; a refusal says what it is.
-    {
-        const { calls, panel } = openPage('#records', { fail: { world: 'BOX_OFFICE_HTTP_403' } });
+        assert.ok(panel('Now').querySelector('.bo-list'));
+        document.getElementById('boTabRecords').click();
+        panel('Records').querySelector('[data-action="retry"]').click();
         await frames();
-        const records = panel('Records');
-        assert.match(records.querySelector('.error-state').textContent, /несколько часов/);
-        assert.deepEqual(calls.asked, ['world']);
-        records.querySelector('[data-value="domestic"]').click();
-        await frames();
-        assert.deepEqual(calls.asked, ['world', 'domestic']);
-        assert.ok(!records.querySelector('.error-state'), 'the other market is not shown as failed');
-        assert.equal(records.querySelectorAll('.bo-list li').length, DOMESTIC.length);
-        records.querySelector('[data-value="world"]').click();
-        records.querySelector('[data-action="retry"]').click();
-        await frames();
-        assert.deepEqual(calls.asked, ['world', 'domestic', 'world'], 'only «Повторить» asks again');
+        assert.deepEqual(calls.asked, ['records', 'now', 'records']);
     }
 
     // The user's own films: a mark on the row and the filter; a guest has neither.
@@ -188,13 +163,15 @@ function openPage(hash, behaviour = {}) {
         const { panel } = openPage('#records', { library });
         await frames();
         const rows = () => [...panel('Records').querySelectorAll('.bo-list li')];
-        assert.equal(rows().length, WORLD.length);
+        assert.equal(rows().length, 25);
+        assert.match(panel('Records').querySelector('.bo-near').textContent, /4-е место за всё время\. До 3\u2011го, «Титаник», не хватает \$784\sмлн/);
         assert.match(rows()[0].querySelector('.bo-mark').textContent, /9/);
         assert.equal(rows().filter(row => row.querySelector('.bo-mark')).length, 2, 'a namesake of another year gets no mark');
         panel('Records').querySelector('[data-value="yes"]').click();
-        assert.deepEqual(rows().map(row => row.dataset.key), [WORLD[0].slug], 'a planned film is not a seen one');
+        assert.deepEqual(rows().map(row => row.dataset.key), ['1'], 'a planned film is not a seen one');
         panel('Records').querySelector('[data-value="no"]').click();
-        assert.equal(rows().length, WORLD.length - 1);
+        panel('Records').querySelector('[data-action="more-records"]').click();
+        assert.equal(rows().length, RECORDS.length - 1);
 
         const guest = openPage('#records');
         await frames();
@@ -207,26 +184,26 @@ function openPage(hash, behaviour = {}) {
         await frames();
         const years = panel('Years');
         assert.ok(!years.hidden, 'the old tab of genres opens «Год»');
-        assert.deepEqual(calls.asked, ['world 2026', 'us 2026'], 'the other years are known by heart');
+        assert.deepEqual(calls.asked, [2026], 'the other years are known by heart');
         assert.equal(years.querySelectorAll('.bo-bar').length, 12);
         assert.doesNotMatch(years.querySelector('.bo-say').textContent, /меньше|больше, чем/);
-        assert.equal(years.querySelectorAll('.bo-tile').length, YEAR.length);
-        const share = [...years.querySelectorAll('.bo-tile')].reduce((total, tile) => total + parseFloat(tile.style.getPropertyValue('--w')) * parseFloat(tile.style.getPropertyValue('--h')), 0);
+        const tiles = [...years.querySelectorAll('.bo-tile')];
+        assert.equal(tiles.length, 20);
+        const share = tiles.reduce((total, tile) => total + parseFloat(tile.style.getPropertyValue('--w')) * parseFloat(tile.style.getPropertyValue('--h')), 0);
         assert.ok(Math.abs(share - 10000) < 5, 'the tiles fill the whole map');
-        const adventure = YEAR.filter(film => film.genre === 'Adventure').length;
-        years.querySelector('[data-genre="Adventure"]').click();
-        assert.equal(years.querySelectorAll('.bo-tile:not(.is-off)').length, adventure);
-        assert.equal(years.querySelectorAll('.bo-list li').length, adventure);
+        years.querySelector('[data-genre="animation"]').click();
+        assert.equal(years.querySelectorAll('.bo-tile:not(.is-off)').length, 7);
+        assert.equal(years.querySelectorAll('.bo-list li').length, 10);
         years.querySelector('.bo-bar[data-value="2025"]').click();
         await frames();
         assert.match(years.querySelector('.bo-say').textContent, /меньше|больше/, 'a finished year is compared');
         assert.ok(!years.querySelector('.is-off'), 'the genre is left with its year');
     }
 
-    // The first days of January: no films of the new year yet, so the last whole one opens.
+    // The first days of January: no sums of the new year yet, so the last whole one opens.
     {
         const now = new Date(2027, 0, 2, 12).getTime();
-        const { panel } = openPage('#years', { now, fail: { 'world 2027': 'BOX_OFFICE_PARSE_EMPTY' } });
+        const { panel } = openPage('#years', { now, fail: { 2027: 'BOX_OFFICE_EMPTY' } });
         await frames();
         await frames();
         const years = panel('Years');
@@ -239,16 +216,17 @@ function openPage(hash, behaviour = {}) {
 
     // ?film= from Home or a film's page: the film is chosen (or marked) and brought into view once.
     {
-        const film = WEEKEND.films[12];
-        const now = openPage(`?film=${encodeURIComponent(film.slug)}#now`);
+        const now = openPage('?film=112#now');
         await frames();
-        assert.equal(now.panel('Now').querySelector('.bo-film h3').textContent, film.title);
-        assert.deepEqual(now.calls.scrolled, [film.slug], 'even below the first ten');
-        const record = WORLD[5];
-        const records = openPage(`?film=${encodeURIComponent(record.slug)}#records`);
+        assert.equal(now.panel('Now').querySelector('.bo-film h3').textContent, 'Фильм 13');
+        assert.deepEqual(now.calls.scrolled, ['112'], 'even below the first ten');
+        const records = openPage(`?film=${RECORDS[27].id}#records`);
         await frames();
-        assert.equal(records.panel('Records').querySelector('.is-marked').dataset.key, record.slug);
-        assert.deepEqual(records.calls.scrolled, [record.slug]);
+        assert.equal(records.panel('Records').querySelector('.is-marked').dataset.key, String(RECORDS[27].id));
+        assert.equal(records.calls.scrolled.length, 1);
+        const old = openPage('?film=Avatar-(2009)#records');
+        await frames();
+        assert.ok(old.panel('Records').querySelector('.bo-list') && !old.panel('Records').querySelector('.is-marked'), 'an old link just opens the page');
     }
 
     console.log('Box office page tests passed');

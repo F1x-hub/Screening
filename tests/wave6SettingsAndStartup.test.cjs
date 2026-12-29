@@ -20,7 +20,6 @@ test('Settings safe cache manager allowlist never matches user settings, auth, p
         'person_details_v3_tmdb:24',
         'home_discovery_cache_v16',
         'admin_ratings_cache_v2',
-        'the_numbers_box_office_v2_123',
         'kp_movie_poster_html_v3_435',
         'bookmarks_films_v1_u1',
         'recent_ratings_cache_u1',

@@ -599,7 +599,7 @@ return isTrustedHostMessage;`);
     const { MovieDetailsMetaRendererMethods } = await import('../src/pages/movie-details/MetaRenderer.js')
         .then(module => module.default || module);
     const methodNames = Object.getOwnPropertyNames(MovieDetailsMetaRendererMethods.prototype);
-    for (const name of ['renderFinanceGroup', 'renderTheNumbersChart', 'translateStatus', 'renderProductionCompanies', 'formatVotes', 'metaLabel', 'localizeCountryName']) {
+    for (const name of ['renderFinanceGroup', 'translateStatus', 'renderProductionCompanies', 'formatVotes', 'metaLabel', 'localizeCountryName']) {
         assert.ok(methodNames.includes(name), `${name} must live in the meta renderer`);
         assert.doesNotMatch(source, new RegExp(`\\n    (?:async )?${name}\\(`), `${name} must not be redefined in movie-details.js`);
     }

@@ -1,10 +1,10 @@
 /**
- * Home: «Сейчас в кино», the weekend's top six from The Numbers (BoxOfficeService).
+ * Home: «Сейчас в кино», the six films of the last two months with the highest worldwide gross
+ * (BoxOfficeService).
  *
  * A list panel at the bottom of the page, beside «Выбор сообщества». It starts once the
  * page is idle, so it never competes with the catalogue rows, and stays hidden until a chart
- * is there. A row opens the film page when TMDB knows the film, otherwise the «Прокат» page
- * with that film marked.
+ * is there. A row opens the film page.
  */
 (() => {
     const COUNT = 6;
@@ -25,20 +25,14 @@
         return `$${number(value, 0)}`;
     }
 
-    function weekendDate(iso) {
-        if (!iso) return '';
-        return text('home.box_office_weekend', { date: i18n().formatDate(iso, { year: 'other' }) });
-    }
-
-    function row(film, index, match) {
-        const title = i18n()?.currentLocale !== 'en' && match?.title ? match.title : film.title;
-        const href = match ? BoxOfficeService.filmPageUrl(film, match) : BoxOfficeService.pageUrl('now', film.slug);
-        const poster = match?.posterPath && `https://image.tmdb.org/t/p/w92${match.posterPath}`;
-        return `<li><a class="home-list__item" href="${escapeHtml(href)}">
-            <span class="home-list__rank">${film.rank ?? index + 1}</span>
+    function row(film) {
+        const title = i18n()?.currentLocale === 'en' ? film.title : film.titleRu;
+        const poster = film.posterPath && `https://image.tmdb.org/t/p/w92${film.posterPath}`;
+        return `<li><a class="home-list__item" href="${escapeHtml(BoxOfficeService.filmPageUrl(film))}">
+            <span class="home-list__rank">${film.rank}</span>
             ${Utils.posterHtml(poster, 36, 'home-list__thumb')}
             <span class="home-list__text"><span class="home-list__title" title="${escapeHtml(title)}">${escapeHtml(title)}</span></span>
-            <span class="home-list__value">${escapeHtml(money(film.gross))}</span>
+            <span class="home-list__value">${escapeHtml(money(film.worldwide))}</span>
         </a></li>`;
     }
 
@@ -50,29 +44,19 @@
         try { await i18n()?.init?.(); } catch { /* the page's own language is fine */ }
 
         const service = new BoxOfficeService({ tmdbService: typeof TMDBService === 'function' ? new TMDBService() : null });
-        let weekend;
+        let films;
         try {
-            weekend = (await service.getWeekend()).data;
+            films = (await service.getChart('now')).data.slice(0, COUNT);
         } catch {
             return; // No chart, no section: Home stays as it was.
         }
-        const films = weekend.films.slice(0, COUNT);
-        if (!films.length) return;
-
-        const matches = {};
-        let frame = 0;
         const paint = () => {
-            grid.innerHTML = films.map((film, index) => row(film, index, matches[film.slug])).join('');
-            dateLabel.textContent = [text('home.box_office_region'), weekendDate(weekend.date)].filter(Boolean).join(' · ');
+            grid.innerHTML = films.map(row).join('');
+            dateLabel.textContent = text('home.box_office_note');
             section.hidden = false;
         };
-        const schedule = () => {
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(paint);
-        };
         paint();
-        service.matchFilms(films, { onMatch: (slug, match) => { matches[slug] = match; schedule(); } }).catch(() => {});
-        i18n()?.onLocaleChange?.(schedule);
+        i18n()?.onLocaleChange?.(paint);
     }
 
     const begin = () => (typeof requestIdleCallback === 'function'

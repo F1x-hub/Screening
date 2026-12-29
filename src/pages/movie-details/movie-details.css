@@ -720,7 +720,7 @@ button.crew-link {
     border-radius: var(--radius-sm);
 }
 
-/* «Вся съёмочная группа» opens the quieter professions as more rows, «Подробнее о деньгах» the exact sums. */
+/* «Вся съёмочная группа» opens the quieter professions as more rows. */
 .meta-item--secondary-crew {
     display: block;
     padding: 0;
@@ -738,10 +738,6 @@ button.crew-link {
     font: 500 var(--font-size-md)/1 var(--font-family);
     cursor: var(--cursor-pointer, pointer);
     transition: color var(--motion-duration-fast) var(--motion-ease-out);
-}
-
-.meta-group__head > .meta-toggle-btn {
-    margin-block: -6px;
 }
 
 .meta-toggle-btn:hover {
@@ -838,50 +834,7 @@ button.crew-link {
     font-variant-numeric: tabular-nums;
 }
 
-.meta-finance-group {
-    display: grid;
-    gap: 14px;
-    margin-top: var(--space-md);
-}
-
-.meta-finance-groups {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-    gap: 16px 32px;
-}
-
-.meta-finance-subgroup {
-    display: grid;
-    align-content: start;
-    gap: 4px;
-}
-
-.meta-finance-heading {
-    margin-bottom: 2px;
-    color: var(--ui-color-content-muted);
-    font-size: var(--font-size-sm);
-    font-weight: 600;
-}
-
-.meta-finance-row {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-sm);
-    font-variant-numeric: tabular-nums;
-}
-
-.meta-finance-tag {
-    min-width: 112px;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
-}
-
-.meta-finance-val {
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-/* The film's place in «Прокат»: this weekend's rank or its place in the all-time records. */
+/* The film's place in «Прокат»: among the films now in cinemas or of all time. */
 .meta-finance-place {
     display: flex;
     flex-wrap: wrap;
@@ -897,301 +850,10 @@ button.crew-link {
     font-weight: 600;
 }
 
-:is(.meta-finance-place__link, .meta-finance-source a, .the-numbers-chart__footer a) {
+.meta-finance-place__link {
     color: var(--ui-color-interactive);
     text-underline-offset: 3px;
     cursor: var(--cursor-pointer, pointer);
-}
-
-.meta-finance-estimated,
-.meta-finance-source {
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
-}
-
-.meta-finance-estimated {
-    font-weight: 500;
-}
-
-.meta-finance-source--stale {
-    color: var(--ui-color-status-warning);
-}
-
-/* The Numbers cumulative chart */
-.the-numbers-chart {
-    overflow: hidden;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-lg);
-    background: var(--ui-color-surface);
-}
-
-.the-numbers-chart__summary {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    box-sizing: border-box;
-    padding: 10px 12px;
-    font-weight: 500;
-    list-style: none;
-    cursor: var(--cursor-pointer, pointer);
-}
-
-.the-numbers-chart__summary::-webkit-details-marker {
-    display: none;
-}
-
-.the-numbers-chart__summary:focus-visible {
-    outline-offset: -2px;
-    border-radius: var(--radius-lg);
-}
-
-.the-numbers-chart__summary-meta {
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-sm);
-    font-weight: 400;
-}
-
-.the-numbers-chart__chevron {
-    display: inline-flex;
-    margin-left: auto;
-    color: var(--ui-color-content-subtle);
-    transition: transform var(--motion-duration-disclosure) var(--motion-ease-out);
-}
-
-.the-numbers-chart__chevron svg {
-    display: block;
-    width: 16px;
-    height: 16px;
-}
-
-.the-numbers-chart[open] .the-numbers-chart__chevron {
-    transform: rotate(180deg);
-}
-
-.the-numbers-chart__content {
-    display: grid;
-    gap: var(--space-sm);
-    padding: 0 12px 12px;
-}
-
-.the-numbers-chart__legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
-}
-
-.the-numbers-chart__legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.the-numbers-chart__legend-line,
-.the-numbers-chart__legend-band {
-    display: inline-block;
-    width: 18px;
-    height: 2px;
-    border-radius: var(--radius-pill);
-}
-
-.the-numbers-chart__legend-line--cume {
-    background: var(--ui-color-interactive);
-}
-
-.the-numbers-chart__legend-line--median {
-    background: repeating-linear-gradient(90deg, var(--ui-color-content-muted) 0 4px, transparent 4px 7px);
-}
-
-.the-numbers-chart__legend-band {
-    height: 8px;
-    background: color-mix(in srgb, var(--ui-color-content-muted) 18%, transparent);
-    border: 1px solid color-mix(in srgb, var(--ui-color-content-muted) 38%, transparent);
-}
-
-.the-numbers-chart__viewport {
-    position: relative;
-    width: 100%;
-    min-height: 190px;
-}
-
-.the-numbers-chart__svg {
-    display: block;
-    width: 100%;
-    height: auto;
-    min-height: 190px;
-}
-
-.the-numbers-chart__gridline {
-    stroke: var(--ui-color-border);
-    stroke-width: 1;
-}
-
-.the-numbers-chart__axis-label {
-    fill: var(--ui-color-content);
-    font-family: var(--font-family);
-    font-variant-numeric: tabular-nums;
-    font-size: var(--font-size-sm);
-    font-weight: 500;
-}
-
-.the-numbers-chart__band {
-    fill: color-mix(in srgb, var(--ui-color-content-muted) 16%, transparent);
-    stroke: none;
-}
-
-.the-numbers-chart__median {
-    fill: none;
-    stroke: var(--ui-color-content-muted);
-    stroke-dasharray: 5 4;
-    stroke-width: 1.5;
-}
-
-.the-numbers-chart__cume {
-    fill: none;
-    stroke: var(--ui-color-interactive);
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 2.5;
-}
-
-.the-numbers-chart__data-point {
-    fill: var(--ui-color-interactive);
-    stroke: var(--ui-color-surface);
-    stroke-width: 1.5;
-    pointer-events: none;
-}
-
-.the-numbers-chart__data-point--current {
-    stroke-width: 2.5;
-}
-
-.the-numbers-chart__median-point {
-    fill: var(--ui-color-content-muted);
-    stroke: var(--ui-color-surface);
-    stroke-width: 1.25;
-    opacity: 0.72;
-    pointer-events: none;
-}
-
-.the-numbers-chart__active-points {
-    pointer-events: none;
-}
-
-.the-numbers-chart__crosshair {
-    stroke: var(--ui-color-interactive);
-    stroke-dasharray: 3 4;
-    stroke-opacity: 0.34;
-    stroke-width: 1;
-}
-
-.the-numbers-chart__active-point {
-    stroke: var(--ui-color-surface);
-    stroke-width: 2;
-}
-
-.the-numbers-chart__active-point--cume {
-    fill: var(--ui-color-content);
-    stroke: var(--ui-color-interactive);
-}
-
-.the-numbers-chart__active-point--median {
-    fill: var(--ui-color-content);
-    stroke: var(--ui-color-content-muted);
-}
-
-.the-numbers-chart__point-hit-area {
-    fill: transparent;
-    cursor: crosshair;
-    pointer-events: all;
-}
-
-.the-numbers-chart__point-hit-area:hover + .the-numbers-chart__data-point,
-.the-numbers-chart__point-hit-area:focus + .the-numbers-chart__data-point {
-    fill: var(--ui-color-content);
-    stroke: var(--ui-color-interactive);
-    stroke-width: 2;
-}
-
-.the-numbers-chart__tooltip {
-    position: absolute;
-    z-index: 2;
-    min-width: 188px;
-    padding: 8px 8px;
-    border: 1px solid var(--ui-color-border);
-    border-radius: var(--radius-md);
-    background: var(--ui-color-surface);
-    box-shadow: var(--elevation-2);
-    color: var(--ui-color-content);
-    font-size: var(--font-size-xs);
-    font-variant-numeric: tabular-nums;
-    line-height: 1.35;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(3px);
-    transform-origin: left bottom;
-    transition: opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
-    white-space: nowrap;
-}
-
-.the-numbers-chart__tooltip.is-visible {
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.the-numbers-chart__tooltip-date {
-    margin-bottom: 4px;
-    color: var(--ui-color-content);
-    font-weight: 600;
-}
-
-.the-numbers-chart__tooltip-row {
-    display: grid;
-    grid-template-columns: 10px auto 1fr;
-    align-items: center;
-    gap: 4px;
-}
-
-.the-numbers-chart__tooltip-swatch {
-    width: 10px;
-    height: 10px;
-    border: 1px solid var(--ui-color-border-hover);
-    background: transparent;
-}
-
-.the-numbers-chart__tooltip-swatch--cume {
-    background: var(--ui-color-interactive);
-}
-
-.the-numbers-chart__tooltip-swatch--median {
-    background: var(--ui-color-content-muted);
-}
-
-.the-numbers-chart__tooltip-swatch--bottom,
-.the-numbers-chart__tooltip-swatch--top {
-    background: color-mix(in srgb, var(--ui-color-content-muted) 16%, transparent);
-    border-color: color-mix(in srgb, var(--ui-color-content-muted) 44%, transparent);
-}
-
-.the-numbers-chart__tooltip-label {
-    color: var(--ui-color-content-muted);
-}
-
-.the-numbers-chart__tooltip-row strong {
-    color: var(--ui-color-content);
-    font-weight: 700;
-    text-align: right;
-}
-
-.the-numbers-chart__footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--ui-color-content-subtle);
-    font-size: var(--font-size-xs);
 }
 
 /* ===== Below the head: description, videos, related titles, reviews ===== */
@@ -2816,16 +2478,6 @@ button.crew-link {
 @media (max-width: 480px) {
     .meta-item {
         grid-template-columns: 112px minmax(0, 1fr);
-    }
-
-    .the-numbers-chart__summary {
-        flex-wrap: wrap;
-        row-gap: 2px;
-    }
-
-    .the-numbers-chart__summary-meta {
-        flex-basis: 100%;
-        order: 1;
     }
 
     /* The number stands over the still, so «Оценить» keeps its word. */

@@ -16,19 +16,20 @@ keeps npm-compatible three-component semver metadata.
   - Keys: J and K move through the news, O opens, M marks as read, the arrows turn the open news and Escape closes it.
   - A streaming service's chart of old titles and lists that hide behind an ordinary headline stay out of the issue too. Two release dates no longer make a section of their own, and short news have pictures.
   - «Главное» at the side and its setting are gone: the issue does that work.
-- «Прокат» is made anew and says what the numbers mean.
-  - «Уикенд» begins with a sentence: how much the cinemas took, against the week before, who leads and with what share. Eight bars beside it open any of the last eight weekends. Every film shows its gross as a bar, its earlier weekends and its fall or growth.
-  - A chosen film opens beside the list, in a narrow window under its row: what happened to it this weekend in words, its sums in the US and in the world against the budget, grosses by day and by country. Below, «Кто идёт быстрее» compares the runs of up to five films by day in release.
+- «Прокат» is made anew, on worldwide grosses from TMDB. The Numbers, where the page used to read the US chart, no longer lets programs in.
+  - «Сейчас в кино» lists the twenty films of the last 60 days with the highest worldwide gross. A line on each bar is the budget, and a figure beside it says how many times the film has earned it.
+  - A chosen film opens beside the list, in a narrow window under its row: its gross against the budget in words, its place in its year and of all time, the days since its release.
   - «Год» shows the twenty main films as a map where the area is the worldwide gross. A genre lights up its films and lists all of them; each genre has its share. Bars open any of the last twelve years.
-  - «Рекорды» say how far this year's films are from the next place, split every gross into the US and the rest of the world, and show which of the hundred you have seen, with your scores.
-  - The page asks The Numbers for much less: about 12 pages on a first visit, one at a time with a pause, and only for the tab that is open. When the site refuses, the extension leaves it alone for six hours and says so.
-  - Gone from the page: the US market with its distributors and tickets, and the twelve-year trend of genres.
+  - «Рекорды» say how far this year's films are from the next place and show which of the hundred you have seen, with your scores.
+  - The page keeps what it has read: a second visit draws at once and asks TMDB again only after 12 hours, for the year and the records after a day.
+  - Gone from the page: weekend charts, grosses by day and country and the US part of a gross. TMDB has one worldwide sum per film.
+  - Home's «Сейчас в кино» and a film's place on its page follow the same charts.
+- The Numbers is gone from the extension: the film page's «Подробнее о деньгах» with the growth chart, disc sales and the US and foreign parts, the daily background refresh, the saved data and the access to the site. «Деньги» keeps the sums Kinopoisk has and the film's place in «Прокат».
 - The news collector knows which film or series a piece of news is about, so «Гарри Поттер», "Harry Potter Season 2" and "Harry Potter" meet in one story, and it notices the release dates news names.
 - The collector can write Russian headlines and short retellings with DeepSeek. This is off by default because it spends the balance of the DeepSeek key (`NEWS_AI_DIGEST`).
 
 ### Fixes
 
-- The box office of a film is back on the film page. The Numbers changed its film pages, and the extension no longer found the sums there. Disc sales are still read only from the old layout; none were seen in the new one.
 - The volume stays as it was set when a film starts and when the next episode opens. On Alloha, KinoGo and VidLink the sound went to 0%: the provider muted its video a few milliseconds after the player had set the volume, or while the stream was loading, and the player did not notice.
 
 </details>

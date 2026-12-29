@@ -65,11 +65,10 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 - Watch with an ambient light: the colours of the picture spread behind the player on
   every source («Подсветка» in the player menu). Sources whose picture the page cannot
   read use a tab capture, which needs Chrome's optional access to all sites.
-- Follow the box office on the **Прокат** page (a section of the top bar): the US and Canada
-  weekend chart with the seven weekends before it, each film's grosses by day and country and
-  its budget, a year's main films as a map by gross with their genres, and the all-time
-  records with the films you have seen, read from The Numbers and linked to the films' pages; Home lists the
-  weekend's top six, and a film page shows the film's place in the chart or the records.
+- Follow the worldwide box office on the **Прокат** page (a section of the top bar): the films now
+  in cinemas with their grosses against their budgets, a year's main films as a map by gross with
+  their genres, and the all-time records with the films you have seen, read from TMDB and linked
+  to the films' pages; Home lists the top six, and a film page shows the film's place.
 - See on a world map where the films and series you rated come from («Страны» in the
   profile's «Статистика»), and open any country's films the way a genre opens them.
 - Meet Popcorn, the pixel mascot (off until switched on in Settings → «Маскот»). He lives in
@@ -91,7 +90,7 @@ lists, provider-aware playback, and Firebase synchronization in one interface.
 | Extension | Chrome Manifest V3 |
 | Client | Vanilla JavaScript, HTML, CSS |
 | Backend | Firebase Authentication, Firestore, Storage, Cloud Functions |
-| Providers | Kinopoisk, TMDB, IMDb, YouTube, The Numbers, AniSkip, AniLiberty, TheIntroDB, IntroDB, Spotify, MediaPlayer |
+| Providers | Kinopoisk, TMDB, IMDb, YouTube, AniSkip, AniLiberty, TheIntroDB, IntroDB, Spotify, MediaPlayer |
 | Playback | HLS.js, HTML5 video, provider-specific adapters |
 | Build | npm, copyfiles, Terser, Rimraf, Nodemon |
 | Quality | ESLint, Node.js regression tests, JSDOM, Playwright |
@@ -386,8 +385,8 @@ implemented controlled-HLS boundary. Neither test verifies live providers.
 - Kinopoisk and other provider quotas are guarded by rotation and circuit-breaker
   logic. Kinopoisk API keys belong only to Firebase Secret Manager; client API
   requests must use the authenticated `kinopoiskProxy` and avoid unbounded calls.
-- The Numbers integration is an opt-in, low-volume HTML adapter and is not a
-  substitute for a licensed data feed.
+- «Прокат» shows worldwide grosses from TMDB, whose users enter them; a film page's sums come
+  from Kinopoisk.
 - Generated files in `dist/` should always be refreshed through the npm build
   scripts.
 

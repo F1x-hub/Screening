@@ -42,59 +42,35 @@
   title pages (HTTP 202 bot challenge) and the suggestion API (no CORS) are not used for cards.
   The proxy's back-off is shared through
   `localStorage['movielist:imdb-ratings-proxy-unavailable-until']`.
-- **The Numbers blocks an address that reads much** (HTTP 403, seen 2026-12-28 from this
-  computer). Both services keep one shared breaker, `the_numbers_blocked_until_v1`: after 401, 403 or
-  429 nothing asks the site for 6 hours, except «Повторить» of «Прокат» (`force`). Never add a loop
-  over films or years, and test parsers on saved pages, not on the live site.
-- **The Numbers** (`TheNumbersService`, opt-in, personal use): verified source URLs first;
-  generated slugs are validated against title, year tolerance and the page's sums; an exact year
-  wins over a one-year verified mapping; no cookies; a 24-hour cache; a failure never blocks
-  Movie Details. Since late 2026 a film's page has no `#movie_finances`: the sums are tiles
-  (`profile-hero-label`, the exact value in `title`); disc sales were on none of the 16 pages seen, all of 2026. The old
-  table is still read when it is there.
-- **Box office charts** (`BoxOfficeService`, the «Прокат» page): the weekend chart, past weekends by
-  date, the all-time worldwide and domestic records, a year's top 100 worldwide
-  (`released-in-{year}`: films released that year, whole run, no genres) and in the US
-  (`/market/{year}/top-grossing-movies`: what a film took in that calendar year, with genres), and a
-  film's own page (`parseFilm`). Parsed as text, fixtures in `tests/fixtures/the-numbers/`.
-  - A first visit costs about 12 requests, one at a time with 1.5 s between them (`gapMs`): 9 for
-    «Уикенд», 2 for «Год», 1 for «Рекорды»; each tab asks only when it is opened, a film's page only
-    when the film is chosen. Kept: the weekend 6 h, a film 12 h (40 films), records and recent years a
-    day, older years 30 days. A past weekend is final once it has no estimates or was read two weeks
-    after its date; 12 are kept under one key.
-  - The bars of finished years are `YEAR_TOTALS`, constants in the service: add the finished year each
-    January (until then the page reads that year's table once a day).
-  - Its distributor names are cut short; `DISTRIBUTOR_NAMES` restores the known ones.
-  - A failed, timed-out (15 s) or empty refresh (`BOX_OFFICE_PARSE_EMPTY`: a parse with no films is
-    never cached) returns the last copy marked stale.
-- **«Прокат»** (`src/pages/box-office/`) only draws. Everything is a sum of The Numbers' rows, and the
-  notes say of what. `render()` must never cause another repaint by itself: `ask()` asks once and
-  remembers a failure until «Повторить». It updates in place (`repaint`, `data-key`), and repaints wait
-  while a pointer is down, because a button replaced between mousedown and mouseup loses its click.
-  - The running year is never compared with a whole one. In January, until The Numbers has films of the
-    new year, «Год» opens on the last whole one.
-  - Genres of a year: the US table by slug, else `worldGenre` maps the TMDB match's `genreIds`; the
-    chips wait until every film has one.
-  - «Видели» comes from the browser's own copies of bookmarks and ratings, matched by title and year
-    (the charts know no Kinopoisk ids). A rated film without a bookmark is therefore not marked.
+- **The Numbers is not used** (removed 2026-12-29): it sends every program to `api.the-numbers.com`,
+  which wants a paid key, and its licence forbids showing the data in one's own app. Do not bring it
+  back by posing as a visitor.
+- **Box office charts** (`BoxOfficeService`: «Прокат», Home's «Сейчас в кино», a film's place on its
+  page) are worldwide grosses from TMDB. `getChart(key)`: `'now'` (20 films released within 60 days),
+  a year or `'records'` (100 films each).
+  - `/discover/movie` orders by `revenue.desc` but does not return the sum, so every film costs one
+    more request: 21 for `'now'`, 105 for a year or the records (about 5 s). Kept 12 h, a day, and 30 days
+    for years before the last one. The bars of finished years are `YEAR_TOTALS`: add the finished year each January.
+  - TMDB has one sum per film, its whole run: no weekends, days, countries or US part. Its users write
+    the sums; invented films have no votes, hence `vote_count.gte` (3, and 50 for the records).
+  - A film's page that fails twice fails the chart, or the ranks below would be wrong. The last copy then
+    stands in, marked stale. An empty chart (`BOX_OFFICE_EMPTY`) never replaces a copy.
+  - Russian titles and posters come from the ru-RU list, English titles and sums from the en-US page.
+    A film TMDB has no Russian title for shows the English one.
+  - `findPlace` reads the records only for a film that took `RECORDS_FROM`; for others a kept copy serves.
+- **«Прокат»** (`src/pages/box-office/`) only draws. `render()` must never cause another repaint by
+  itself: `askChart()` asks once and remembers a failure until «Повторить», and shows the kept copy
+  first. It updates in place (`repaint`, `data-key`), and repaints wait while a pointer is down, because
+  a button replaced between mousedown and mouseup loses its click.
+  - The running year is never compared with a whole one. In January, until TMDB has sums for films of
+    the new year, «Год» opens on the last whole one.
+  - «Видели» comes from the browser's own copies of bookmarks and ratings, matched by title and year. A
+    rated film without a bookmark is therefore not marked.
   - At 1024px and below the film's card opens under its row, only when asked.
-- **Films of the charts on TMDB**: searches go through one
-  queue per service (`queueMatch`, `MATCH_CONCURRENCY` 4, `first` for rows on screen). Films
-  match TMDB by `pickMatch`: the same normalized title within a year (a dated candidate when The
-  Numbers' year is known), else (only with a year) a title
-  holding the other's every word or sharing most words in the same year. Non-English films have
-  no English title in ru-RU results, so `findTmdbFilm` also searches en-US and keeps the ru-RU
-  result with the same id. Cached in `box_office_tmdb_matches_v4` (misses kept 3 days; bump the
-  key when the rules change). No match means no poster and no link, never a guess. A match opens the film page by
-  `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
-  Home's «Сейчас в кино» (`HomeBoxOffice.js`) is a list panel at the bottom of the page, beside
-  «Выбор сообщества»; it starts when the page is idle and stays hidden until a chart is there. The film page asks
-  `findChartPlace(sourceUrl, { year, titles })` once The Numbers lookup ends, found or not: the
-  weekend chart only for this or last year's films, then the worldwide records, matched by The
-  Numbers slug, or without one by the same normalized title within a year (The Numbers' own
-  slugs move the article, so a new film's page is often not found). The place rides on
-  `movie.boxOfficePlace` and shows in its own «Прокат · The Numbers» group when there are no
-  The Numbers figures. «Прокат» marks `?film=<slug>` and scrolls to it once.
+  - Films open by `resolveTmdbId`, like Home's TMDB-only cards (`BoxOfficeService.filmPageUrl`).
+    `?film=<TMDB id>` marks a film and scrolls to it once.
+  - `HomeBoxOffice.js` starts when Home is idle and stays hidden until a chart is there. On the film
+    page the place rides on `movie.boxOfficePlace`.
 - **Usage**: `QuotaTrackerService` (Home, PersonDetails) only records and never changes fetch or
   fallback behaviour. Firestore usage comes only from the admin-only `firestoreUsage` function
   (Cloud Monitoring; it can lag by minutes and needs `monitoring.timeSeries.list`); usage

@@ -12,8 +12,6 @@ try {
 try {
     importScripts('../shared/utils/IconUtils.js');
     importScripts('../shared/config/spotify.config.js');
-    importScripts('../shared/config/theNumbersMappings.js');
-    importScripts('../shared/services/TheNumbersService.js');
     importScripts('../shared/services/WhatsNewService.js');
     importScripts('../shared/services/WhatsNewPlaybackService.js');
     importScripts('../shared/services/KinopoiskGraphqlService.js');
@@ -160,8 +158,8 @@ void removeRetiredCollectionIconHistory();
 
 // Remove dead legacy cache versions and trim previously unbounded per-item caches once per schema sweep.
 const STORAGE_GC_MARKER_KEY = 'storageGcSweepVersion';
-const STORAGE_GC_VERSION = 3;
-const LEGACY_STORAGE_KEY_RE = /^(?:average_ratings_(?:cache|timestamp|dict)$|averageRatings_|catalog_page_v[1-3]_|catalog_page_index_v[1-3]$|home_kp_html_mapping_v[1-4]$|home_discovery_cache_v1[0-5](?:_|$)|home_personal_preview_|home_rating_stats_v1_|home_community_top_v1$|movie_card_ratings_v[1-3]$|ratings_sphere_poster_cache_meta_v1$|person_details_v[1-2]_|kp_movie_poster_html_v[1-2]_|the_numbers_box_office_v1_|tmdb_kp_mapping_cache_v1$)/;
+const STORAGE_GC_VERSION = 5;
+const LEGACY_STORAGE_KEY_RE = /^(?:average_ratings_(?:cache|timestamp|dict)$|averageRatings_|catalog_page_v[1-3]_|catalog_page_index_v[1-3]$|home_kp_html_mapping_v[1-4]$|home_discovery_cache_v1[0-5](?:_|$)|home_personal_preview_|home_rating_stats_v1_|home_community_top_v1$|movie_card_ratings_v[1-3]$|ratings_sphere_poster_cache_meta_v1$|person_details_v[1-2]_|kp_movie_poster_html_v[1-2]_|the_numbers_|box_office_v1_|box_office_tmdb_matches_v|tmdb_kp_mapping_cache_v1$)/;
 
 async function runStorageGarbageCollection() {
     const storage = chrome?.storage?.local;
@@ -200,8 +198,6 @@ async function runStorageGarbageCollection() {
             val => Number(val?.fetchedAt) || 0);
         await trimPrefix('kp_movie_poster_html_v3_', 250, 'kp_movie_poster_html_index_v3',
             val => Number(val?.timestamp) || 0);
-        await trimPrefix('the_numbers_box_office_v2_', 80, 'the_numbers_cache_index_v1',
-            val => Number(val?.fetchedAt || val?.timestamp) || 0);
 
         await storage.set({ [STORAGE_GC_MARKER_KEY]: STORAGE_GC_VERSION });
         console.info(`[StorageGC] Cleaned ${legacyKeys.length} legacy keys and enforced cache bounds.`);
@@ -220,7 +216,8 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('Movie Rating Extension installed');
     updateIconFromStorage();
     setupAuthCheckAlarm();
-    setupTheNumbersRefreshAlarm();
+    // Left in the browser by versions that read The Numbers.
+    void chrome.alarms.clear('theNumbersRefresh').catch(() => {});
     // Left in the browser by versions that had the HDRezka source: its request rule and found pages.
     void chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [5070] }).catch(() => {});
     void chrome.storage.local.remove('parserSearchCacheV1:hdrezka').catch(() => {});
@@ -229,7 +226,6 @@ chrome.runtime.onInstalled.addListener((details) => {
 chrome.runtime.onStartup.addListener(() => {
     updateIconFromStorage();
     setupAuthCheckAlarm();
-    setupTheNumbersRefreshAlarm();
 });
 
 // Creating an alarm under a name it already has restarts its period, so a browser that is
@@ -246,28 +242,11 @@ function setupAuthCheckAlarm() {
     return ensureAlarm('authCheck', 60);
 }
 
-function setupTheNumbersRefreshAlarm() {
-    return ensureAlarm('theNumbersRefresh', 24 * 60);
-}
-
 chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'authCheck') {
         checkAuthToken().catch(error => console.warn('[Background] Auth token check failed:', error));
-    } else if (alarm.name === 'theNumbersRefresh') {
-        refreshTrackedTheNumbersMovies();
     }
 });
-
-async function refreshTrackedTheNumbersMovies() {
-    if (typeof TheNumbersService !== 'function') return;
-    try {
-        const service = new TheNumbersService();
-        const results = await service.refreshTrackedMovies();
-        console.info('[TheNumbers] Daily refresh completed', results);
-    } catch (error) {
-        console.warn('[TheNumbers] Daily refresh failed:', error);
-    }
-}
 
 // Listen for storage changes from other parts of the extension
 chrome.storage.onChanged.addListener((changes, areaName) => {
