@@ -4,7 +4,7 @@
  * SCHEDULE_ANNOUNCE message as `stampImage`. The service worker and the bot are
  * outside this check, so the page's runtime messages are answered here.
  */
-const { test, expect: baseExpect, waitForStillness } = require('../lib/fixtures.cjs');
+const { test, expect: baseExpect, storeTheme, waitForStillness } = require('../lib/fixtures.cjs');
 const { SECTIONS } = require('../lib/catalog.cjs');
 
 const expect = baseExpect.configure({ soft: true, timeout: 5000 });
@@ -24,9 +24,10 @@ async function openAnnounceModal(page, extension) {
         const sent = [];
         globalThis.__announceMessages = sent;
         globalThis.__announceReply = { success: true };
+        globalThis.__botReply = { success: true };
         const original = chrome.runtime.sendMessage.bind(chrome.runtime);
         chrome.runtime.sendMessage = async (message, ...rest) => {
-            if (message?.type === 'CHECK_BOT_STATUS') return { ok: true };
+            if (message?.type === 'CHECK_BOT_STATUS') return globalThis.__botReply;
             if (message?.type === 'SCHEDULE_ANNOUNCE') {
                 sent.push(message);
                 return globalThis.__announceReply;
@@ -139,6 +140,35 @@ test('Escape while aiming cancels without sending; a failed send offers a retry'
         expect(messages[1]?.bytes).toBe(messages[0]?.bytes);
     });
 });
+
+for (const theme of ['light', 'dark']) {
+    test(`a service worker that never answers ends in an error, not in an endless wait (${theme})`, async ({ page, extension }) => {
+        await page.goto(extension.url('src/pages/home/home.html'));
+        await storeTheme(page, theme);
+        await openAnnounceModal(page, extension);
+        await expect(page.locator('#announceBotStatusText')).toHaveText('Бот онлайн');
+        await page.evaluate(() => {
+            globalThis.__botReply = globalThis.__announceReply = new Promise(() => {});
+            // The two waits of announceFlow.js, 15 and 75 seconds, shortened.
+            const original = globalThis.setTimeout;
+            globalThis.setTimeout = (run, ms, ...rest) => original(run, ms === 15000 || ms === 75000 ? 1500 : ms, ...rest);
+        });
+        await page.locator('#cancelAnnounceBtn').click();
+        await page.locator('.announce-movie-btn').click();
+        const botStatus = page.locator('#announceBotStatusText');
+        await expect(botStatus).toHaveText('Проверка бота…');
+        await expect(botStatus).toHaveText('Расширение не отвечает. Перезапустите Chrome.');
+        await test.info().attach(`bot-silent-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+
+        await page.locator('#sendAnnounceBtn').click();
+        await strike(page);
+        await expect(page.locator(scene)).toHaveAttribute('data-status', 'sending', { timeout: 15000 });
+        await expect(page.locator(scene)).toHaveAttribute('data-status', 'failed');
+        await expect(page.locator(`${scene} .announce-stamp__status-text`)).toHaveText(/^Расширение не отвечает\..*канале/);
+        await expect(page.locator(`${scene} .announce-stamp__retry`)).toBeVisible();
+        await test.info().attach(`send-silent-${theme}`, { body: await page.screenshot(), contentType: 'image/png' });
+    });
+}
 
 test('with reduced motion the owner aims on the flat poster with the keyboard, and the ink fades in', async ({ page, extension }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });

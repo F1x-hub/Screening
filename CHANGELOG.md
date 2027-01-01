@@ -7,6 +7,10 @@ keeps npm-compatible three-component semver metadata.
 <details open>
 <summary><strong>Unreleased</strong></summary>
 
+### Fixes
+
+- The announcement of a screening no longer waits without end when Chrome does not start the extension's service worker. «Проверка бота…» ends after 15 seconds and «Отправляем анонс в Telegram…» after 75; the window then says that the extension does not answer, and to look in the channel and restart Chrome before sending again.
+
 ### Docs
 
 - The project page and the installation guide are in two languages, with «English | Русский» links at the top of each. [README.ru.md](README.ru.md) covers the features, installation, updates and data; the developer sections stay in the English README. The English guide ([docs/install/README.en.md](docs/install/README.en.md)) has its own pictures and explains the Russian buttons of Extension Hub.

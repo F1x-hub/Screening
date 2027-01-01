@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { runAnnounce } from '../src/pages/movie-details/announce-stamp/announceFlow.js';
+import { mock } from 'node:test';
+import { runAnnounce, askWorker, SEND_TIMEOUT_MS } from '../src/pages/movie-details/announce-stamp/announceFlow.js';
 
 const movie = { kinopoiskId: 1, name: 'Зелёная книга', year: 2018, posterUrl: 'https://image.tmdb.org/t/p/w500/x.jpg', description: 'Описание фильма' };
 const base = { movie, date: '2026-11-21', time: '20:00', scheduledAt: Date.UTC(2026, 10, 21, 17), rawDateStr: '21.11.2026, 20:00' };
@@ -63,10 +64,42 @@ function spies() {
     assert.equal(s.calls.hidden.length, 1);
 }
 
+// A worker that never starts leaves sendMessage without an answer: the send ends with an error.
+{
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const s = spies();
+    let asked;
+    const reached = new Promise(resolve => { asked = resolve; });
+    s.sendMessage = () => { asked(); return new Promise(() => {}); };
+    const outcome = runAnnounce({
+        ...base, ...s,
+        playScene: async options => ({ status: 'failed', result: await options.onSend(new Blob(['x'])) })
+    });
+    await reached;
+    let settled = false;
+    void outcome.then(() => { settled = true; });
+    mock.timers.tick(SEND_TIMEOUT_MS - 1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'the function may still be working');
+    mock.timers.tick(1);
+    const { result } = await outcome;
+    assert.equal(result.ok, false);
+    assert.match(result.error, /^Расширение не отвечает\..*канале/);
+    mock.timers.reset();
+}
+
+// An answer and a failure of the worker pass through, and neither leaves a timer behind.
+{
+    assert.deepEqual(await askWorker(async message => ({ got: message.type }), { type: 'X' }, 60000), { got: 'X' });
+    await assert.rejects(askWorker(async () => { throw new Error('closed'); }, {}, 60000), /closed/);
+    assert.equal(process.getActiveResourcesInfo().filter(name => name === 'Timeout').length, 0);
+}
+
 // Page wiring: «Запланировать» is the only way into the scene; the temporary «Тест» button is gone.
 const page = createRequire(import.meta.url)('./helpers/movieDetailsSource.cjs').readMovieDetailsSource();
 assert.match(page, /'sendAnnounceBtn'\)\?\.addEventListener\('click', \(\) => this\.sendAnnounce\(\)\)/);
 assert.doesNotMatch(page, /testAnnounceBtn|dryRun/);
+assert.match(page, /askWorker\([^\n]*CHECK_BOT_STATUS[^\n]*BOT_CHECK_TIMEOUT_MS\)/, 'the bot check has an end too');
 assert.doesNotMatch(fs.readFileSync('src/pages/movie-details/movie-details.html', 'utf8'), /testAnnounceBtn/);
 
 console.log('announceFlow tests passed');

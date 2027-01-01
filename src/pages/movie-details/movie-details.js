@@ -3,7 +3,7 @@ import { getRatingTheme } from '../../shared/config/franchiseRatingThemes.js';
 import { getRatingIconMarkup } from '../../shared/components/RatingIcons.js';
 import { CustomDatePicker, CustomTimePicker } from '../../shared/components/CustomDateTimePicker.js';
 import { playAnnounceStamp, blobToStampImage, announceStampLayer } from './announce-stamp/AnnounceStampScene.js';
-import { runAnnounce } from './announce-stamp/announceFlow.js';
+import { runAnnounce, askWorker, BOT_CHECK_TIMEOUT_MS } from './announce-stamp/announceFlow.js';
 import { repaintRows } from '../../shared/utils/repaint.js';
 
 function createAppError(code, options = {}) {
@@ -2134,14 +2134,17 @@ class MovieDetailsManager {
 
         dot.className = 'announce-bot-status-dot';
         text.textContent = 'Проверка бота…';
+        const request = this.botCheckRequest = (this.botCheckRequest || 0) + 1;
 
         try {
-            const response = await chrome.runtime.sendMessage({ type: 'CHECK_BOT_STATUS' });
+            const response = await askWorker(message => chrome.runtime.sendMessage(message), { type: 'CHECK_BOT_STATUS' }, BOT_CHECK_TIMEOUT_MS);
+            if (request !== this.botCheckRequest) return;
             dot.classList.add(response?.success ? 'online' : 'offline');
             text.textContent = response?.success ? 'Бот онлайн' : response?.error || 'Бот не отвечает.';
-        } catch {
+        } catch (error) {
+            if (request !== this.botCheckRequest) return;
             dot.classList.add('offline');
-            text.textContent = 'Бот не отвечает.';
+            text.textContent = error?.name === 'TimeoutError' ? 'Расширение не отвечает. Перезапустите Chrome.' : 'Бот не отвечает.';
         }
     }
 

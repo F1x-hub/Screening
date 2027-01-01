@@ -145,5 +145,7 @@
   `DEFAULT_ANNOUNCE_STAMP_SETTINGS`, and the exported JPEG (at most 3 MB) is exactly what
   `SCHEDULE_ANNOUNCE` sends as `stampImage`. The background passes it to the `screeningAnnounce` function,
   which checks the administrator and alone holds the bot's secret (`ANNOUNCE_BOT_SECRET`, equal to
-  `API_SECRET` on Vercel): never call the bot from the extension. Tests: `npm run test:announce-stamp` and
+  `API_SECRET` on Vercel): never call the bot from the extension. Chrome may fail to start the
+  worker, and then `sendMessage` never settles: both messages go through `askWorker()` (`announceFlow.js`),
+  which ends the wait. Tests: `npm run test:announce-stamp` and
   `tests/e2e/specs/announce-stamp.spec.cjs`.
