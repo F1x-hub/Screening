@@ -4,7 +4,8 @@
  * PLAYER_PLAYBACK_FAILED with the position it reached; an element that recovers (Venom
  * rebuilds it after a decode error, a provider loads the next episode into it) is not.
  * Before the start, an advert playing in its own element is reported as progress
- * (PLAYER_START_PROGRESS), at most every few seconds. The frame's timers of 5 s and more
+ * (PLAYER_START_PROGRESS), at most every few seconds, and so are the bytes of a film's
+ * fragment still on its way, which provider-ad-guard sees in the player's requests. The frame's timers of 5 s and more
  * run ten times faster here.
  */
 const assert = require('node:assert/strict');
@@ -17,13 +18,18 @@ const injected = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'u
     .find(entry => entry.js.includes('content-scripts/player-cleaner.js')).js
     .map(file => fs.readFileSync(path.join(root, file), 'utf8'));
 
+const guard = fs.readFileSync(path.join(root, 'content-scripts', 'provider-ad-guard.js'), 'utf8');
+
 async function openFrame(browser) {
     const page = await browser.newPage();
     await page.route('http://host.test/**', route => route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><body><iframe id="frame" src="http://provider.test/embed/1"></iframe></body>'
+        body: '<!doctype html><body><iframe id="frame" src="http://provider.test/embed/1?santabarbaranoads=1"></iframe></body>'
     }));
-    await page.route('http://provider.test/**', route => route.fulfill({
+    await page.route('http://provider.test/stream/*', route => route.fulfill({
+        status: Number(new URL(route.request().url()).pathname.split('/').pop()), contentType: 'video/mp4', body: 'x'.repeat(5000)
+    }));
+    await page.route('http://provider.test/embed/**', route => route.fulfill({
         contentType: 'text/html',
         body: '<!doctype html><html><head><meta charset="utf-8"><title></title></head><body><div id="player">Серия 1</div></body></html>'
     }));
@@ -133,7 +139,27 @@ async function startFilm(frame) {
         assert.equal((await advert.reports('PLAYER_PLAYBACK_STARTED')).length, 0, 'and never the start');
         await advert.page.close();
 
-        console.log('Player cleaner playback failure: a started film that fails or loses its stream is reported once per start; adverts before it are progress.');
+        const slow = await openFrame(browser);
+        await slow.frame.addScriptTag({ content: guard });
+        await fakeVideo(slow.frame, { id: 'film', duration: 2700 });
+        const load = (status, type) => slow.frame.evaluate(([code, kind]) => new Promise(resolve => {
+            const request = new XMLHttpRequest();
+            request.open('GET', `/stream/${code}`);
+            request.responseType = kind;
+            request.onloadend = () => setTimeout(resolve, 100);
+            request.send();
+        }), [status, type]);
+        const progress = async () => (await slow.reports('PLAYER_START_PROGRESS')).length;
+        await slow.frame.evaluate(() => videos.film.set({ paused: true, readyState: 0, networkState: 2 }));
+        await load(403, 'arraybuffer');
+        await load(200, 'text');
+        assert.equal(await progress(), 0, 'a refused fragment and another request are no progress');
+        await load(200, 'arraybuffer');
+        await load(200, 'arraybuffer');
+        assert.equal(await progress(), 1, 'a fragment on its way is progress, throttled');
+        await slow.page.close();
+
+        console.log('Player cleaner playback failure: a started film that fails or loses its stream is reported once per start; adverts and loading fragments before it are progress.');
     } finally {
         await browser.close();
     }

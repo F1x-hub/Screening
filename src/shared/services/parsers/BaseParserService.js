@@ -165,9 +165,9 @@ class BaseParserService {
                 const isCurrent = () => container._hlsMountVideo === video
                     && !video._movieExtensionStreamFailed
                     && (!options.isRequestCurrent || options.isRequestCurrent());
-                const fail = (reason) => {
+                const fail = (reason, data) => {
                     if (!isCurrent()) return false;
-                    return this._handleStreamFailure({ container, video, failedSource: source, sources, options, reason });
+                    return this._handleStreamFailure({ container, video, failedSource: source, sources, options, reason, data });
                 };
                 const mountHls = () => {
                     if (!isCurrent()) return;
@@ -180,7 +180,7 @@ class BaseParserService {
                             container._hlsInstance = instance;
                             video._movieExtensionHls = instance;
                         },
-                        onFatal: ({ reason }) => fail(reason)
+                        onFatal: ({ reason, data }) => fail(reason, data)
                     });
                     if (hls && isCurrent()) {
                         container._hlsInstance = hls;
@@ -340,7 +340,7 @@ class BaseParserService {
      * @returns {boolean} true when a fallback source was mounted
      * @private
      */
-    _handleStreamFailure({ container, video, failedSource, sources, options = {}, reason }) {
+    _handleStreamFailure({ container, video, failedSource, sources, options = {}, reason, data }) {
         if (options.isRequestCurrent && !options.isRequestCurrent()) return false;
         if (!video || video._movieExtensionStreamFailed) return false;
         video._movieExtensionStreamFailed = true;
@@ -400,7 +400,7 @@ class BaseParserService {
             onResearch: options.onResearch,
             onTryOther: options.onTryOther
         });
-        options.onLifecycleState?.('error', { reason: reason || 'stream-failed', source: failedSource, parserId: this.id });
+        options.onLifecycleState?.('error', { reason: reason || 'stream-failed', source: failedSource, data, parserId: this.id });
         return false;
     }
 
@@ -961,7 +961,7 @@ class BaseParserService {
         if (now - this._searchFailReportedAt < PARSER_SEARCH_FAIL_GAP_MS) return null;
         this._searchFailReportedAt = now;
         const httpStatus = BaseParserService.extractHttpStatus(error);
-        const payload = { providerId: this.id, reason };
+        const payload = { providerId: this.id, reason, ...globalThis.PlayerDiagnostics?.failureFacts?.({ error, url: this.baseUrl }) };
         if (httpStatus) payload.httpStatus = httpStatus;
         try { void globalThis.PlayerMetrics?.record?.('searchFail', payload); } catch { /* Metrics stay optional. */ }
         return reason;

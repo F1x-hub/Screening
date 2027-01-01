@@ -53,7 +53,38 @@
         return { providerId: safeSourceId(providerId), resource: RESOURCES.has(resource) ? resource : 'unknown' };
     }
 
-    const api = Object.freeze({ safeSourceId, errorCategory, sanitizeError, redactUrl });
+    function hostOf(url) {
+        try {
+            const { protocol, hostname } = new URL(url);
+            return /^https?:$/.test(protocol) ? hostname : '';
+        } catch {
+            return '';
+        }
+    }
+
+    /**
+     * What the admin's «Диагностика» says of a source that failed: the HTTP status, the site,
+     * hls.js's name of the error and the error's own words. An address is cut down to its site
+     * and a long run of characters (a key, a signature) is dropped.
+     * @param {{error?: *, url?: string, data?: Object, status?: number}} failure - `data` is hls.js's
+     * @returns {{httpStatus?: number, detail?: string}}
+     */
+    function failureFacts({ error, url, data, status } = {}) {
+        const words = [hostOf(url)];
+        const hlsError = ownData(data, 'details');
+        if (typeof hlsError === 'string' && /^[A-Za-z]{3,40}$/.test(hlsError)) words.push(hlsError);
+        try {
+            if (error?.code >= 1 && error.code <= 4) words.push(`MediaError ${error.code}`);
+            words.push(String(error?.message || '')
+                .replace(/\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>]+/gi, address => hostOf(address) || '…')
+                .replace(/[\w+/=%-]{32,}/g, '…').trim().slice(0, 160));
+        } catch { /* An error that cannot be read has no words. */ }
+        const detail = words.filter(Boolean).join(' · ');
+        const code = httpStatus({ status }) ?? httpStatus(error) ?? httpStatus(data);
+        return { ...(code && { httpStatus: code }), ...(detail && { detail }) };
+    }
+
+    const api = Object.freeze({ safeSourceId, errorCategory, sanitizeError, redactUrl, failureFacts });
     global.PlayerDiagnostics = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

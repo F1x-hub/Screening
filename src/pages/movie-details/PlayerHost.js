@@ -260,6 +260,7 @@ class MovieDetailsPlayerHostMethods {
                         : say('source_http_error', 'Сервер источника временно недоступен. Попробуйте другой источник.');
                     this.setPlayerSourceState(state, {
                         reason,
+                        failure: { status: httpStatus, url },
                         message: stateMessage,
                         onRetry: () => this.changeVideoSource(parserId ? `parser:${parserId}` : url),
                         onResearch: () => this.forceResearchSources(
@@ -748,15 +749,17 @@ class MovieDetailsPlayerHostMethods {
             type: 'PLAYER_LEVELS',
             volume: window.PlayerMediaControls?.SavedVolume.read(window.localStorage) ?? null,
             muted: this.playerMuted === true,
+            evenVolume: window.PlayerMediaControls?.PlayerEvenVolume?.read(window.localStorage) ?? null,
             rate: this.playerRate.rate,
             rateLocked: this.playsAtSharedSpeed()
         });
     }
 
-    /** What the viewer changed in the player: its volume or its speed. */
-    async keepPlayerLevels({ volume, muted, rate }) {
+    /** What the viewer changed in the player: its volume, «Ровная громкость» or its speed. */
+    async keepPlayerLevels({ volume, muted, evenVolume, rate }) {
         if (typeof muted === 'boolean') this.playerMuted = muted;
         window.PlayerMediaControls?.SavedVolume.write(window.localStorage, volume);
+        if (typeof evenVolume === 'boolean') window.PlayerMediaControls?.PlayerEvenVolume?.write(window.localStorage, evenVolume);
         const id = String(this.selectedMovie?.kinopoiskId || '');
         if (!id || !(rate >= .25 && rate <= 4) || this.playsAtSharedSpeed()) return;
         this.playerRate = { movieId: id, rate };

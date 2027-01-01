@@ -22,6 +22,11 @@
   another episode. Auto-advance is reported (`noticeLoadedMenuEpisode`) only after the frame was
   confirmed on the host's episode and with no host request in flight; a load of another episode
   within 10 s of an `APPLIED` is the provider undoing it and is put back (twice at most).
+- Allplay's adverts are off: `switchOffAllplayAdverts` (`provider-ad-guard.js`) sets `ads.enabled` to false
+  as the page's inline script parses its player's settings. Should Allplay hand them over another way, the
+  adverts return in `video.rmp-ad-vast-video-player` (rmp-vast), hidden and muted, and pause the film for
+  about 20 s each. `findContentVideo` must never return that element: the film then goes on detached and is
+  reported as `no-playback`. A blocker hides all this, so check Allplay frames without one too.
 - Allplay replaces its `<video>` and the wrapper about a second after load with a new element
   that has a blob source and `preload="none"`: no `loadedmetadata` comes before a start, and a
   start needs our player (`PLAYER_READY`, `movieExtension_applySelection`). The cleaner takes
@@ -29,7 +34,7 @@
 - `replacePlayer` mounts on `loadstart` too, so the film may be paused and have no metadata while the
   player is built. An exception there leaves the provider hidden and our dock missing; the
   `queueMicrotask` after the insertion then gives the video the browser's controls. Site-kept
-  settings (`movieExtension_nightAudio`) reach branches the rig's clean profile never does.
+  settings (`movieExtension_nightAudio`, «Ровная громкость») reach branches the rig's clean profile never does.
   `onHostResumeMedia` waits a task, so the site's own place (`trackLocalProgress`) goes first and the
   host's wins.
 - The provider's own player is never seen: `.mre-provider-cover` (on `<html>`, so checks that
@@ -195,7 +200,7 @@
 - Sound and speed: one volume for every source, kept in the page's `movieExtension_videoVolume` (audible
   levels only, `SavedVolume`). A mute lives in `manager.playerMuted` while the page is open; the speed
   belongs to the title (`rate` of `WatchPreferences`, under «Запомнить выбор»). The page tells a frame
-  `PLAYER_LEVELS { volume, muted, rate, rateLocked }` on `PLAYER_FRAME_HELLO`, `PLAYER_READY` and when a
+  `PLAYER_LEVELS { volume, muted, evenVolume, rate, rateLocked }` on `PLAYER_FRAME_HELLO`, `PLAYER_READY` and when a
   watch room begins or ends; the player answers the viewer's change with `PLAYER_LEVELS_SET`. A broadcast
   and a room play at 1× without a speed section; the room protocol itself stays timeline-only. A load
   resets `playbackRate` to `defaultPlaybackRate`, so `PlayerRateController` sets both.

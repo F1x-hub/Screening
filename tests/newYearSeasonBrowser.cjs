@@ -38,6 +38,11 @@ async function withExtension({ date, viewport = { width: 1920, height: 1080 } },
         const page = await harness.context.newPage();
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
+        // Chrome's «ResizeObserver loop» is an event without an exception.
+        await page.exposeFunction('noteLoop', message => errors.push(message));
+        await page.addInitScript(() => addEventListener('error', event => {
+            if (/^ResizeObserver loop/.test(event.message)) window.noteLoop(event.message);
+        }, true));
         await run(page, url => `chrome-extension://${harness.extensionId}/${url}`, errors);
         await page.close();
     } finally {
@@ -293,6 +298,24 @@ async function main() {
         assert.equal(signColors.message, 'rgba(240, 244, 255, 0.82)');
         await page.waitForTimeout(1200);
         await shot(page, 'light-1920');
+        assert.deepEqual(errors, []);
+    });
+
+    // The open sign follows the window's width without changing sizes inside its observer.
+    await withExtension({ date: '2026-12-31T12:00:00+03:00', viewport: { width: 1600, height: 900 } }, async (page, url, errors) => {
+        await page.goto(url(HOME));
+        await waitForSign(page);
+        const seen = new Set();
+        for (const width of [1200, 800, 500, 1600]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.waitForTimeout(700);
+            const sign = await page.evaluate(() => ({ layout: document.querySelector('.ny-marquee').dataset.layout,
+                frame: document.querySelector('.ny-marquee__frame').getAttribute('viewBox').split(' ')[2],
+                width: String(Math.round(document.querySelector('.ny-marquee__frame').closest('.ny-view').clientWidth)) }));
+            assert.equal(sign.frame, sign.width, `the frame is drawn for ${width} px`);
+            seen.add(sign.layout);
+        }
+        assert.ok(seen.size > 1, 'the widths need more than one layout');
         assert.deepEqual(errors, []);
     });
 

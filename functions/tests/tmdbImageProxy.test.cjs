@@ -33,6 +33,7 @@ test("sanitizeTmdbImagePath accepts bounded TMDB image paths and downscales orig
   assert.equal(sanitizeTmdbImagePath("/w500/abcDEF_123-4.jpg"), "/w500/abcDEF_123-4.jpg");
   assert.equal(sanitizeTmdbImagePath("/original/heroBackdrop123.png"), "/w1280/heroBackdrop123.png");
   assert.equal(sanitizeTmdbImagePath("/w185/logo_99.webp"), "/w185/logo_99.webp");
+  assert.equal(sanitizeTmdbImagePath("/h632/portrait_1.jpg"), "/h632/portrait_1.jpg");
 
   for (const bad of [
     "",

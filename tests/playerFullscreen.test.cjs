@@ -261,11 +261,12 @@ test('the page keeps one volume for all sources and the speed of a title; a mute
         const { type, ...levels } = sent.find(message => message.type === 'PLAYER_LEVELS');
         return levels;
     };
-    assert.deepEqual(await newFrame(), { volume: null, muted: false, rate: 1.5, rateLocked: false }, 'no volume yet: the source tells its own');
+    assert.deepEqual(await newFrame(), { volume: null, muted: false, evenVolume: null, rate: 1.5, rateLocked: false }, 'no volume yet: the source tells its own');
     await fromFrame({ type: 'PLAYER_LEVELS_SET', volume: .4, muted: false });
     await fromFrame({ type: 'PLAYER_LEVELS_SET', rate: 1.75 });
+    await fromFrame({ type: 'PLAYER_LEVELS_SET', evenVolume: true });
     await fromFrame({ type: 'PLAYER_LEVELS_SET', volume: .4, muted: true });
-    assert.deepEqual(await newFrame(), { volume: .4, muted: true, rate: 1.75, rateLocked: false }, 'another source, the next episode');
+    assert.deepEqual(await newFrame(), { volume: .4, muted: true, evenVolume: true, rate: 1.75, rateLocked: false }, 'another source, the next episode');
     assert.equal(kept[7].rate, 1.75);
     assert.equal(window.localStorage.getItem('movieExtension_videoVolume'), '0.4', 'the next visit has the sound');
 
@@ -276,7 +277,7 @@ test('the page keeps one volume for all sources and the speed of a title; a mute
     manager.watchRoomController = null;
 
     manager.selectedMovie = { kinopoiskId: 8 };
-    assert.deepEqual(await newFrame(), { volume: .4, muted: true, rate: 1, rateLocked: false }, 'the speed belongs to its title');
+    assert.deepEqual(await newFrame(), { volume: .4, muted: true, evenVolume: true, rate: 1, rateLocked: false }, 'the speed belongs to its title');
     manager.selectedMovie = { kinopoiskId: 7 };
     assert.equal((await newFrame()).rate, 1.75);
     delete globalThis.WatchPreferences;

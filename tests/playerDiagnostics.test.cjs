@@ -31,5 +31,16 @@ assert.equal(diagnostics.safeSourceId('parser:animego'), 'animego');
 assert.equal(diagnostics.safeSourceId('kinogo'), 'kinogo');
 assert.equal(diagnostics.safeSourceId('animego/secret'), 'unknown');
 assert.deepEqual(diagnostics.redactUrl(sensitive, 'parser:animego', 'manifest'), { providerId: 'animego', resource: 'manifest' });
+
+// Facts of a failure for the admin: the status, the site and the words, never an address or a key.
+assert.deepEqual(diagnostics.failureFacts({ url: sensitive, status: 502 }), { httpStatus: 502, detail: 'provider.example' });
+assert.deepEqual(diagnostics.failureFacts({ url: sensitive, data: { details: 'manifestLoadError', response: { code: 403, text: sensitive } } }),
+    { httpStatus: 403, detail: 'provider.example · manifestLoadError' });
+assert.deepEqual(diagnostics.failureFacts({ error: new Error(`KinoGo answered 503 at ${sensitive}, key ${'a1'.repeat(20)}`) }),
+    { detail: 'KinoGo answered 503 at provider.example key …' });
+assert.deepEqual(diagnostics.failureFacts({ error: { code: 4, message: '' } }), { detail: 'MediaError 4' });
+for (const nothing of [undefined, {}, { url: 'blob:https://x/1' }, { data: { details: sensitive } }, { error: getterError }]) {
+    assert.deepEqual(diagnostics.failureFacts(nothing), {});
+}
 assert.ok(Object.isFrozen(diagnostics));
 console.log('Player diagnostics tests passed');

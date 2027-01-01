@@ -1152,16 +1152,17 @@ class MovieDetailsPlayerSourcesMethods {
         const lifecycle = window.PlayerSourceLifecycle;
         if (!lifecycle || !this.elements.videoContainer) return;
         const lacksEpisode = options.reason === 'episode-unavailable';
+        const facts = ['error', 'unavailable'].includes(state) ? this.sourceFailureFacts?.(options.failure) : undefined;
         if (lacksEpisode) this.noteEpisodeMissing?.(this.activeSourceValue);
         else this.observePlayerMetrics?.(state, { requestId: this.sourceSwitchRequestId,
-            parserId: this.getSourceButtonProviderKey(this.activeSourceValue), reason: options.reason || state });
+            parserId: this.getSourceButtonProviderKey(this.activeSourceValue), reason: options.reason || state, facts });
         if (this.proPlayerEnabled && !this.watchRoomController?.room && ['error', 'unavailable'].includes(state)) {
             options = { ...options, onTryOther: () => this.tryOtherWatchSource() };
             // A source without this one episode still plays the title: the viewer picks
             // another episode or presses «Другой источник», never a silent switch.
             if (!lacksEpisode) {
                 const requestId = this.sourceSwitchRequestId;
-                void this.handleWatchSourceFailure(this.activeSourceValue, requestId, options.reason || state);
+                void this.handleWatchSourceFailure(this.activeSourceValue, requestId, options.reason || state, facts);
                 // The run has moved on by itself (the next source is loading) or has ended
                 // in its summary: this source's own card would cover either.
                 if (this.sourceSwitchRequestId !== requestId || this.watchRunSummaryRequestId === requestId) return;
@@ -1207,10 +1208,13 @@ class MovieDetailsPlayerSourcesMethods {
                     this.noteEpisodeMissing?.(url);
                     return;
                 }
-                this.observePlayerMetrics?.(state, { requestId, parserId, reason: detail?.reason || state });
-                if (state === 'error' || state === 'unavailable') {
+                const failed = state === 'error' || state === 'unavailable';
+                const facts = failed
+                    ? this.sourceFailureFacts?.({ error: detail?.error, data: detail?.data, url: detail?.source?.url }) : undefined;
+                this.observePlayerMetrics?.(state, { requestId, parserId, reason: detail?.reason || state, facts });
+                if (failed) {
                     this.invalidateSourceCache(movieId);
-                    void this.handleWatchSourceFailure?.(url, requestId, detail?.reason || state);
+                    void this.handleWatchSourceFailure?.(url, requestId, detail?.reason || state, facts);
                 }
             }
         };
@@ -1764,6 +1768,7 @@ class MovieDetailsPlayerSourcesMethods {
                 this.invalidateSourceCache(movieId);
                 this.setPlayerSourceState('error', {
                     reason: 'provider-unavailable',
+                    failure: { error: e },
                     message: navigator.onLine === false
                         ? say('no_internet', 'Нет подключения к интернету.')
                         : say('source_load_failed', `Не удалось получить видео с «${parser.name}».`, named),

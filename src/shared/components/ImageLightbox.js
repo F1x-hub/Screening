@@ -142,7 +142,9 @@ class ImageLightbox {
         const nextBtn = document.getElementById('shared-image-lightbox-next');
 
         if (img && this.images[this.currentIndex]) {
-            const nextSrc = this.images[this.currentIndex];
+            const address = this.images[this.currentIndex];
+            // While TMDB is out of reach the picture is asked for through the proxy at once.
+            const nextSrc = window.Utils?.resolveTmdbImageUrl?.(address) || address;
             const generation = ++this.imageGeneration;
             this.clearImageMotion();
             const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

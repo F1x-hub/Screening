@@ -108,6 +108,19 @@ test('a page without a volume of its own takes the one the source kept', t => {
     assert.deepEqual(fresh.levels(), [], 'nothing kept anywhere: nothing to tell');
 });
 
+test('«Ровная громкость» is one choice for every source', t => {
+    const KEY = 'movieExtension_nightAudio';
+    const levels = { type: 'PLAYER_LEVELS', volume: .5, muted: false, rate: 1 };
+    const h = boot(t, undefined, { inPage: true });
+    h.say({ ...levels, evenVolume: true });
+    assert.equal(h.w.localStorage.getItem(KEY), '1', 'a source takes the choice made at another');
+    assert.deepEqual(h.levels(), [], 'what the page said is not told back');
+    h.say({ ...levels, evenVolume: false });
+    assert.equal(h.w.localStorage.getItem(KEY), '0');
+    h.say({ ...levels, evenVolume: null });
+    assert.deepEqual(h.levels(), [], 'switched off is nothing to tell a page without a choice');
+});
+
 test('a watch room plays at one speed: neither the kept one, nor the keys, nor the menu change it', t => {
     const h = boot(t, undefined, { inPage: true });
     const sections = () => {

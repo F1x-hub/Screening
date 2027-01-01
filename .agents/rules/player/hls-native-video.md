@@ -88,7 +88,11 @@
   preview is asked for (hover or background fill); only the request still current then opens it.
 - «Диагностика плеера» (`PlayerDiagnosticsPanel.js`) draws those counters as a table, one row a source.
   `PlayerMetrics.SOURCES`, `TYPES` and `REASONS` are the one vocabulary: what is not in them is not
-  shown, so a new source or reason goes there first.
+  shown, so a new source or reason goes there first (and its words to `AdminDiagnostics.js`).
+- What is known of a failure travels beside its reason as `facts` (`httpStatus`, `detail`) from
+  `sourceFailureFacts()` to `resolveFail` and `fallback`, and from `noteSearchFailure()` to `searchFail`.
+  Only `PlayerDiagnostics.failureFacts()` makes them: the site's name, never an address or a key.
+  They go to «Диагностика», not to the local counters.
 - `SourceHealthReport.js` (Movie Details) sends once a day, signed in, yesterday's
   `PlayerMetrics.dayCounters()` summarized per provider (`ok`, `fail`, `searchFail`, `fallback`,
   top reasons) and the version to `sourceHealthReports/{day}_{random}`: no user, film, title or
@@ -98,3 +102,8 @@
 - Subtitle appearance (`movieExtensionSubtitleAppearanceV1`) is local only and never changes track
   selection or room state. YouTube trailers play through the HTTPS wrapper
   `public/player/embed.html` on Firebase Hosting, which avoids embed errors 150/153.
+- «Ровная громкость» (`PlayerEvenVolume` in `PlayerMediaControls.js`, every source): Chrome gives Web Audio
+  the element's sound after its volume, so the levelling undoes the volume first and puts it back after.
+  An element can be taken by Web Audio once and then sounds only through that context: `release` suspends
+  it and `apply` resumes it, never close it. It lifts quiet scenes and lowers loud ones (24 dB apart become
+  7); a voice under music that plays at the same time it cannot bring out. Test: `playerEvenVolume.test.cjs`.

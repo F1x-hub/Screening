@@ -28,6 +28,9 @@ test('Utils image helpers normalize Yandex CDN, build bounded TMDB proxy URLs, a
         Utils.toTmdbImageProxyUrl('https://image.tmdb.org/t/p/w185/studioLogo99.png'),
         'https://us-central1-movielistdb-13208.cloudfunctions.net/tmdbImageProxy?path=%2Fw185%2FstudioLogo99.png'
     );
+    const portrait = Utils.toTmdbImageProxyUrl('https://image.tmdb.org/t/p/h632/person123.jpg');
+    assert.match(portrait, /\?path=%2Fh632%2Fperson123\.jpg$/, 'portraits of people');
+    assert.equal(PosterUrl.safe(portrait), portrait);
     assert.equal(Utils.toTmdbImageProxyUrl('https://evil.example/t/p/w500/a.jpg'), '');
     assert.equal(Utils.toTmdbImageProxyUrl('https://image.tmdb.org/t/p/w500/bad.svg'), '');
 
@@ -111,6 +114,13 @@ test('Utils.tryRecoverImageError prefers Yandex normalization and KP fallback be
         'https://us-central1-movielistdb-13208.cloudfunctions.net/tmdbImageProxy?path=%2Fw500%2Fposter7777.jpg'
     );
     assert.equal(Utils.tryRecoverImageError(tmdbOnly), false, 'does not retry after proxy already failed');
+
+    // 4. The next picture in the same element (the photo viewer) has its own way to the proxy
+    tmdbOnly.src = 'https://image.tmdb.org/t/p/original/photo8888.jpg';
+    assert.equal(Utils.tryRecoverImageError(tmdbOnly), true);
+    assert.match(tmdbOnly.src, /tmdbImageProxy\?path=%2Fw1280%2Fphoto8888\.jpg$/);
+    tmdbOnly.src = 'https://image.tmdb.org/t/p/original/photo8888.jpg';
+    assert.equal(Utils.tryRecoverImageError(tmdbOnly), false, 'the same picture is not sent round again');
 
     Utils.noteTmdbImageDirectSuccess();
     dom.window.close();

@@ -18,7 +18,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { connectThroughBridge } = require('./chrome-bridge.cjs');
+const { connectThroughBridge, keepOutOfDiagnostics } = require('./chrome-bridge.cjs');
 const ORIGIN = 'chrome-extension://dgdejomdgiabgcfijcdhjefijdfiemhd';
 const OUT = path.join(__dirname, '..', '..', '.e2e-output', 'live', 'seek');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -153,6 +153,7 @@ async function main() {
   // A hidden window slows timers and media, which spoils every number below.
   await chrome.send('Page.bringToFront', {}, page).catch(() => {});
   await chrome.send('Emulation.setFocusEmulationEnabled', { enabled: true }, page).catch(() => {});
+  await keepOutOfDiagnostics(chrome, page);
   await chrome.send('Page.navigate', { url: `${ORIGIN}/src/pages/movie-details/movie-details.html?movieId=${titleId}` }, page);
   const waitFor = async (expr, ms) => { const d = Date.now() + ms; for (;;) { try { if (await evalIn(page, expr)) return true; } catch {} if (Date.now() > d) return false; await sleep(500); } };
   await waitFor(`Boolean([...document.querySelectorAll('.watch-movie-btn')].find(n => n.getBoundingClientRect().width > 0))`, 30000);

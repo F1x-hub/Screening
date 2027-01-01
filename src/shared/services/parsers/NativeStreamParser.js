@@ -246,8 +246,8 @@ class NativeStreamParser extends BaseParserService {
         video._streamRestore = restore;
         video.addEventListener('loadedmetadata', restore, { once: true });
 
-        const fail = reason => this._handleStreamFailure({ container, video, failedSource: state.mountSources[0],
-            sources: state.mountSources, options: state.mountOptions, reason });
+        const fail = (reason, data) => this._handleStreamFailure({ container, video, failedSource: state.mountSources[0],
+            sources: state.mountSources, options: state.mountOptions, reason, data });
         if (state.mountSources[0].type !== 'hls') {
             video.addEventListener('error', () => { if (isCurrent()) fail('media-error'); }, { once: true });
             video.src = url;
@@ -265,9 +265,9 @@ class NativeStreamParser extends BaseParserService {
                 video._movieExtensionHls = instance;
                 container._hlsInstance = instance;
             },
-            onFatal: ({ reason }) => {
+            onFatal: ({ reason, data }) => {
                 if (!isCurrent()) return false;
-                if (!backTo) return fail(reason);
+                if (!backTo) return fail(reason, data);
                 state.failures.set(state.stream.height, Infinity);
                 this.changeStream(container, state, backTo);
                 return true;

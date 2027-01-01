@@ -235,7 +235,20 @@ async function connectThroughBridge() {
     };
 }
 
-module.exports = { bridgeUrl, connectThroughBridge };
+/**
+ * Extension pages report failures to the owner's Firestore («Диагностика» in the admin panel),
+ * where a test's failed source looks like a viewer's. Call before the page opens: the page
+ * then runs without its collector.
+ */
+async function keepOutOfDiagnostics(chrome, sessionId) {
+    await chrome.send('Page.enable', {}, sessionId);
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `window.TELEMETRY_SERVICE_MANUAL = true;
+            Object.defineProperty(window, 'TelemetryService', { get: () => undefined, set() {} });`
+    }, sessionId);
+}
+
+module.exports = { bridgeUrl, connectThroughBridge, keepOutOfDiagnostics };
 
 if (require.main === module) {
     const [command = 'start', ...args] = process.argv.slice(2);

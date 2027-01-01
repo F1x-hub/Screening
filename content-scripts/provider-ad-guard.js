@@ -26,6 +26,8 @@
     // Heard by player-cleaner, which owns the messages to the page.
     const PLAYBACK_STALLED_EVENT = 'movie-extension-playback-stalled';
     const SOURCE_BLOCKED_EVENT = 'movie-extension-source-blocked';
+    const STREAM_LOADING_EVENT = 'movie-extension-stream-loading';
+    const STREAM_LOADING_GAP_MS = 3000;
     const ALLPLAY_FORBIDDEN_CAP = 18;
 
     const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}(?:\/|$)/i;
@@ -73,6 +75,7 @@
         // Set by the host page beside the ad flag: a plain website embed never has both.
         disablePeerToPeer();
         installVenomFactoryGuard();
+        reportStreamLoading();
         preferBestAllplayQuality();
         controlPlayerJsQuality();
         console.info('[ProviderAdGuard] Venom no-ad mode enabled', {
@@ -112,6 +115,7 @@
             } catch { /* Storage may be closed: Allplay keeps its own default. */ }
         };
         remember();
+        switchOffAllplayAdverts();
         watchAllplayForbiddenLoop();
         watchAllplaySeekRecovery();
         document.addEventListener('click', event => {
@@ -132,6 +136,27 @@
                 }
             };
         }));
+    }
+
+    // A video element says nothing until its first fragment has arrived whole: 2.6 MB of an
+    // Alloha episode take 35 s at 0.6 Mbit/s, and the page gave the source up after 15. The
+    // bytes on their way are progress too, and player-cleaner tells the page.
+    function reportStreamLoading() {
+        const proto = window.XMLHttpRequest?.prototype;
+        if (!proto) return;
+        const nativeSend = proto.send;
+        let reportedAt = 0;
+        proto.send = function(...args) {
+            this.addEventListener('progress', event => {
+                // hls.js asks for fragments, and only for them, as an ArrayBuffer.
+                if (this.responseType !== 'arraybuffer' || this.status < 200 || this.status >= 300 || !event.loaded) return;
+                const now = Date.now();
+                if (now - reportedAt < STREAM_LOADING_GAP_MS) return;
+                reportedAt = now;
+                document.dispatchEvent(new Event(STREAM_LOADING_EVENT));
+            });
+            return nativeSend.apply(this, args);
+        };
     }
 
     // When every Allplay CDN mirror answers 403, its HLS engine cycles mirror 1 -> 2 -> 3 -> 1
@@ -972,6 +997,21 @@
                 }
             };
         }));
+    }
+
+    // Allplay's page parses its player's settings in an inline script, and the player starts
+    // adverts only while `ads.enabled` is set there. Under our player they are hidden and
+    // muted, yet Allplay pauses the film while they run.
+    function switchOffAllplayAdverts() {
+        const parse = JSON.parse;
+        const guarded = function (...args) {
+            const value = parse.apply(this, args);
+            if (typeof value?.ads?.enabled !== 'boolean') return value;
+            value.ads.enabled = false;
+            if (JSON.parse === guarded) JSON.parse = parse;
+            return value;
+        };
+        JSON.parse = guarded;
     }
 
     function installVenomFactoryGuard() {

@@ -256,6 +256,17 @@ test('a frame that never loads: the switch is shown at once, made 5 s later and 
     assert.equal(late.changes.length, 0, 'a frame that loaded late is kept');
 });
 
+test('what is known of a failure reaches both of its records', async () => {
+    const h = harness();
+    const facts = { httpStatus: 502, detail: 'player.example' };
+    h.manager.playerMetricsAttempt = { requestId: 1, providerId: 'exfs', startAt: 0, complete: false, attached: false, value: 'parser:exfs', movieId: '42' };
+    h.manager.observePlayerMetrics('error', { requestId: 1, parserId: 'exfs', reason: 'provider-http-error', facts });
+    await h.manager.handleWatchSourceFailure('parser:exfs', 1, 'provider-http-error', facts);
+    const known = { providerId: 'exfs', reason: 'provider-http-error', ...facts };
+    assert.deepEqual(h.records.filter(record => ['resolveFail', 'fallback'].includes(record.type)).map(record => ({ ...record })),
+        [{ type: 'resolveFail', ...known }, { type: 'fallback', ...known }]);
+});
+
 test('nothing found: the empty screen names the kind of title or the network, and searches again', async () => {
     const film = harness();
     film.manager.showNoWatchSource();

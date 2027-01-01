@@ -34,7 +34,7 @@ class PosterUrl {
             if (host === 'us-central1-movielistdb-13208.cloudfunctions.net') {
                 const proxyPath = url.searchParams.get('path') || '';
                 if (url.pathname !== '/tmdbImageProxy'
-                    || !/^\/(?:w92|w154|w185|w300|w342|w500|w780|w1280)\/[A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp)$/i.test(proxyPath)) {
+                    || !/^\/(?:w92|w154|w185|w300|w342|w500|w780|w1280|h632)\/[A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp)$/i.test(proxyPath)) {
                     return '';
                 }
             }

@@ -26,6 +26,14 @@ assert.equal(img.parentElement, stage, 'the picture lives inside the stage');
 assert.equal(stage.parentElement, overlay);
 assert.match(stage.style.getPropertyValue('--image-lightbox-ambient'), /wide\.jpg/, 'the blurred backdrop follows the picture');
 
+// While TMDB is out of reach every picture and its backdrop come through the proxy.
+window.Utils = { resolveTmdbImageUrl: url => `https://proxy.example/?path=${url}` };
+ImageLightbox.show(urls, 1);
+assert.equal(img.getAttribute('src'), `https://proxy.example/?path=${urls[1]}`);
+assert.match(stage.style.getPropertyValue('--image-lightbox-ambient'), /proxy\.example/);
+delete window.Utils;
+ImageLightbox.show(urls, 0);
+
 // A fixed 1000×562 stage, whatever the picture inside it.
 stage.getBoundingClientRect = () => ({ left: 100, top: 50, width: 1000, height: 562, right: 1100, bottom: 612 });
 const click = (target, clientX) => target.dispatchEvent(new window.MouseEvent('click', { bubbles: true, clientX, clientY: 300 }));

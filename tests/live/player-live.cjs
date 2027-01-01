@@ -11,8 +11,8 @@
  * this extension's pages and frames, and put back what they change: the title's last source,
  * source preference and watch positions, and the local source-health counters, so each title
  * starts from the default order. The page's cloud copy of the watch position is switched off
- * (`keepPositionOutOfCloud`), so nothing is written to Firestore. A provider
- * frame keeps its own position in that site's storage, out of reach here, so a title played in
+ * (`keepPositionOutOfCloud`) and so is its error report (`keepOutOfDiagnostics`), so nothing
+ * is written to Firestore. A provider frame keeps its own position in that site's storage, out of reach here, so a title played in
  * a frame may later resume on that frame where the test stopped.
  *
  *   npm run test:live:player                      the three standard titles
@@ -21,7 +21,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { connectThroughBridge } = require('./chrome-bridge.cjs');
+const { connectThroughBridge, keepOutOfDiagnostics } = require('./chrome-bridge.cjs');
 
 const EXTENSION_ID = 'dgdejomdgiabgcfijcdhjefijdfiemhd';
 const ORIGIN = `chrome-extension://${EXTENSION_ID}`;
@@ -114,6 +114,7 @@ class TitlePage {
         this.targetId = targetId;
         this.session = (await chrome.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
         await chrome.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, this.session);
+        await keepOutOfDiagnostics(chrome, this.session);
         await chrome.send('Page.navigate', { url: `${ORIGIN}/src/pages/movie-details/movie-details.html?movieId=${this.id}` }, this.session);
         await this.waitFor(`Boolean([...document.querySelectorAll('.watch-movie-btn')].find(node => node.getBoundingClientRect().width > 0))`, 30000);
         await this.eval(`(async () => { const tab = await chrome.tabs.getCurrent(); await chrome.tabs.update(tab.id, { muted: true }); })()`);
@@ -186,11 +187,23 @@ class TitlePage {
         return true;
     }
 
+    /**
+     * The player hides its bar, so a press can land on the film instead of the list: the
+     * pick counts only once the page marks the source. What plays now is marked as old, or
+     * its last frames would pass for the new source.
+     */
     async pickSource(value) {
+        await this.eval(`document.querySelectorAll('#videoContainer video, #videoContainer iframe').forEach(node => { node.liveTestOld = true; })`);
+        const button = `.source-btn[data-value="${value}"]`;
         await this.click('#sourcePopoverToggle');
         await sleep(250);
-        return this.click(`.source-btn[data-value="${value}"]`);
+        await this.click(button);
+        if (await this.waitFor(this.isActive(value), 2000)) return true;
+        await this.eval(`document.querySelector(${JSON.stringify(button)})?.click()`);
+        return this.waitFor(this.isActive(value), 5000);
     }
+
+    isActive(value) { return `document.querySelector('.source-btn.active')?.dataset.value === ${JSON.stringify(value)}`; }
 
     sources() { return this.eval(`[...document.querySelectorAll('.source-btn')].map(node => node.dataset.value)`); }
 
@@ -202,9 +215,9 @@ class TitlePage {
             return { src: video.currentSrc, t: video.currentTime, d: Number.isFinite(video.duration) ? video.duration : 0, w: video.videoWidth, h: video.videoHeight,
                 paused: video.paused, frames: video.getVideoPlaybackQuality?.().totalVideoFrames || 0 };
         })()`;
-        const local = await this.eval(read(`document.querySelector('#videoContainer video')`));
+        const local = await this.eval(read(`[...document.querySelectorAll('#videoContainer video')].find(node => !node.liveTestOld)`));
         if (local) return { where: 'page', ...local };
-        const frame = await this.eval(`(() => { const node = document.querySelector('#videoContainer iframe'); try { return node ? new URL(node.src).host : null; } catch { return null; } })()`);
+        const frame = await this.eval(`(() => { const node = [...document.querySelectorAll('#videoContainer iframe')].find(item => !item.liveTestOld); try { return node ? new URL(node.src).host : null; } catch { return null; } })()`);
         if (!frame) return null;
         // A frame still loading when it was attached reports no address, so each one is asked.
         const inFrame = read(`location.host === ${JSON.stringify(frame)} && ([...document.querySelectorAll('video')].find(item => item.currentSrc) || document.querySelector('video'))`);
@@ -286,9 +299,10 @@ async function runTitle(chrome, id) {
 
         for (const value of await page.sources()) {
             if (await page.eval(`document.querySelector('.source-btn[data-value="${value}"]')?.classList.contains('active')`)) continue;
-            await page.pickSource(value);
-            await sleep(800);
-            const result = await page.waitForPlayback(SOURCE_LIMIT_MS);
+            const picked = await page.pickSource(value);
+            const result = picked ? await page.waitForPlayback(SOURCE_LIMIT_MS) : { ok: false, state: 'the test could not pick it' };
+            // A source that gave up may have handed over to the next one: that is not its start.
+            if (result.ok && !await page.eval(page.isActive(value))) Object.assign(result, { ok: false, state: 'another source took over' });
             record(page.title, value.split(':').slice(0, 2).join(':'), result);
             await page.shot(`${id}-${value.replace(/\W+/g, '-')}`);
             played ||= result.ok;

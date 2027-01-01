@@ -209,6 +209,18 @@ async function run() {
     assert.equal(bgStore.telemetryBgQueueV1, undefined, 'background queue must be cleared after draining');
     bgCollector.clear();
 
+    // Chrome's note about sizes it delivers a frame later is not a failure; a real error is.
+    const listeners = {};
+    global.addEventListener = (type, listener) => { listeners[type] = listener; };
+    const listening = TelemetryService.createCollector({ db: fakeDb, getUserId: () => null, flushIntervalMs: 60000 });
+    listening.start();
+    delete global.addEventListener;
+    listeners.error({ message: 'ResizeObserver loop completed with undelivered notifications.', filename: 'home.html' });
+    assert.equal(listening.pendingCount(), 0);
+    listeners.error({ message: 'Uncaught TypeError: x is not a function', filename: 'home.js' });
+    assert.equal(listening.pendingCount(), 1);
+    listening.clear();
+
     // 5. Wiring & rules contract checks
     const adminHtml = fs.readFileSync(path.join(root, 'src/pages/admin/admin.html'), 'utf8');
     const adminDiagJs = fs.readFileSync(path.join(root, 'src/pages/admin/AdminDiagnostics.js'), 'utf8');

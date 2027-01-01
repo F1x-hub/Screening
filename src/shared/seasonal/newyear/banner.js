@@ -74,7 +74,12 @@
             this.build();
             this.update();
             this.fitLayout();
-            this.resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.fitLayout()) : null;
+            // In the next frame: the sign's height follows its width, and a size changed inside
+            // the observer makes Chrome report «ResizeObserver loop».
+            this.resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
+                cancelAnimationFrame(this.fitFrame);
+                this.fitFrame = requestAnimationFrame(() => this.fitLayout());
+            }) : null;
             this.resizeObserver?.observe(host);
             this.offReady = g.NewYearDecor?.onReady(fx => this.attach(fx)) || null;
             this.arm();
@@ -603,6 +608,7 @@
         destroy() {
             clearTimeout(this.timer);
             this.resizeObserver?.disconnect();
+            cancelAnimationFrame(this.fitFrame);
             this.offReady?.();
             this.offTicker?.();
             this.offAurora?.();

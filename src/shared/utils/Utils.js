@@ -820,7 +820,7 @@ class Utils {
      */
     static toTmdbImageProxyUrl(url) {
         if (typeof url !== 'string' || !url) return '';
-        const match = /^https?:\/\/image\.tmdb\.org\/t\/p\/(w92|w154|w185|w300|w342|w500|w780|w1280|original)\/([A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp))(?:[?#].*)?$/i.exec(url.trim());
+        const match = /^https?:\/\/image\.tmdb\.org\/t\/p\/(w92|w154|w185|w300|w342|w500|w780|w1280|h632|original)\/([A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp))(?:[?#].*)?$/i.exec(url.trim());
         if (!match) return '';
         const rawSize = match[1].toLowerCase();
         const size = rawSize === 'original' ? 'w1280' : rawSize;
@@ -964,10 +964,11 @@ class Utils {
             return true;
         }
 
-        if (isDirectTmdb && !img.dataset?.tmdbProxied) {
+        // The mark names the picture: a viewer shows one after another in the same element.
+        if (isDirectTmdb && img.dataset?.tmdbProxied !== src) {
             const proxyUrl = Utils.toTmdbImageProxyUrl(src);
             if (proxyUrl) {
-                if (img.dataset) img.dataset.tmdbProxied = '1';
+                if (img.dataset) img.dataset.tmdbProxied = src;
                 img.src = proxyUrl;
                 return true;
             }

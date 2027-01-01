@@ -176,7 +176,9 @@
     };
     const SOURCE_REASONS = {
         http: 'ошибка HTTP', timeout: 'таймаут', network: 'сеть', markup: 'разметка', parse: 'разбор',
-        token: 'токен', 'no-playback': 'не запустился', 'region-blocked': 'регион'
+        token: 'токен', 'no-playback': 'не запустился', 'region-blocked': 'регион',
+        'network-retries-exhausted': 'поток не загрузился', 'media-recovery-exhausted': 'декодирование',
+        'fatal-error': 'ошибка потока', unsupported: 'формат', 'stream-failed': 'поток прервался', 'frame-access': 'нет доступа'
     };
     const topKey = counts => Object.entries(counts || {}).sort((left, right) => right[1] - left[1])[0]?.[0] || null;
 

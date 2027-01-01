@@ -224,7 +224,8 @@ Each title opens in its own muted window. The run presses «Смотреть» w
 «Следующая» on a series, then every offered source, and a source counts as playing only when
 frames are decoded and time moves. It sets aside the title's last source, preference and
 positions and the local source-health counters before starting, so each title starts from the
-default order, and puts them back afterwards. A provider frame keeps its own position
+default order, and puts them back afterwards. Its failures stay out of «Диагностика»
+(`keepOutOfDiagnostics`): before 2026-12-31 they were stored there as the owner's own. A provider frame keeps its own position
 in that site's storage, out of the run's reach, so a title played in a frame may later resume
 on that frame where the test stopped. Keep the windows in view: Chrome loads no media for a hidden
 page that has played nothing yet, and such a source is reported as `window hidden`, which says

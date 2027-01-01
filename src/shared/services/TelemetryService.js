@@ -451,6 +451,8 @@
                 if (event && typeof event.message === 'string' && event.message) {
                     // Ignore generic cross-origin script errors with no useful info
                     if (event.message === 'Script error.' && !event.filename) return;
+                    // Not a failure: Chrome delivers the remaining sizes in the next frame.
+                    if (/^ResizeObserver loop /.test(event.message)) return;
                     recordRuntimeError({
                         message: event.message,
                         stack: event.error?.stack || '',

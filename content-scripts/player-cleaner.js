@@ -751,6 +751,9 @@
         playbackStartBuffered = end;
         reportPlaybackStartProgress();
     }, true);
+    // provider-ad-guard (MAIN world) sees the stream's bytes before the element has any.
+    // Allplay loads its first fragment while the element is still paused.
+    document.addEventListener('movie-extension-stream-loading', reportPlaybackStartProgress);
     // The picture the film really plays, for the host's choice of the best source for this
     // title (SourceQualityMemory): the content video's height after 20 s of plain watching
     // (adaptive players start low), and again whenever it plays higher. Numbers only.
@@ -1419,6 +1422,7 @@
 
     function setPermanentVideo(video) {
         bridgeProviderPlayStart(video);
+        if (permanentVideo !== video) window.PlayerMediaControls?.PlayerEvenVolume?.release(permanentVideo);
         permanentVideo = video || null;
         if (!roomSyncSubscriptionId) return;
         if (!permanentVideo) {
@@ -1655,7 +1659,7 @@
             refreshRememberSwitch();
         } else if (event.data?.type === 'PLAYER_LEVELS') {
             hostLevels = {
-                volume: event.data.volume, muted: event.data.muted === true,
+                volume: event.data.volume, muted: event.data.muted === true, evenVolume: event.data.evenVolume,
                 rate: event.data.rate, rateLocked: event.data.rateLocked === true
             };
             applyHostLevels();
@@ -1976,18 +1980,8 @@
         };
     }
 
-    function closeNightAudio(vid) {
-        const graph = vid?._mreNightAudio;
-        if (!graph) return;
-        try { graph.source?.disconnect?.(); } catch { /* ignore */ }
-        try { graph.compressor?.disconnect?.(); } catch { /* ignore */ }
-        try { graph.gain?.disconnect?.(); } catch { /* ignore */ }
-        try { graph.ctx?.close?.().catch?.(() => {}); } catch { /* ignore */ }
-        try { delete vid._mreNightAudio; } catch { vid._mreNightAudio = null; }
-    }
-
     function teardownActiveWrapper() {
-        closeNightAudio(permanentVideo);
+        window.PlayerMediaControls?.PlayerEvenVolume?.release(permanentVideo);
         window._iframeGhostPlayer?.destroy?.();
         window._iframeGhostPlayer = null;
         activePlaybackRetry?.cancel?.();
@@ -2764,10 +2758,12 @@
      */
     function findContentVideo() {
         // Venom has separate content and VAST/VPAID video containers. DOM order
-        // is not media identity: a pre-roll can be inserted before the movie.
+        // is not media identity: a pre-roll can be inserted before the movie. Allplay's
+        // adverts play in the element of its VAST library (rmp-vast); taken for a new
+        // source, one replaced the film, which then went on out of the page.
         const venomPlayer = document.querySelector('.player_1JR');
         const candidates = document.querySelectorAll(
-            'video:not(.native-player-wrapper video):not(.ghost-video):not([data-ghost="true"])'
+            'video:not(.native-player-wrapper video):not(.ghost-video):not([data-ghost="true"]):not(.rmp-ad-vast-video-player)'
         );
         return Array.from(candidates).find(video =>
             !venomPlayer || (venomPlayer.contains(video) && video.closest('.video_9Xh'))
@@ -4116,6 +4112,9 @@
                     color: #a1a1aa;
                     font-size: 11px;
                     line-height: 1.35;
+                }
+                .native-player-wrapper .player-settings-menu__pane > .player-subtitle-appearance__note {
+                    margin: 6px 10px;
                 }
                 .native-player-wrapper .player-subtitle-appearance__reset {
                     min-height: 34px;
@@ -6353,12 +6352,17 @@
             applyHostLevels = () => {
                 if (!hostLevels) return;
                 volumeController.follow(hostLevels);
+                void evenVolume.follow(hostLevels.evenVolume);
                 rateController.follow(hostLevels.rate);
             };
             listenerScope.addDisposer(() => {
                 applyHostLevels = () => {};
                 volumeController.destroy();
                 rateController.destroy();
+            });
+            const evenVolume = new window.PlayerMediaControls.PlayerEvenVolume({
+                getVideo: () => permanentVideo || video, storage: localStorage,
+                onChoice: enabled => tellHostLevels({ evenVolume: enabled })
             });
             const setVolumeSafe = (vol, isMuted) => volumeController.set(vol, isMuted);
 
@@ -6489,6 +6493,7 @@
                 ['loadedmetadata', 'playing'].forEach(kind => listenerScope.listen(videoEl, kind, () => {
                     if (isActiveVideo()) volumeController.enforce(videoEl);
                 }));
+                listenerScope.listen(videoEl, 'playing', () => { if (isActiveVideo()) void evenVolume.apply(); });
                 listenerScope.listen(videoEl, 'ratechange', () => {
                     if (isActiveVideo()) rateController.enforce(videoEl);
                 });
@@ -6862,119 +6867,22 @@
                 ]);
             };
 
-            const NIGHT_AUDIO_KEY = 'movieExtension_nightAudio';
-            const canUseNightAudio = () => {
-                if (typeof (window.AudioContext || window.webkitAudioContext) !== 'function') return false;
-                const vid = permanentVideo || video;
-                const src = String(vid?.currentSrc || vid?.src || '');
-                // YouTubeMediaElement is a source-less stand-in whose audio plays inside a cross-origin iframe.
-                if (!src || src.startsWith('blob:youtube/')) return false;
-                // Only attach Web Audio when CORS will not silence the media element:
-                // MSE/hls.js blob:, same-origin URLs, or CORS-enabled streams.
-                return src.startsWith('blob:') || src.startsWith(location.origin) || Boolean(vid?.crossOrigin);
-            };
-            const isNightAudioEnabled = () => {
-                try { return localStorage.getItem(NIGHT_AUDIO_KEY) === '1'; } catch { return false; }
-            };
-            const applyNightAudioToVideo = async (vid, enabled) => {
-                if (!vid || !canUseNightAudio()) return false;
-                try {
-                    let graph = vid._mreNightAudio;
-                    if (!graph) {
-                        if (!enabled) return true;
-                        if (vid._mreNightAudioPending) return false;
-                        vid._mreNightAudioPending = true;
-                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                        const ctx = new AudioCtx();
-                        try {
-                            // Never detach <video> into a suspended AudioContext (autoplay in cross-origin
-                            // iframes leaves ctx suspended and would permanently mute the film).
-                            if (ctx.state === 'suspended') {
-                                await Promise.race([
-                                    ctx.resume().catch(() => {}),
-                                    new Promise(resolve => setTimeout(resolve, 200))
-                                ]);
-                            }
-                            if (ctx.state !== 'running') {
-                                ctx.close().catch(() => {});
-                                return false;
-                            }
-                            if (!vid.isConnected || !isNightAudioEnabled()) {
-                                ctx.close().catch(() => {});
-                                return false;
-                            }
-                            const source = ctx.createMediaElementSource(vid);
-                            const compressor = ctx.createDynamicsCompressor();
-                            compressor.threshold.value = -26;
-                            compressor.knee.value = 18;
-                            compressor.ratio.value = 6;
-                            compressor.attack.value = 0.005;
-                            compressor.release.value = 0.25;
-                            const gain = ctx.createGain();
-                            gain.gain.value = 1.55;
-                            graph = { ctx, source, compressor, gain, mode: null };
-                            vid._mreNightAudio = graph;
-                        } finally {
-                            vid._mreNightAudioPending = false;
-                        }
-                    }
-                    const nextMode = enabled ? 'compressor' : 'bypass';
-                    if (graph.mode !== nextMode) {
-                        try { graph.source.disconnect(); } catch { /* ignore */ }
-                        try { graph.compressor.disconnect(); } catch { /* ignore */ }
-                        try { graph.gain.disconnect(); } catch { /* ignore */ }
-                        if (enabled) {
-                            graph.source.connect(graph.compressor);
-                            graph.compressor.connect(graph.gain);
-                            graph.gain.connect(graph.ctx.destination);
-                        } else {
-                            graph.source.connect(graph.ctx.destination);
-                        }
-                        graph.mode = nextMode;
-                    }
-                    if (graph.ctx.state === 'suspended') {
-                        Promise.resolve(graph.ctx.resume()).catch(() => {});
-                    }
-                    return true;
-                } catch (err) {
-                    console.warn('[PlayerCleaner] Night audio setup failed:', err);
-                    return false;
-                }
-            };
-            const setNightAudio = (enabled) => {
-                const next = Boolean(enabled);
-                try { localStorage.setItem(NIGHT_AUDIO_KEY, next ? '1' : '0'); } catch { /* ignore */ }
-                void applyNightAudioToVideo(permanentVideo || video, next);
-            };
-            const resumeOrArmNightAudio = () => {
-                const vid = permanentVideo || video;
-                if (!vid) return;
-                if (vid._mreNightAudio?.ctx?.state === 'suspended') {
-                    vid._mreNightAudio.ctx.resume().catch(() => {});
-                } else if (!vid._mreNightAudio && isNightAudioEnabled() && canUseNightAudio()) {
-                    void applyNightAudioToVideo(vid, true);
-                }
-            };
-            // Arm or resume Night Audio only after a real gesture (or when AudioContext can already run).
-            newContainer.addEventListener('pointerdown', resumeOrArmNightAudio, true);
-            newContainer.addEventListener('keydown', resumeOrArmNightAudio, true);
-            if (isNightAudioEnabled()) {
-                const initVid = permanentVideo || video;
-                if (initVid) {
-                    if (!initVid.paused && canUseNightAudio()) void applyNightAudioToVideo(initVid, true);
-                    else listenerScope.listen(initVid, 'playing', () => {
-                        if (isNightAudioEnabled() && canUseNightAudio()) void applyNightAudioToVideo(permanentVideo || video, true);
-                    }, { once: true });
-                }
-            }
+            // Chrome lets the sound start only after a press, and every episode may bring a new video.
+            const applyEvenVolume = () => { void evenVolume.apply(); };
+            newContainer.addEventListener('pointerdown', applyEvenVolume, true);
+            newContainer.addEventListener('keydown', applyEvenVolume, true);
+            applyEvenVolume();
 
-            const renderNightAudioView = () => {
-                const enabled = isNightAudioEnabled();
-                const refreshFn = () => refreshCurrentSettingsView(renderNightAudioView);
-                renderSubMenuView(pt('night_audio', 'Ночной звук'), [
-                    { label: pt('on', 'Вкл'), isActive: enabled, action: () => setNightAudio(true), refreshFn },
-                    { label: pt('off', 'Выкл'), isActive: !enabled, action: () => setNightAudio(false), refreshFn }
-                ]);
+            const renderEvenVolumeView = () => {
+                const refreshFn = () => refreshCurrentSettingsView(renderEvenVolumeView);
+                renderSubMenuView(pt('even_volume', 'Ровная громкость'), [true, false].map(on => ({
+                    label: on ? pt('on', 'Вкл') : pt('off', 'Выкл'), isActive: evenVolume.enabled === on,
+                    action: () => { void evenVolume.set(on); }, refreshFn
+                })));
+                const note = document.createElement('p');
+                note.className = 'player-subtitle-appearance__note';
+                note.textContent = pt('even_volume_note', 'Тихие голоса громче, взрывы и музыка тише. Удобно ночью.');
+                settingsPane.appendChild(note);
             };
 
             const appendSubtitleAppearanceItem = () => {
@@ -7676,8 +7584,8 @@
                 if (ambient) {
                     addSection('ambient', pt('ambient_light', 'Подсветка'), ambientStatusLabel(ambient), PLAYER_ICONS.sectionAmbient, renderAmbientView);
                 }
-                if (canUseNightAudio()) {
-                    addSection('nightAudio', pt('night_audio', 'Ночной звук'), isNightAudioEnabled() ? pt('on', 'Вкл') : pt('off', 'Выкл'), PLAYER_ICONS.volumeHigh, renderNightAudioView);
+                if (evenVolume.available) {
+                    addSection('evenVolume', pt('even_volume', 'Ровная громкость'), evenVolume.enabled ? pt('on', 'Вкл') : pt('off', 'Выкл'), PLAYER_ICONS.volumeHigh, renderEvenVolumeView);
                 }
                 refreshRememberSwitch();
                 // «Источник»: the film page's sources; choosing one asks the page to switch.
@@ -8606,7 +8514,6 @@
             showProviderCover();
         }
         if (permanentVideo && !document.contains(permanentVideo)) {
-            closeNightAudio(permanentVideo);
             setPermanentVideo(null);
             activeWrapper = null;
         }

@@ -93,7 +93,9 @@
   restarting the clock, `PLAYER_START`: a frame showing only a notice builds no video and never
   sends `PLAYER_READY`, so the start alone would leave it unwatched (paused while hidden, at
   least 15 s after a click in the frame; `PLAYER_START_PROGRESS`, an advert or the film
-  buffering while it tries to play, keeps 10 s left up to 120 s); a later start puts it back to
+  buffering while it tries to play, keeps 10 s left up to 120 s; the element is silent until its
+  first fragment is whole, so `provider-ad-guard.js` (`reportStreamLoading`) also reports that
+  fragment's bytes, else a slow connection loses every source); a later start puts it back to
   `ready`. The watch is keyed by `season:episode`: another episode in the same frame is
   confirmed afresh, and failing that the run moves on with the same episode. After a confirmed
   start the frame reports `PLAYER_PLAYBACK_FAILED` (`media-error`, `source-emptied` from the

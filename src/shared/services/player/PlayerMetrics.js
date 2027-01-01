@@ -15,6 +15,8 @@
         'stalled', 'playback-stalled', 'media-error', 'source-emptied', 'unavailable', 'error', 'provider-unavailable',
         'provider-empty-page', 'provider-content-not-found', 'provider-http-error', 'cdn-forbidden',
         'provider-unreachable', 'embed-missing', 'player-missing', 'hls-fatal', 'source-rejected',
+        // How a stream of the extension's own video ends (HlsPlaybackFactory, BaseParserService).
+        'network-retries-exhausted', 'media-recovery-exhausted', 'fatal-error', 'unsupported', 'stream-failed', 'frame-access',
         'explicit-alternative', 'unknown']);
     let queue = Promise.resolve();
     const own = (value, key) => {

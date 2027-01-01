@@ -94,15 +94,15 @@ const IDLE = { state: 'idle', full: true, inFront: true };
         assert.deepEqual(await replaced.controls(), { dock: true, browser: false }, 'with all of its controls');
         await replaced.page.close();
 
-        // «Ночной звук» is kept per provider site, and the film is still paused when our player mounts.
+        // «Ровная громкость» is kept at the provider's site too, and the film is still paused when our player mounts.
         const night = await openFrame(browser, ALLPLAY, { storage: { movieExtension_nightAudio: '1' } });
         await replaceVideo(night.frame);
         await night.frame.waitForFunction(() => document.querySelector('.native-player-wrapper video'), null, { timeout: 5000 });
-        assert.deepEqual(await night.controls(), { dock: true, browser: false }, 'night audio on a paused film does not stop the player half-built');
+        assert.deepEqual(await night.controls(), { dock: true, browser: false }, 'even volume on a paused film does not stop the player half-built');
         await night.page.close();
 
         const broken = await openFrame(browser, ALLPLAY, {
-            change: content => content.replace('const NIGHT_AUDIO_KEY =', "throw new Error('a failure while the player is built'); const NIGHT_AUDIO_KEY =")
+            change: content => content.replace('const applyEvenVolume =', "throw new Error('a failure while the player is built'); const applyEvenVolume =")
         });
         await replaceVideo(broken.frame);
         await broken.frame.waitForFunction(() => document.querySelector('.native-player-wrapper video'), null, { timeout: 5000 });

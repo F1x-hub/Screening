@@ -10,6 +10,7 @@ const ALLOWED_SIZES = new Set([
   "w500",
   "w780",
   "w1280",
+  "h632",
   "original",
 ]);
 const PATH_PATTERN = /^\/([a-z0-9]+)\/([A-Za-z0-9_-]{4,128}\.(?:jpg|jpeg|png|webp))$/i;

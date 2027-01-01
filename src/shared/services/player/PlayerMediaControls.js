@@ -341,5 +341,137 @@
             return false;
         }
     });
-    global.PlayerMediaControls = Object.freeze({ PlayerVolumeController, PlayerRateController, SavedVolume, SubtitleAppearance, Timeline });
+    /**
+     * «Ровная громкость»: quiet voices louder, explosions and music quieter. Voices are mixed into
+     * the middle of the picture, so the middle is levelled up and the sides come after it, quieter.
+     * Chrome hands Web Audio the sound after the element's volume; levelled as it comes, a film
+     * played at 10% would only get louder. So the volume is undone before the levelling and put
+     * back after it.
+     */
+    const EVEN_VOLUME_KEY = 'movieExtension_nightAudio'; // «Ночной звук» before 1.8.5: the choice stays.
+    const evenVolumeGraphs = new WeakMap();
+
+    function buildEvenVolume(ctx, source) {
+        const gain = (value, options) => new GainNode(ctx, { gain: value, ...options });
+        const compressor = options => new DynamicsCompressorNode(ctx, options);
+        const input = gain(1);
+        const output = gain(1);
+        source.connect(input);
+
+        // Middle and sides of the stereo picture; 5.1 is folded down first.
+        const stereo = new ChannelSplitterNode(ctx, { numberOfOutputs: 2 });
+        input.connect(gain(1, { channelCount: 2, channelCountMode: 'explicit' })).connect(stereo);
+        const middle = gain(.5);
+        const sides = gain(.5);
+        stereo.connect(middle, 0);
+        stereo.connect(middle, 1);
+        stereo.connect(sides, 0);
+        stereo.connect(gain(-1), 1).connect(sides);
+        // The voice channel of 5.1 once more; silent in stereo.
+        const surround = new ChannelSplitterNode(ctx, { numberOfOutputs: 6 });
+        input.connect(surround);
+        surround.connect(gain(.6), 2).connect(middle);
+
+        const level = { threshold: -32, knee: 14, ratio: 8, attack: .006, release: .8 };
+        const voices = gain(.7);
+        middle.connect(new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 170, gain: -9 }))
+            .connect(new BiquadFilterNode(ctx, { type: 'peaking', frequency: 2600, Q: .7, gain: 2 }))
+            .connect(compressor(level))
+            .connect(voices);
+        const around = gain(.18);
+        sides.connect(compressor(level)).connect(around);
+
+        const picture = new ChannelMergerNode(ctx, { numberOfInputs: 2 });
+        for (const channel of [0, 1]) voices.connect(picture, 0, channel);
+        around.connect(picture, 0, 0);
+        around.connect(gain(-1)).connect(picture, 0, 1);
+        picture.connect(compressor({ threshold: -8, knee: 0, ratio: 20, attack: .002, release: .12 })).connect(output);
+        return { input, output };
+    }
+
+    class PlayerEvenVolume {
+        constructor({ getVideo, storage, onChoice = () => {} }) {
+            this.getVideo = getVideo; this.storage = storage; this.onChoice = onChoice;
+            this.enabled = PlayerEvenVolume.read(storage) === true;
+        }
+        /** The kept choice; null when there was none. */
+        static read(storage) {
+            try { return { 1: true, 0: false }[storage.getItem(EVEN_VOLUME_KEY)] ?? null; } catch { return null; }
+        }
+        static write(storage, enabled) {
+            try { storage.setItem(EVEN_VOLUME_KEY, enabled ? '1' : '0'); } catch { /* Works until the page closes. */ }
+        }
+        set(enabled) {
+            this.onChoice(enabled);
+            return this.follow(enabled);
+        }
+        /** The page's word, one for every source; without one it takes the choice this source kept. */
+        follow(enabled) {
+            if (typeof enabled !== 'boolean') {
+                if (this.enabled) this.onChoice(true);
+                return undefined;
+            }
+            this.enabled = enabled;
+            PlayerEvenVolume.write(this.storage, enabled);
+            return this.apply();
+        }
+        /** Web Audio silences a stream of another site without CORS; YouTube's stand-in has no sound of its own. */
+        get available() {
+            const video = this.getVideo();
+            const src = String(video?.currentSrc || video?.src || '');
+            if (typeof global.AudioContext !== 'function' || !src || src.startsWith('blob:youtube/')) return false;
+            return src.startsWith('blob:') || src.startsWith(global.location.origin) || Boolean(video.crossOrigin);
+        }
+        /** Brings the current video in line with the choice; safe to call at any time. */
+        async apply() {
+            const video = this.getVideo();
+            const known = evenVolumeGraphs.get(video);
+            if (known) {
+                // Once taken, an element sounds only through its context: it runs with the switch off too.
+                if (known.ctx?.state === 'suspended') known.ctx.resume().catch(() => {});
+                known.route?.(this.enabled);
+                return;
+            }
+            if (!video || video.paused || !this.enabled || !this.available) return;
+            const graph = {};
+            evenVolumeGraphs.set(video, graph);
+            const ctx = new AudioContext();
+            try {
+                // A context that may not start yet would silence the film for good.
+                if (ctx.state !== 'running') {
+                    await Promise.race([ctx.resume(), new Promise(resolve => { setTimeout(resolve, 200); })]);
+                }
+                if (ctx.state !== 'running' || !this.enabled || this.getVideo() !== video) throw new Error('NOT_NOW');
+                const source = ctx.createMediaElementSource(video);
+                const levelled = new GainNode(ctx, { gain: 0 });
+                const plain = new GainNode(ctx, { gain: 1 });
+                source.connect(plain).connect(ctx.destination);
+                graph.ctx = ctx;
+                graph.route = on => {
+                    levelled.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, .03);
+                    plain.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, .03);
+                };
+                const { input, output } = buildEvenVolume(ctx, source);
+                output.connect(levelled).connect(ctx.destination);
+                const followVolume = () => {
+                    if (video.muted || !video.volume) return;
+                    input.gain.setTargetAtTime(1 / video.volume, ctx.currentTime, .01);
+                    output.gain.setTargetAtTime(video.volume, ctx.currentTime, .01);
+                };
+                video.addEventListener('volumechange', followVolume);
+                followVolume();
+                graph.route(true);
+            } catch (error) {
+                if (!graph.ctx) {
+                    evenVolumeGraphs.delete(video);
+                    ctx.close().catch(() => {});
+                }
+                if (error?.message !== 'NOT_NOW') console.warn('[PlayerEvenVolume] Not applied:', error);
+            }
+        }
+        /** The player let this video go. It may be taken again, so its context sleeps and is not closed. */
+        static release(video) { evenVolumeGraphs.get(video)?.ctx?.suspend().catch(() => {}); }
+    }
+
+    global.PlayerMediaControls = Object.freeze({ PlayerEvenVolume, buildEvenVolume, PlayerVolumeController, PlayerRateController, SavedVolume, SubtitleAppearance, Timeline });
 })(typeof window !== 'undefined' ? window : globalThis);

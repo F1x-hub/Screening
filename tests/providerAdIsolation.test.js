@@ -90,6 +90,35 @@ assert.equal(new URL(createProvider([], 'https://api.variyt.ws/embed/kp/472329',
 ).location.href).searchParams.get('santabarbaranoads'), '1',
     'support extension referrers when ancestorOrigins is unavailable');
 
+// Allplay's page parses its player's settings from a string; the player reads `ads.enabled`.
+function allplaySettings(href, ancestors = []) {
+    const context = vm.createContext({
+        location: { href, hostname: new URL(href).hostname, ancestorOrigins: ancestors },
+        document: { referrer: '', addEventListener() {} },
+        URL, URLSearchParams, setTimeout, clearTimeout, console
+    });
+    vm.runInContext('window = this; self = {}; top = {}; var nativeParse = JSON.parse;', context);
+    vm.runInContext(guard, context);
+    vm.runInContext(`
+        var saved = JSON.parse('{"quality":720}');
+        var config = JSON.parse('{"ads":{"enabled":true,"preroll":"jsf:rotateP"},"settings":["quality"]}');
+    `, context);
+    return context;
+}
+for (const host of ['theatre.stravers.live', 'harald-as.stloadi.live', 'akafist-as.allarknow.online']) {
+    const allplay = allplaySettings(`https://${host}/?token=x&santabarbaranoads=1`);
+    assert.equal(allplay.config.ads.enabled, false, `${host} must start its player without adverts`);
+    assert.equal(allplay.config.ads.preroll, 'jsf:rotateP', 'the other settings stay as they are');
+    assert.deepEqual([...allplay.config.settings], ['quality']);
+    assert.equal(allplay.saved.quality, 720);
+    assert.equal(vm.runInContext('JSON.parse === nativeParse', allplay), true,
+        'JSON.parse is the page\'s own again once the settings are read');
+}
+assert.equal(allplaySettings('https://theatre.stravers.live/?token=x', ['https://ex-fs.net']).config.ads.enabled, true,
+    'an ordinary website embed keeps its adverts');
+assert.equal(allplaySettings('https://api.variyt.ws/embed/kp/1?santabarbaranoads=1').config.ads.enabled, true,
+    'only Allplay frames are watched for these settings');
+
 const cleaner = ['PlayerSettingsMenu', 'PlayerMediaControls', 'PlayerGhostPreview'].map(name => fs.readFileSync(new URL('../src/shared/services/player/' + name + '.js', import.meta.url), 'utf8')).join(String.fromCharCode(10)) + String.fromCharCode(10) + fs.readFileSync(new URL('../content-scripts/player-cleaner.js', import.meta.url), 'utf8');
 const dom = new JSDOM('<body></body>', { url: 'https://api.variyt.ws/embed/kp/1134493' });
 const { window } = dom;
@@ -169,6 +198,18 @@ assert.equal(window.document.querySelector('.native-player-wrapper video'), next
 delayed.src = 'blob:https://api.variyt.ws/next';
 onMutation([{ type: 'attributes', target: delayed, attributeName: 'src' }]);
 assert.equal(window.document.querySelector('.native-player-wrapper video'), delayed);
+
+delayed.pause = () => {};
+delayed.load = () => {};
+window.document.querySelector('.player_1JR').remove();
+const allplayAds = window.document.createElement('div');
+allplayAds.className = 'rmp-ad-container';
+allplayAds.innerHTML = '<video class="rmp-ad-vast-video-player" src="https://ads.example/advert.mp4"></video>';
+window.document.getElementById('player').append(allplayAds);
+onMutation([{ type: 'childList', target: window.document.getElementById('player'), addedNodes: [allplayAds] }]);
+assert.equal(window.document.querySelector('.native-player-wrapper video'), delayed,
+    'an Allplay advert must not take the place of the film');
+assert.equal(delayed.getAttribute('src'), 'blob:https://api.variyt.ws/next');
 dom.window.close();
 
 const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));

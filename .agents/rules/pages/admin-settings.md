@@ -39,7 +39,8 @@
 - «Диагностика» shows `clientDiagnostics`, written only by `TelemetryService.js`. The rules check every
   field of every event and stop at 1000 expressions, so a report holds three events
   (`EVENTS_PER_REPORT`); a longer list of fields needs a new measurement. A report refused with
-  `permission-denied` is dropped, any other failure puts its events back.
+  `permission-denied` is dropped, any other failure puts its events back. «ResizeObserver loop» is not
+  recorded: Chrome only delivers those sizes a frame later.
 - Admin look: the section menu, buttons, fields, switches, segments, tags and panels are the shared
   classes; `admin.css` only lays them out. A state is `.tag--success`, `--warning` or `--danger`;
   `data-tone` is left for the menu counters and the overview's attention list. Classes such as `btn-resolve` or `identity-task-find` next to `.btn` are hooks for the code

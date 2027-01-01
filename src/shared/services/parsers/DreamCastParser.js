@@ -251,13 +251,14 @@ class DreamCastParser extends BaseParserService {
         if (!isCurrent()) return false;
 
         const factory = typeof window !== 'undefined' ? window.HlsPlaybackFactory : null;
-        const fail = reason => this._handleStreamFailure({
+        const fail = (reason, data) => this._handleStreamFailure({
             container,
             video,
             failedSource: state.mountSources[0],
             sources: state.mountSources,
             options: state.mountOptions,
-            reason
+            reason,
+            data
         });
 
         const hls = factory?.create(video, url, {
@@ -268,7 +269,7 @@ class DreamCastParser extends BaseParserService {
                 video._movieExtensionHls = instance;
                 container._hlsInstance = instance;
             },
-            onFatal: ({ reason }) => isCurrent() && fail(reason)
+            onFatal: ({ reason, data }) => isCurrent() && fail(reason, data)
         });
         if (!hls || !isCurrent()) {
             if (!hls && isCurrent()) fail('unsupported');

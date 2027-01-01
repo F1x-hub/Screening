@@ -671,7 +671,12 @@
             this.populateSourceSelector?.();
             return this.handleWatchClick({ keepSelection: true });
         },
-        observePlayerMetrics(state, { requestId, parserId = null, reason = state } = {}) {
+        /** What is known of a failed source for the diagnostics; with no address given, its frame's. */
+        sourceFailureFacts(failure = {}) {
+            const url = failure.url || this.elements?.videoContainer?.querySelector?.('iframe')?.src;
+            return global.PlayerDiagnostics?.failureFacts?.({ ...failure, url }) || {};
+        },
+        observePlayerMetrics(state, { requestId, parserId = null, reason = state, facts = {} } = {}) {
             const attempt = this.playerMetricsAttempt;
             if (!attempt || attempt.requestId !== requestId || !this.isSourceSwitchRequestCurrent(requestId)) return;
             const providerId = parserId || attempt.providerId;
@@ -702,7 +707,7 @@
             attempt.complete = true;
             const started = ['ready', 'confirmed'].includes(state);
             if (started) this.rememberStartedWatchSource(attempt);
-            void global.PlayerMetrics?.record(started ? 'resolveOk' : 'resolveFail', { providerId, reason });
+            void global.PlayerMetrics?.record(started ? 'resolveOk' : 'resolveFail', { ...facts, providerId, reason });
             // A frame's start is timed from the source request to its own report, so it is
             // approximate; it still sets this provider's start limit (getPlaybackConfirmLimit).
             const now = globalThis.performance?.now?.() ?? Date.now();
@@ -746,7 +751,7 @@
             });
             return result.recovered;
         },
-        async handleWatchSourceFailure(value, requestId, reason = 'error') {
+        async handleWatchSourceFailure(value, requestId, reason = 'error', facts = {}) {
             const run = this.watchSourceRun;
             const movieId = String(this.selectedMovie?.kinopoiskId ?? '');
             // A timeout may just be a slow source: give it a grace period, then move
@@ -765,11 +770,11 @@
             // A source that fails while the run is still switching to it (a renderer that
             // reports while it mounts) is handled once the switch has settled.
             if (run.switching) {
-                run.pendingFailure = { value, requestId, reason };
+                run.pendingFailure = { value, requestId, reason, facts };
                 return false;
             }
             run.switching = true;
-            let failed = { value, requestId, reason };
+            let failed = { value, requestId, reason, facts };
             try {
                 for (;;) {
                     run.failed.add(failed.requestId);
@@ -787,7 +792,7 @@
                     }
                     this.notifySourceSwitch(failed.value, next, run.attempted.size + 1, ordered.length, failed.reason);
                     if (!this.lacksEpisode(failed.value)) void global.PlayerMetrics?.record('fallback',
-                        { providerId: global.PlayerDiagnostics?.safeSourceId(failed.value) || 'unknown', reason: failed.reason });
+                        { ...failed.facts, providerId: global.PlayerDiagnostics?.safeSourceId(failed.value) || 'unknown', reason: failed.reason });
                     this.showWatchSourceSwitching(next);
                     run.pendingFailure = null;
                     const changed = await this.changeVideoSource(next);
@@ -862,8 +867,9 @@
                 if (!current || current.dataset?.sourceState !== 'unavailable') return;
                 if (!this.isSourceSwitchRequestCurrent?.(requestId) || this.activeSourceValue !== value) return;
                 // A frame that never loaded is a failed start for its health too.
-                this.observePlayerMetrics?.('unavailable', { requestId, reason: 'stalled' });
-                void this.handleWatchSourceFailure(value, requestId, 'stalled');
+                const facts = this.sourceFailureFacts();
+                this.observePlayerMetrics?.('unavailable', { requestId, reason: 'stalled', facts });
+                void this.handleWatchSourceFailure(value, requestId, 'stalled', facts);
             }, TIMEOUT_FALLBACK_GRACE_MS);
         },
         /** A new run without the sources that already failed, or lack the episode, in this page session. */
