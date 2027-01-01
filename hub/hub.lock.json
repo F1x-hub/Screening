@@ -2,28 +2,28 @@
   "schemaVersion": 1,
   "hubId": "extension-hub",
   "keyId": "hub-1",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "protocolVersion": 2,
-  "publishedAt": "2026-12-13T23:29:09.456Z",
+  "publishedAt": "2026-12-31T23:49:14.076Z",
   "files": {
     "ExtensionHubSetup.exe": {
-      "sha256": "7b9be1db56e521c907ac809902c0bedb5a62b387dc687010bc3ec1b75d69a67c",
-      "size": 52095269
+      "sha256": "75e1876773693ce984fbe20505dd38a47f3ab53b29d1203fda1cf6276a35871d",
+      "size": 52098138
     },
     "hub-client.mjs": {
-      "sha256": "287a18bb128371fec7c58d1a2260e2b9ad367b5c891976957f6ea23c754e0684",
+      "sha256": "e8f5d4865f2274d6eb0ec787a88f3d42c5da5faa8548b909c1d98cebe233d253",
       "size": 64545
     },
     "hub-client.js": {
-      "sha256": "b74ce1f05c5c19de2d13dd18afc369fadcaa0e0b087515a2fb9bcbd922824b09",
+      "sha256": "f0278a238a6452143223706487e7277b66ac57dea21613a448917e648c0bd036",
       "size": 68570
     },
     "hub-client.d.mts": {
-      "sha256": "f076a23d0c3fa7665de403127d634ac37eb6ad66e8e73a6a1a409107cffbeeb3",
+      "sha256": "497448fd4192e96dee9e3e3379cbf54b4b80953107492c67769d03ee32b4d0c2",
       "size": 14438
     },
     "hub-client.d.ts": {
-      "sha256": "f076a23d0c3fa7665de403127d634ac37eb6ad66e8e73a6a1a409107cffbeeb3",
+      "sha256": "497448fd4192e96dee9e3e3379cbf54b4b80953107492c67769d03ee32b4d0c2",
       "size": 14438
     }
   }

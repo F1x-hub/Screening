@@ -1,4 +1,4 @@
-/* Extension Hub client 2.1.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.1.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 "use strict";
 var ExtensionHubClient = (() => {
   var __defProp = Object.defineProperty;
@@ -296,7 +296,7 @@ var ExtensionHubClient = (() => {
   }
 
   // src/client.ts
-  var CLIENT_VERSION = true ? "2.1.0" : "dev";
+  var CLIENT_VERSION = true ? "2.1.1" : "dev";
   var MESSAGE_TYPE = "extension-hub";
   var CHECK_ALARM = "extension-hub:check";
   var RETRY_ALARM = "extension-hub:retry";
