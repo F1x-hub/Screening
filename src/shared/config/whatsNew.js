@@ -1,5 +1,13 @@
 export const whatsNew = [
     {
+        id: '1.8.5', version: '1.8.5', date: '2027-01-01',
+        highlights: [
+            { id: 'even-volume', title: { ru: 'Ровная громкость', en: 'Even volume' }, text: { ru: 'Так теперь называется «Ночной звук», и он наконец помогает: тихие голоса громче, взрывы и музыка тише, на любой громкости. Включается в настройках плеера и остаётся включённым на следующих сериях.', en: 'This is the new name of Night audio, and it now helps: quiet voices get louder, explosions and music quieter, at any volume. Switch it on in the player settings, and it stays on for the next episodes.' } },
+            { id: 'alloha-no-adverts', title: { ru: 'Alloha без рекламных пауз', en: 'Alloha without advert pauses' }, text: { ru: 'На Alloha, KinoGo и Ex-FS фильм замирал секунд на двадцать: в это время шла невидимая реклама. Теперь она не запускается.', en: 'On Alloha, KinoGo and Ex-FS the film stood still for about twenty seconds while an advert ran out of sight. It no longer starts.' } },
+            { id: 'slow-connection', title: { ru: 'Медленный интернет не помеха', en: 'Patience with a slow connection' }, text: { ru: 'Плеер ждёт, пока видео загружается, до двух минут. Раньше он бросал источник примерно через 15 секунд, даже если фильм уже был в пути.', en: 'The player waits up to two minutes while the video keeps loading. It used to give a source up after about 15 seconds, even with the film on its way.' } }
+        ]
+    },
+    {
         id: '1.8.4', version: '1.8.4', date: '2026-12-29',
         highlights: [
             { id: 'news-issue', title: { ru: 'Новости выпуском дня', en: 'News as an issue of the day' }, text: { ru: 'Сверху главная новость, под ней истории о фильмах, трейлеры, даты выхода и аниме. Новость открывается посередине окна, стрелки листают дальше. Вся лента по дням осталась на вкладке «Лента».', en: 'The main news stands on top, with stories about films, trailers, release dates and anime below. News opens in the middle of the window, and the arrows go on to the next one. The full feed by day is still there, in the Feed view.' } },

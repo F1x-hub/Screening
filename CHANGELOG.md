@@ -5,6 +5,33 @@ The extension manifest is the source of truth for the Chrome build version; `pac
 keeps npm-compatible three-component semver metadata.
 
 <details>
+<summary><strong>1.8.5</strong> — «Ровная громкость», Alloha without its adverts, patience with a slow connection and an installation guide</summary>
+
+### Fixes
+
+- The photo viewer shows every photo where TMDB does not open. The way round through the project's proxy worked for the first photo only; the ones after it stayed empty. Once TMDB is known to be out of reach, the viewer asks the proxy at once.
+- Portraits of people come through the same proxy: their size (`h632`) was missing from its list. This also needs the `tmdbImageProxy` function deployed.
+- The New Year sign on Home takes its new height in the next frame after the window's width changes, so Chrome no longer reports «ResizeObserver loop».
+- «Ночной звук» in the player is now «Ровная громкость» and does what it is for: quiet voices get louder, explosions and music quieter. The choice made before is kept.
+  - It works the same at any volume. The old one levelled the sound after the volume of the player, so at a low volume, the usual one at night, it evened nothing out and only made loud scenes louder.
+  - It stays on when the next episode opens and when the source changes; before, the sound went back to normal until the first click, and every source had a switch of its own.
+- Alloha's player, which KinoGo and Ex-FS use too, no longer plays its adverts inside the extension. Without an ad blocker they ran out of sight while the film stood still for about 20 seconds, once soon after the start and again further on, and one that loaded before the film took its place: the player then said that the source does not give the video.
+- A slow connection no longer loses a source that is still loading. The player gave Alloha, KinoGo, Ex-FS and Collaps up after about 15 seconds, although the first part of the video was on its way; now it waits while the video keeps arriving, up to two minutes.
+- «Диагностика» in the admin panel says more about video sources and holds less noise:
+  - A source that failed comes with the HTTP status, the site and the error's own words, where they are known. Addresses and keys are never sent.
+  - A stream that broke off has its real reason; six of them were written down as «неизвестно».
+  - Chrome's harmless «ResizeObserver loop» notes are no longer collected.
+  - Failures met by `npm run test:live:player` are no longer stored as a viewer's.
+- `npm run test:live:player` makes sure the source it picked is the one that plays. A press that missed the list, or the last frames of the source before, used to give a false result.
+- The updater is Extension Hub 2.1.1. The folder for the extension can be chosen before the installation: any place will do, the hub makes a `MovieList` folder there and shows the path. A folder with other files used to be refused with «В папке нет manifest.json».
+
+### Docs
+
+- A new guide shows the installation step by step in plain Russian, with a picture for each step ([docs/install](docs/install/README.md)). It covers the blue Windows warning, choosing your own folder before the installation, the folder window and what to do when a step fails, including the missing manifest message of Chrome and of the updater, and is linked at the top of the README.
+
+</details>
+
+<details>
 <summary><strong>1.8.4</strong> — news as an issue of the day, «Прокат» on worldwide grosses and a volume that stays as it was set</summary>
 
 ### Features

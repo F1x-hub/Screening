@@ -11,12 +11,14 @@ the extension follow the language chosen in its settings.
 
 <p>
   <img src="https://img.shields.io/badge/MANIFEST-V3-1687c9?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/VERSION-1.8.4-69b500?style=flat-square" alt="Version 1.8.4">
+  <img src="https://img.shields.io/badge/VERSION-1.8.5-69b500?style=flat-square" alt="Version 1.8.5">
   <img src="https://img.shields.io/badge/JAVASCRIPT-ES6%2B-f0d000?style=flat-square&logo=javascript&logoColor=111827" alt="JavaScript ES6+">
   <img src="https://img.shields.io/badge/VANILLA-ES6%2B-e2c400?style=flat-square" alt="Vanilla ES6+">
   <img src="https://img.shields.io/badge/AUTHOR-FIX-f47721?style=flat-square" alt="Author Fix">
   <img src="https://img.shields.io/badge/LICENSE-MIT-9299a1?style=flat-square" alt="MIT License">
 </p>
+
+### [Как установить: простая инструкция с картинками](docs/install/README.md)
 
 The extension combines Kinopoisk and TMDB metadata, community ratings, personal
 lists, provider-aware playback, and Firebase synchronization in one interface.
@@ -171,11 +173,16 @@ the extension starts it in the background only when it needs to update something
 
 ### First installation
 
+The same steps for users, in Russian and with a picture for each: [docs/install](docs/install/README.md).
+
 1. Download [`ExtensionHubSetup.exe`](https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe)
    from the [latest hub release](https://github.com/F1x-hub/ExtensionHub/releases/latest) and run it.
 2. In the MovieList block click **Установить**. The hub downloads the latest signed
    extension, checks its signature, size and SHA-256 hash, installs it (by default into
    `%LOCALAPPDATA%\MovieList\Extension`) and registers automatic updates.
+   To keep it elsewhere, first click **Выбрать другую папку…**: since hub 2.1.1
+   any place will do, the hub makes a `MovieList` folder there, shows its path and
+   waits for **Установить**.
    **Подключить эту папку…** connects an existing unpacked folder instead.
 3. Chrome does not let programs add unpacked extensions, so one manual step remains:
    click **Открыть chrome://extensions**, enable **Developer mode**, choose
