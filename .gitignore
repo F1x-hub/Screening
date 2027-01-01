@@ -71,6 +71,8 @@ update-signing-private.pem
 # Documentation (except README.md)
 *.md
 !README.md
+!README.ru.md
+!README.en.md
 !CHANGELOG.md
 !AGENT.md
 !.agents/rules/**

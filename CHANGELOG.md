@@ -4,6 +4,15 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Docs
+
+- The project page and the installation guide are in two languages, with «English | Русский» links at the top of each. [README.ru.md](README.ru.md) covers the features, installation, updates and data; the developer sections stay in the English README. The English guide ([docs/install/README.en.md](docs/install/README.en.md)) has its own pictures and explains the Russian buttons of Extension Hub.
+
+</details>
+
 <details>
 <summary><strong>1.8.5</strong> — «Ровная громкость», Alloha without its adverts, patience with a slow connection and an installation guide</summary>
 

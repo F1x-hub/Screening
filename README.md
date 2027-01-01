@@ -1,8 +1,10 @@
 <div align="center">
 
-# Сеанс
+**English** | [Русский](README.ru.md)
 
-**Screening** in the English interface. A Chrome extension for a circle of friends
+# Screening
+
+**Сеанс** in the Russian interface. A Chrome extension for a circle of friends
 who discover, rate and watch movies, series, cartoons and anime together: shared
 ratings and reviews, a live channel, movie marathons and a built-in player.
 
@@ -18,7 +20,7 @@ the extension follow the language chosen in its settings.
   <img src="https://img.shields.io/badge/LICENSE-MIT-9299a1?style=flat-square" alt="MIT License">
 </p>
 
-### [Как установить: простая инструкция с картинками](docs/install/README.md)
+### [How to install: a simple guide with pictures](docs/install/README.en.md)
 
 The extension combines Kinopoisk and TMDB metadata, community ratings, personal
 lists, provider-aware playback, and Firebase synchronization in one interface.
@@ -173,7 +175,7 @@ the extension starts it in the background only when it needs to update something
 
 ### First installation
 
-The same steps for users, in Russian and with a picture for each: [docs/install](docs/install/README.md).
+The same steps for users, with a picture for each: [in English](docs/install/README.en.md), [in Russian](docs/install/README.md).
 
 1. Download [`ExtensionHubSetup.exe`](https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe)
    from the [latest hub release](https://github.com/F1x-hub/ExtensionHub/releases/latest) and run it.
