@@ -1,27 +1,21 @@
 import { i18n } from '../i18n/I18n.js';
-import { HUB_DOWNLOAD_URL, HUB_STATE_KEY, hubPromptReason as reasonOf, ownState } from '../services/HubUpdateView.js';
+import { HUB_STATE_KEY, hubDownload, hubPromptReason, ownState } from '../services/HubUpdateView.js';
 
-// Offers Extension Hub on full extension pages when the Windows host is
-// missing or too old to update itself. The Extension Hub client in the service
+// Offers Extension Hub on full extension pages when it is missing or too old to
+// update itself. The Extension Hub client in the service
 // worker records the host state; this prompt only reads it and never starts the host.
 const STATE_KEY = HUB_STATE_KEY;
 const PROMPT_KEY = 'hubPromptV1';
-const SETUP_URL = HUB_DOWNLOAD_URL;
 const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 const AFTER_DOWNLOAD_SNOOZE_MS = 24 * 60 * 60 * 1000;
 const excluded = /\/(?:admin|options|update|offscreen|popup)\//;
 
-export function hubPromptReason(state, platform) {
-    return reasonOf(state, platform);
-}
-
 export class HubPrompt {
-    constructor({ document = globalThis.document, chrome = globalThis.chrome, locale = i18n,
-        platform = globalThis.navigator?.userAgentData?.platform || globalThis.navigator?.platform, now = () => Date.now() } = {}) {
+    constructor({ document = globalThis.document, chrome = globalThis.chrome, locale = i18n, now = () => Date.now() } = {}) {
         this.document = document;
         this.chrome = chrome;
         this.locale = locale;
-        this.platform = platform;
+        this.download = null;
         this.now = now;
         this.root = null;
         this.onStorageChanged = (changes, area) => {
@@ -43,12 +37,13 @@ export class HubPrompt {
     async evaluate() {
         let stored;
         try {
+            this.download ||= hubDownload(await this.chrome.runtime.getPlatformInfo());
             stored = await this.chrome.storage.local.get([STATE_KEY, PROMPT_KEY]);
         } catch {
             return;
         }
-        const version = this.chrome.runtime?.getManifest?.()?.version;
-        const reason = hubPromptReason(ownState(stored[STATE_KEY], version), this.platform);
+        const version = this.chrome.runtime.getManifest?.()?.version;
+        const reason = hubPromptReason(ownState(stored[STATE_KEY], version), this.download.system);
         const dismissed = stored[PROMPT_KEY];
         const snoozed = dismissed?.reason === reason && Number(dismissed.until) > this.now();
         if (!reason || snoozed) {
@@ -60,7 +55,7 @@ export class HubPrompt {
     }
 
     text(key) {
-        const value = this.locale.get?.(`hub_prompt.${key}`);
+        const value = this.locale.get?.(key);
         return typeof value === 'string' ? value : key;
     }
 
@@ -76,29 +71,29 @@ export class HubPrompt {
         const title = document.createElement('h2');
         title.className = 'hub-prompt__title';
         title.id = 'hubPromptTitle';
-        title.textContent = this.text(`${reason}_title`);
+        title.textContent = this.text(`hub_prompt.${reason}_title`);
         const body = document.createElement('p');
         body.className = 'hub-prompt__text';
-        body.textContent = this.text(`${reason}_text`);
+        body.textContent = this.text(`hub_prompt.${reason}_text`);
 
         const actions = document.createElement('div');
         actions.className = 'hub-prompt__actions';
         const download = document.createElement('a');
         download.className = 'btn btn-primary hub-prompt__download';
-        download.href = SETUP_URL;
+        download.href = this.download.url;
         download.rel = 'noopener';
-        download.textContent = this.text('download');
+        download.textContent = this.text('hub_prompt.download');
         download.addEventListener('click', () => {
-            body.textContent = this.text('after_download');
+            body.textContent = this.text(this.download.then.key);
             download.remove();
-            later.textContent = this.text('close');
+            later.textContent = this.text('hub_prompt.close');
             this.keepOpen = true;
             void this.snooze(reason, AFTER_DOWNLOAD_SNOOZE_MS, false);
         });
         const later = document.createElement('button');
         later.type = 'button';
         later.className = 'btn btn-secondary hub-prompt__later';
-        later.textContent = this.text('later');
+        later.textContent = this.text('hub_prompt.later');
         later.addEventListener('click', () => {
             if (this.keepOpen) this.remove();
             else void this.snooze(reason, SNOOZE_MS, true);

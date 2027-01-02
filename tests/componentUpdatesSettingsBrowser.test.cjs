@@ -124,6 +124,29 @@ async function verifyHubMissing(browser) {
     await page.close();
 }
 
+/** The same page on a Mac: its own file of the hub, and no media player, which exists for Windows only. */
+async function verifyMac(browser) {
+    const missing = hubState({ components: {} });
+    missing.hub = { status: 'missing', version: null, latestVersion: null, updateAvailable: false, requiredVersion: null, feedError: null, update: null };
+    for (const [language, open] of [['ru', /«Всё равно открыть»/], ['en', /“Open Anyway”/]]) {
+        const { page, errors } = await mount(browser, { hub: missing, activePane: 'updates', language, mac: true });
+        await page.evaluate(() => {
+            fixture.opened = [];
+            chrome.tabs = { create: ({ url }) => fixture.opened.push(url) };
+        });
+        await page.locator('#extensionUpdateSetupBtn').click();
+        assert.match((await page.evaluate(() => fixture.opened))[0], /\/ExtensionHub-mac-arm64\.zip$/);
+        assert.match(await page.locator('#extensionUpdateInstallStatus').textContent(), open, 'says what macOS asks at the first start');
+        assert.match(await card(page, 'updater').locator('[data-component-setup]').getAttribute('href'), /\/ExtensionHub-mac-arm64\.zip$/);
+        assert.equal(await card(page, 'mediaPlayerSuite').count(), 0);
+        assert.equal(await page.locator('.sidebar-link[data-target="mediaplayer"]').count(), 0);
+        assert.equal(await page.locator('#componentUpdatesTitle').textContent(), 'Extension Hub');
+        await page.screenshot({ path: path.join(output, `mac-${language}.png`), fullPage: true });
+        assert.deepEqual(errors, []);
+        await page.close();
+    }
+}
+
 async function verifyPlayerStates(browser) {
     {
         const absent = hubState();
@@ -301,7 +324,8 @@ async function verifyRealClient() {
         fs.writeFileSync(path.join(fixture, 'manifest.json'), JSON.stringify({ manifest_version: 3,
             name: 'Hub client fixture', version: '1.8.0', key, permissions: ['storage', 'alarms', 'nativeMessaging'],
             background: { service_worker: 'background.js' } }));
-        fs.copyFileSync(path.join(root, 'hub/hub-client.js'), path.join(fixture, 'hub-client.js'));
+        // HUB_CLIENT: a client built in F1x-hub/ExtensionHub and not released yet.
+        fs.copyFileSync(process.env.HUB_CLIENT || path.join(root, 'hub/hub-client.js'), path.join(fixture, 'hub-client.js'));
         fs.copyFileSync(path.join(root, 'src/shared/config/hubChannel.js'), path.join(fixture, 'hubChannel.js'));
         // Chromium also finds the hosts Extension Hub registers for Google Chrome, so on a
         // machine with the hub installed the real com.movielist.updater would answer. The
@@ -343,10 +367,11 @@ async function verifyRealClient() {
     try {
         await verifyMatrix(browser);
         await verifyHubMissing(browser);
+        await verifyMac(browser);
         await verifyPlayerStates(browser);
         await verifyExtensionInstall(browser);
         await verifyStaleReplies(browser);
         await verifyRealClient();
-        console.log('PASS Settings updates pane in Chromium: hub and player cards, commands, hub missing, absent/repair/failed player, playback override, restart, journal, automatic updates, stale replies, real client in an unpacked extension, dark/light × 1280/375');
+        console.log('PASS Settings updates pane in Chromium: hub and player cards, commands, hub missing, a Mac, absent/repair/failed player, playback override, restart, journal, automatic updates, stale replies, real client in an unpacked extension, dark/light × 1280/375');
     } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -2,11 +2,9 @@
 
 # How to install Screening
 
-You need a Windows computer, the Chrome browser and five minutes. Follow the steps in order and
-compare with the pictures. The version number in them may differ from yours.
-
-The installer speaks only Russian. Every button you need is named here as you see it, with its
-meaning in English.
+You need a Windows computer, the Chrome browser and five minutes. There is [another guide for the
+Mac](mac.en.md). Follow the steps in order and compare with the pictures. The version number in them
+may differ from yours.
 
 ## 1. Download the installer
 
@@ -23,27 +21,26 @@ Click **More info**, then **Run anyway**. If there is no such window, go on.
 
 ![The blue Windows warning](en/2-windows.png)
 
-## 3. Click «Установить» (Install)
+## 3. Click Install
 
-The Extension Hub window opens. Click the **MovieList** row to unfold it: that is what the
-installer calls Screening. Then click the blue button **«Установить»** (Install) and wait.
+The Extension Hub window opens. Click **Install…** in the **Screening** row. If the window speaks
+Russian, click the gear in its top right corner and choose English.
 
-![The Install button](en/3-install.png)
+![The Install… button](en/3-install.png)
 
-**Want another folder?** Choose it before you install. Click **«Выбрать другую папку…»** (Choose
-another folder) and pick any place, for example drive D. The installer makes a `MovieList` folder
-there and shows its path. Then click **«Установить»**. If you don't mind where Screening is kept,
-skip this.
+A question comes up: where to put Screening. If you don't mind, just click **Install**.
 
-![Choosing your own folder](en/3-folder.png)
+**Want another folder?** First click **Other folder…** and pick any place, for example drive D. The
+installer makes a `MovieList` folder there (the former name of Screening) and shows its path.
+
+![Choosing a folder and the Install button](en/3-folder.png)
 
 ## 4. Copy the path and open Chrome
 
-Wait for the heading «Как загрузить расширение в Chrome» (How to load the extension into Chrome).
-Until it appears, the files are still downloading. First click **«Скопировать путь»** (Copy the
-path), then **«Открыть chrome://extensions»** (Open chrome://extensions).
+Wait for the heading “How to load Screening into Google Chrome”. Until it appears, the files are
+still downloading. First click **Copy**, then **Open**.
 
-![Two links in the Extension Hub window](en/4-copy.png)
+![The Copy and Open buttons](en/4-copy.png)
 
 The page did not open? Type `chrome://extensions` in Chrome's address bar and press Enter.
 
@@ -95,9 +92,10 @@ Done! Screening updates itself, there is nothing more to download.
 | Chrome does not let you download the file | Open the downloads list (Ctrl + J) and choose to keep the file. |
 | There is no Load unpacked button | Turn on Developer mode, step 5. |
 | Chrome says “Manifest file is missing or unreadable” | The wrong folder was chosen. Click Cancel and repeat steps 4, 6 and 7. Don't look for the folder by hand, paste the copied path. |
-| The installer says the folder has no `manifest.json` | You clicked «Подключить эту папку…» (Connect this folder), or your installer is old. Download it again (step 1) and click «Установить». |
-| The installer says the folder is in OneDrive | Choose another place, for example drive D, or click «Вернуть обычную папку» (Back to the usual folder). |
-| Some other text was pasted | Click «Скопировать путь» again and go straight back to step 7. |
+| The installer says the folder has no `manifest.json` | You clicked Connect its folder…, or your installer is old. Download it again (step 1) and click Install…. |
+| The installer says the folder is in OneDrive | Choose another place, for example drive D, or click Use the default folder. |
+| Some other text was pasted | Click Copy again and go straight back to step 7. |
+| The window does not show the steps | Click “…” in the Screening row, then How to load into the browser. |
 | The Extension Hub window was closed | Find Extension Hub in the Start menu. |
 | Screening disappeared from Chrome | Don't delete or move the folder the installer showed. Repeat steps 3–7. |
 

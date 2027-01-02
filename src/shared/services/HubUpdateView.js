@@ -6,7 +6,7 @@
 
 export const PLAYER_ID = 'mediaPlayerSuite';
 export const HUB_STATE_KEY = 'extensionHub.state';
-export const HUB_DOWNLOAD_URL = 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe';
+const HUB_RELEASE = 'https://github.com/F1x-hub/ExtensionHub/releases/latest';
 
 const COMPONENT_RUNNING = new Set(['queued', 'downloading', 'replacing', 'installing', 'verifying']);
 const HUB_UPDATE_RUNNING = new Set(['queued', 'downloading', 'replacing', 'verifying']);
@@ -14,6 +14,18 @@ const HUB_UPDATE_RUNNING = new Set(['queued', 'downloading', 'replacing', 'verif
 const PLAYBACK_REASONS = new Set(['radio', 'playback', 'page-silent', 'busy-check-failed']);
 
 const say = (key, values) => (values ? { key, values } : { key });
+
+/**
+ * Where this computer gets Extension Hub, and the text that says what to do with
+ * the file. `system` is null where no file of the hub runs: the address is then
+ * the page of the release.
+ * @param {chrome.runtime.PlatformInfo} [info] - of chrome.runtime.getPlatformInfo()
+ */
+export function hubDownload({ os, arch } = {}) {
+    if (os === 'win') return { system: 'win', url: `${HUB_RELEASE}/download/ExtensionHubSetup.exe`, then: say('hub_prompt.after_download') };
+    if (os === 'mac' && /^arm/.test(arch)) return { system: 'mac', url: `${HUB_RELEASE}/download/ExtensionHub-mac-arm64.zip`, then: say('hub_prompt.after_download_mac') };
+    return { system: null, url: HUB_RELEASE, then: null };
+}
 
 /** The text of a descriptor; lists of busy reasons are translated and joined. */
 export function describe(t, descriptor) {
@@ -80,9 +92,9 @@ export function hubProblem(state) {
     return null;
 }
 
-/** The Extension Hub prompt on full pages: 'missing', 'outdated' or null. Windows only. */
-export function hubPromptReason(state, platform) {
-    if (!/win/i.test(String(platform || ''))) return null;
+/** The Extension Hub prompt on full pages: 'missing', 'outdated' or null; only where the hub runs (`system` of hubDownload). */
+export function hubPromptReason(state, system) {
+    if (!system) return null;
     const problem = hubProblem(state);
     if (problem === 'missing' || problem === 'forbidden') return 'missing';
     if (problem === 'outdated_manual') return 'outdated';

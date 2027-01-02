@@ -1,8 +1,11 @@
-# Windows updater release
+# Updater release
 
 The extension is distributed as an unpacked Chrome installation. Users download only
-`ExtensionHubSetup.exe` (Extension Hub) from
-`https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe`.
+Extension Hub, from
+`https://github.com/F1x-hub/ExtensionHub/releases/latest/download/`: `ExtensionHubSetup.exe`
+for Windows, `ExtensionHub-mac-arm64.zip` (since hub 2.2.0) for a Mac with an Apple processor.
+Both install the same signed release of the extension; nothing in this repository is built for
+macOS, and `components.json` never mentions it.
 On first run the hub downloads the latest signed
 extension release, validates its signature, size, SHA-256, archive paths and manifest
 key, installs it and registers the Native Messaging host; Chrome still needs one manual

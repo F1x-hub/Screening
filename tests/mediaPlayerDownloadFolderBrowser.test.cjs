@@ -40,7 +40,8 @@ function hubState(overrides = {}) {
 }
 
 /** Runs in the page before its scripts and leaves `fixture` there. */
-function standIns({ legacy, enabled, hold, refuse, theme, language, initialPath, selectedPath, hub }) {
+function standIns({ legacy, enabled, hold, refuse, theme, language, initialPath, selectedPath, hub, mac }) {
+    Object.defineProperty(navigator, 'userAgentData', { value: { platform: mac ? 'macOS' : 'Windows' } });
     localStorage.setItem('movieExtensionTheme', theme.replace('-theme', ''));
     const setup = { enabled, status: enabled ? 'ready' : 'disabled', installPath: 'C:\\Fixture\\MediaPlayer', version: '0.1.9', checks: [] };
     const fixture = window.fixture = {
@@ -103,6 +104,7 @@ function standIns({ legacy, enabled, hold, refuse, theme, language, initialPath,
         storage: { local: area('local'), sync: area('sync'), onChanged: { addListener: listener => listeners.push(listener), removeListener() {} } },
         runtime: {
             getManifest: () => ({ version: '1.4.0' }),
+            getPlatformInfo: async () => (mac ? { os: 'mac', arch: 'arm64' } : { os: 'win', arch: 'x86-64' }),
             getURL: file => new URL(file, `${location.origin}/`).href,
             sendMessage: async () => ({ success: true }),
             sendNativeMessage(_host, { action, ...body }, callback) {
@@ -179,7 +181,7 @@ function standIns({ legacy, enabled, hold, refuse, theme, language, initialPath,
 }
 
 async function mount(browser, {
-    legacy = false, enabled = true, hold = [], refuse = {}, theme = 'dark-theme', width = 1280, language = 'ru', hub = hubState(), activePane = 'mediaplayer'
+    legacy = false, enabled = true, hold = [], refuse = {}, theme = 'dark-theme', width = 1280, language = 'ru', hub = hubState(), activePane = 'mediaplayer', mac = false
 } = {}) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const errors = [];
@@ -190,7 +192,7 @@ async function mount(browser, {
         const file = path.join(root, pathname);
         return fs.existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
     });
-    await page.addInitScript(standIns, { legacy, enabled, hold, refuse, theme, language, initialPath, selectedPath, hub });
+    await page.addInitScript(standIns, { legacy, enabled, hold, refuse, theme, language, initialPath, selectedPath, hub, mac });
     await page.goto(`${origin}/src/pages/settings/settings.html?pane=${activePane}`);
     if (activePane === 'mediaplayer' && enabled && !hold.length) await page.waitForSelector('#jackettIndexerAddBtn:enabled');
     return { page, errors };

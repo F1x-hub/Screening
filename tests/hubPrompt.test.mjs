@@ -4,10 +4,11 @@ import { JSDOM } from 'jsdom';
 
 globalThis.chrome = { storage: { sync: { get: async () => ({}) } } };
 globalThis.Utils = { removeAfterExit: node => node.remove() };
-const { HubPrompt, hubPromptReason } = await import('../src/shared/components/HubPrompt.js');
+const { HubPrompt } = await import('../src/shared/components/HubPrompt.js');
+const { hubPromptReason } = await import('../src/shared/services/HubUpdateView.js');
 const { locales } = await import('../src/shared/i18n/locales.js');
 
-const windows = 'Win32';
+const windows = 'win';
 // What the Extension Hub client writes under extensionHub.state (hub/hub-client.d.ts).
 const hubState = (status, hub = {}, extra = {}) => ({
     schema: 1, productId: 'movielist', runningVersion: '1.8.0', enabled: true, connected: true, folderMismatch: false,
@@ -23,9 +24,10 @@ assert.equal(hubPromptReason(hubState('ok'), windows), null);
 assert.equal(hubPromptReason(hubState('ok', {}, { connected: false }), windows), null, 'connecting the folder is said on the settings page');
 assert.equal(hubPromptReason(hubState('unknown'), windows), null, 'no host check yet means no prompt');
 assert.equal(hubPromptReason(null, windows), null);
-assert.equal(hubPromptReason(hubState('missing'), 'MacIntel'), null, 'the hub exists only on Windows');
+assert.equal(hubPromptReason(hubState('missing'), 'mac'), 'missing');
+assert.equal(hubPromptReason(hubState('missing'), null), null, 'no prompt where the hub does not run');
 
-function environment(state, { path = '/src/pages/home/home.html', prompt, now = 1_000_000, version } = {}) {
+function environment(state, { path = '/src/pages/home/home.html', prompt, now = 1_000_000, version, info = { os: 'win', arch: 'x86-64' } } = {}) {
     const dom = new JSDOM('<body></body>', { url: `https://extension.test${path}` });
     const data = { 'extensionHub.state': state, ...(prompt ? { hubPromptV1: prompt } : {}) };
     const listeners = new Set();
@@ -39,9 +41,9 @@ function environment(state, { path = '/src/pages/home/home.html', prompt, now = 
             }
         },
         onChanged: { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) }
-    }, ...(version ? { runtime: { getManifest: () => ({ version }) } } : {}) };
+    }, runtime: { getPlatformInfo: async () => info, ...(version ? { getManifest: () => ({ version }) } : {}) } };
     const locale = { get: key => key.split('.').reduce((value, part) => value?.[part], locales.ru) };
-    const hub = new HubPrompt({ document: dom.window.document, chrome, locale, platform: windows, now: () => now });
+    const hub = new HubPrompt({ document: dom.window.document, chrome, locale, now: () => now });
     return { dom, data, hub, document: dom.window.document };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -61,6 +63,16 @@ assert.match(missing.document.querySelector('.hub-prompt__text').textContent, /E
 assert.equal(missing.data.hubPromptV1.reason, 'missing');
 missing.document.querySelector('.hub-prompt__later').click();
 assert.equal(missing.document.querySelector('.hub-prompt'), null, 'Close removes the instructions');
+
+const mac = environment(hubState('missing'), { info: { os: 'mac', arch: 'arm64' } });
+await mac.hub.start();
+const macLink = mac.document.querySelector('.hub-prompt__download');
+assert.match(macLink.getAttribute('href'), /\/ExtensionHub-mac-arm64\.zip$/);
+macLink.dispatchEvent(new mac.dom.window.MouseEvent('click', { cancelable: true }));
+assert.match(mac.document.querySelector('.hub-prompt__text').textContent, /«Всё равно открыть»/, 'a Mac needs its own way past the first refusal');
+const intelMac = environment(hubState('missing'), { info: { os: 'mac', arch: 'x86-64' } });
+await intelMac.hub.start();
+assert.equal(intelMac.document.querySelector('.hub-prompt'), null, 'there is no hub for an Intel Mac');
 
 const later = environment(hubState('outdated', { version: '1.2.2' }));
 await later.hub.start();
@@ -99,7 +111,7 @@ const navigation = fs.readFileSync('src/shared/components/Navigation.js', 'utf8'
 assert(navigation.includes("import('./HubPrompt.js')"), 'extension pages load the prompt through Navigation');
 assert(!fs.readFileSync('src/popup/popup.js', 'utf8').includes('HubPrompt'));
 for (const locale of ['ru', 'en']) {
-    for (const key of ['missing_title', 'missing_text', 'outdated_title', 'outdated_text', 'download', 'later', 'close', 'after_download'])
+    for (const key of ['missing_title', 'missing_text', 'outdated_title', 'outdated_text', 'download', 'later', 'close', 'after_download', 'after_download_mac'])
         assert.equal(typeof locales[locale].hub_prompt[key], 'string', `${locale}.hub_prompt.${key}`);
 }
-console.log('hubPrompt.test.mjs passed: Windows-only missing/outdated detection from the Extension Hub client state, transient failures ignored, other versions ignored, non-modal region, download link, weekly snooze, live dismissal and popup exclusion');
+console.log('hubPrompt.test.mjs passed: missing/outdated detection from the Extension Hub client state, transient failures ignored, other versions ignored, non-modal region, download link, weekly snooze, live dismissal and popup exclusion');

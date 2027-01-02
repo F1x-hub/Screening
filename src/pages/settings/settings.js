@@ -155,6 +155,13 @@ function writeSettingsCopy(copy) {
 // until it runs, and by then the document is parsed and its classic scripts have run. A
 // switched-on setting opens more rows, so the language, the section and the values have to
 // be final in the first frame. Keep this part and the first drawing in start() synchronous.
+// MediaPlayer exists for Windows only: on a Mac nothing here offers it.
+if (/mac/i.test(navigator.userAgentData?.platform ?? '')) {
+    document.querySelectorAll('[data-windows-only]').forEach(element => element.remove());
+    const title = document.getElementById('componentUpdatesTitle');
+    title.removeAttribute('data-i18n');
+    title.textContent = 'Extension Hub';
+}
 const sidebarLinks = document.querySelectorAll('.sidebar-link');
 const settingsPanes = document.querySelectorAll('.settings-pane');
 const paneTargets = new Set(Array.from(sidebarLinks)

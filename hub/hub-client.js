@@ -1,4 +1,4 @@
-/* Extension Hub client 2.1.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.2.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 "use strict";
 var ExtensionHubClient = (() => {
   var __defProp = Object.defineProperty;
@@ -244,11 +244,13 @@ var ExtensionHubClient = (() => {
     const state = isObject2(previous) && previous.schema === 1 && previous.productId === productId ? { ...fresh, ...previous, clientVersion, runningVersion: fresh.runningVersion, enabled } : fresh;
     state.hub = { ...fresh.hub, ...isObject2(state.hub) ? state.hub : {} };
     if (!Array.isArray(state.waitingFor)) state.waitingFor = [];
-    const settings = { autoUpdate: true, componentAutoUpdate: {} };
+    const settings = { autoUpdate: true, componentAutoUpdate: {}, unsent: [] };
     const storedSettings = stored[SETTINGS_KEY];
     if (isObject2(storedSettings) && typeof storedSettings.autoUpdate === "boolean") settings.autoUpdate = storedSettings.autoUpdate;
     if (isObject2(storedSettings))
       settings.componentAutoUpdate = componentMap(storedSettings.componentAutoUpdate, (entry) => typeof entry === "boolean");
+    if (isObject2(storedSettings) && Array.isArray(storedSettings.unsent))
+      settings.unsent = storedSettings.unsent.filter((entry) => typeof entry === "string");
     state.autoUpdate = settings.autoUpdate;
     state.components = componentMap(state.components, isObject2);
     for (const [id, component] of Object.entries(state.components)) {
@@ -296,7 +298,7 @@ var ExtensionHubClient = (() => {
   }
 
   // src/client.ts
-  var CLIENT_VERSION = true ? "2.1.1" : "dev";
+  var CLIENT_VERSION = true ? "2.2.0" : "dev";
   var MESSAGE_TYPE = "extension-hub";
   var CHECK_ALARM = "extension-hub:check";
   var RETRY_ALARM = "extension-hub:retry";
@@ -318,6 +320,7 @@ var ExtensionHubClient = (() => {
   var HUB_UPDATE_IN_FLIGHT = /* @__PURE__ */ new Set(["queued", "downloading", "replacing", "verifying"]);
   var COMPONENT_IN_FLIGHT = /* @__PURE__ */ new Set(["queued", "downloading", "replacing", "installing", "verifying"]);
   var TRANSIENT = /* @__PURE__ */ new Set(["UPDATE_IN_PROGRESS", "HUB_UPDATING", "PROOF_UNAVAILABLE", "FEED_UNAVAILABLE", "PRODUCT_BUSY", "CATALOG_UNAVAILABLE"]);
+  var EXTENSION = "extension";
   var DONE = { ok: true };
   var refused = (code, message, reasons) => reasons ? { ok: false, code, message, reasons } : { ok: false, code, message };
   function isObject3(value) {
@@ -526,10 +529,7 @@ var ExtensionHubClient = (() => {
           return answer(await this.updateHub(memory));
         }
         case "setAutoUpdate":
-          memory.settings.autoUpdate = command.value === true;
-          state.autoUpdate = memory.settings.autoUpdate;
-          this.log(memory, "settings.autoUpdate", { value: state.autoUpdate });
-          if (state.autoUpdate) await this.doPass(memory, "due", true);
+          await this.chooseHere(memory, EXTENSION, command.value === true);
           return answer(DONE);
         case "bind": {
           if (!this.enabled) return answer(refused("READ_ONLY", "This build only reads the hub state."));
@@ -560,22 +560,70 @@ var ExtensionHubClient = (() => {
         }
         case "setComponentAutoUpdate": {
           const id = command.componentId;
-          if (typeof id !== "string" || !COMPONENT_ID.test(id)) return answer(refused("COMPONENT_UNKNOWN", "This extension has no such component."));
-          const value = command.value === true;
-          memory.settings.componentAutoUpdate[id] = value;
-          const component = componentById(state, id);
-          if (component) {
-            component.autoUpdate = value;
-            if (!value) component.waitingFor = [];
-          }
-          if (!value && memory.internal.waiting?.what === "component" && memory.internal.waiting.component === id) memory.internal.waiting = null;
-          this.log(memory, "settings.componentAutoUpdate", { component: id, value });
-          if (value) await this.doPass(memory, "due", true);
+          if (typeof id !== "string" || !COMPONENT_ID.test(id) || id === EXTENSION) return answer(refused("COMPONENT_UNKNOWN", "This extension has no such component."));
+          await this.chooseHere(memory, id, command.value === true);
           return answer(DONE);
         }
         default:
           return answer(refused("COMMAND_UNKNOWN", "The client does not know this command."));
       }
+    }
+    // ---- automatic updates: one choice, kept by the hub ----
+    /** The switch of the extension. The pass takes the choice to the hub and, when it is on, acts on it. */
+    async chooseHere(memory, target, value) {
+      this.obey(memory, target, value);
+      const { unsent } = memory.settings;
+      if (this.enabled && !unsent.includes(target)) unsent.push(target);
+      await this.doPass(memory, value ? "due" : "no", value);
+    }
+    obey(memory, target, value) {
+      const { state, settings, internal } = memory;
+      if (target === EXTENSION) {
+        if (settings.autoUpdate !== value) this.log(memory, "settings.autoUpdate", { value });
+        settings.autoUpdate = value;
+        state.autoUpdate = value;
+        if (!value && internal.waiting?.what === "update") {
+          internal.waiting = null;
+          state.waitingFor = [];
+        }
+        return;
+      }
+      if (settings.componentAutoUpdate[target] !== false !== value) this.log(memory, "settings.componentAutoUpdate", { component: target, value });
+      settings.componentAutoUpdate[target] = value;
+      const component = componentById(state, target);
+      if (component) {
+        component.autoUpdate = value;
+        if (!value) component.waitingFor = [];
+      }
+      if (!value && internal.waiting?.what === "component" && internal.waiting.component === target) internal.waiting = null;
+    }
+    /**
+     * The hub's word counts, except for a choice made here that it has not
+     * heard yet. "Off" from the time before the hub kept the choice is told to
+     * it once. A hub that sends no `autoUpdates` leaves the choice here.
+     */
+    async agree(memory, answer) {
+      const kept = answer.autoUpdates;
+      if (!this.enabled || !isObject3(kept)) return;
+      const { settings, internal } = memory;
+      for (const target of [EXTENSION, ...Object.keys(memory.state.components)]) {
+        const here = target === EXTENSION ? settings.autoUpdate : settings.componentAutoUpdate[target] !== false;
+        const there = typeof kept[target] === "boolean" ? kept[target] : null;
+        const unsent = settings.unsent.includes(target);
+        if (there !== here && (unsent || there === null && !here && internal.folderProven)) {
+          try {
+            await this.bridge.call("auto_update", { target, value: here });
+          } catch (error) {
+            this.log(memory, "auto_update.failed", { target, code: error instanceof HubError ? error.code : messageOf(error) });
+            continue;
+          }
+        } else if (there !== null && !unsent) this.obey(memory, target, there);
+        if (unsent) settings.unsent = settings.unsent.filter((entry) => entry !== target);
+      }
+    }
+    /** Tells the hub with every question that this client obeys its choice: only then the hub shows a switch. */
+    ask(action, fields = {}) {
+      return this.bridge.call(action, this.enabled ? { ...fields, obeysAutoUpdates: this.platform.manifestVersion() } : fields);
     }
     /** Why nothing can be asked of the hub right now, if so. */
     hubRefusal(memory) {
@@ -600,14 +648,14 @@ var ExtensionHubClient = (() => {
       try {
         await this.noteRun(memory);
         await this.ensureAlarms();
-        state.diskVersion = await this.readDiskVersion();
         const answer = await this.refresh(memory);
-        this.settlePhase(memory);
+        await this.lookAtFolder(memory);
         if (answer) await this.confirmIfActivated(memory, answer);
         if (this.enabled && state.phase === "reload_pending") {
           await this.reload(memory, false, false);
           if (this.reloading) return null;
         }
+        const seen = state.diskVersion;
         if (!answer) {
           if (state.hub.status === "failing") await this.retryLater(memory);
           return null;
@@ -617,7 +665,13 @@ var ExtensionHubClient = (() => {
         const wanted = check === "force" || check === "now" || check === "due" && this.checkDue(memory);
         if (wanted && (this.enabled || check === "force")) checked = await this.check(memory, check === "force");
         if (automatic) await this.act(memory);
+        if (this.reloading) return checked;
+        if (this.enabled && state.phase === "reload_pending" && state.diskVersion !== seen) {
+          await this.reload(memory, false, false);
+          if (this.reloading) return checked;
+        }
         await this.keepOperationAlarm(memory);
+        if (state.diskVersion === null) await this.retryLater(memory);
         return checked;
       } catch (error) {
         this.log(memory, "pass.failed", { message: messageOf(error) });
@@ -682,11 +736,23 @@ var ExtensionHubClient = (() => {
         return null;
       }
     }
+    /**
+     * Reads the version in the folder and compares it with what the hub said.
+     * Always after an answer of the hub, never before: the hub names a finished
+     * replacement only once the files are in place, so a version read later is
+     * never older than the operation. Read earlier, it can be, and the finished
+     * update then looks like one this browser already runs.
+     */
+    async lookAtFolder(memory) {
+      memory.state.diskVersion = await this.readDiskVersion();
+      this.settlePhase(memory);
+    }
     /** Asks the hub what it knows. Null when it could not be asked. */
     async refresh(memory) {
       try {
-        const answer = await this.bridge.call("status");
+        const answer = await this.ask("status");
         this.takeStatus(memory, answer);
+        await this.agree(memory, answer);
         return answer;
       } catch (error) {
         this.fail(memory, "status", error);
@@ -831,8 +897,10 @@ var ExtensionHubClient = (() => {
     }
     /** A fresh nonce from a file the hub has just placed in the managed folder. */
     async freshProof(memory) {
-      const hello = await this.bridge.call("hello");
+      const hello = await this.ask("hello");
       this.takeStatus(memory, hello);
+      await this.agree(memory, hello);
+      await this.lookAtFolder(memory);
       if (!memory.state.connected) return { code: "NOT_CONNECTED", message: "The extension is not connected in Extension Hub." };
       if (text(hello.proofFile) === null)
         return { code: "PROOF_UNAVAILABLE", message: "Extension Hub could not write to the extension folder just now." };
@@ -885,10 +953,11 @@ var ExtensionHubClient = (() => {
     }
     async check(memory, force) {
       const { state, internal } = memory;
+      const installedBefore = state.installedVersion;
       internal.checkTriedAt = this.platform.now();
       let answer;
       try {
-        answer = await this.bridge.call("check", force ? { force: true } : {});
+        answer = await this.ask("check", force ? { force: true } : {});
       } catch (error) {
         await this.retryLater(memory);
         return this.fail(memory, "check", error);
@@ -919,8 +988,10 @@ var ExtensionHubClient = (() => {
         feedError: state.feedError,
         hubLatest: state.hub.latestVersion
       });
+      await this.agree(memory, answer);
       if (state.feedError !== null && state.feedError !== "HUB_TOO_OLD") await this.retryLater(memory);
       else internal.retryStep = 0;
+      if (state.installedVersion !== installedBefore && await this.refresh(memory)) await this.lookAtFolder(memory);
       return DONE;
     }
     /** The next attempt after a failed check: 1, 2, 5, 10, then every 30 minutes. */
@@ -1049,6 +1120,14 @@ var ExtensionHubClient = (() => {
           if (fresh.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
           return this.fail(memory, "apply", new HubError(fresh.code, fresh.message));
         }
+        const phase = memory.state.phase;
+        if (phase === "updating") {
+          await this.keepOperationAlarm(memory);
+          this.pollSoon();
+          return DONE;
+        }
+        if (phase === "reload_pending") return await this.reload(memory, force, manual);
+        if (!manual && !memory.settings.autoUpdate) return DONE;
         const operationId = this.platform.uuid();
         const answer = await this.bridge.call("apply", { operationId, version, proof: fresh.proof });
         state.operation = {
@@ -1132,6 +1211,7 @@ var ExtensionHubClient = (() => {
           if (fresh.code === "FOLDER_NOT_LOADED") this.noteFolder(memory, false);
           return this.fail(memory, "component_apply", new HubError(fresh.code, fresh.message));
         }
+        if (!manual && componentById(state, id)?.autoUpdate === false) return DONE;
         const operationId = this.platform.uuid();
         const answer = await this.bridge.call("component_apply", { componentId: id, operationId, version, install, proof: fresh.proof });
         const operation = {

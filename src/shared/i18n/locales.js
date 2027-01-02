@@ -288,11 +288,12 @@ export const locales = {
         },
         hub_prompt: {
             missing_title: 'Install Extension Hub',
-            missing_text: 'Extension Hub is not connected. It installs extension updates in the background and installs MediaPlayer. Download it once and run it.',
+            missing_text: 'Extension Hub is not connected. It installs extension updates in the background and, on Windows, MediaPlayer. Download it once and open it.',
             outdated_title: 'Update Extension Hub',
-            outdated_text: 'Your Extension Hub is outdated: it cannot install MediaPlayer or update itself. Download the new version and run it once.',
+            outdated_text: 'Your Extension Hub is too old to update itself. Download the new version and open it once.',
             download: 'Download Extension Hub', later: 'Later', close: 'Close',
-            after_download: 'Run the downloaded ExtensionHubSetup.exe. If Chrome was open while it connected, restart Chrome.'
+            after_download: 'Run the downloaded ExtensionHubSetup.exe. If Chrome was open while it connected, restart Chrome.',
+            after_download_mac: 'Unpack the downloaded file and open Extension Hub. If macOS refuses, open System Settings → Privacy & Security and press “Open Anyway”. Then press “Install the hub” in its window.'
         },
         image_viewer: {
             title: 'Picture viewer', close: 'Close (Esc)',
@@ -2023,9 +2024,9 @@ export const locales = {
                     release_without_hub: "Version {version} is out. Install Extension Hub to get it."
                 },
                 hub: {
-                    missing: "Extension Hub is not installed. It updates the extension in the background and installs MediaPlayer. Download it once and run it.",
-                    forbidden: "Extension Hub is installed but does not serve this copy of the extension. Run the latest ExtensionHubSetup.exe once.",
-                    failing: "Extension Hub does not answer. Restart the computer; if that does not help, run ExtensionHubSetup.exe again.",
+                    missing: "Extension Hub is not installed. It updates the extension in the background and, on Windows, installs MediaPlayer. Download it once and open it.",
+                    forbidden: "Extension Hub is installed but does not serve this copy of the extension. Download its latest version and open it once.",
+                    failing: "Extension Hub does not answer. Restart the computer; if that does not help, download Extension Hub and open it again.",
                     outdated: "Extension Hub {version} is too old for this release and is updating itself.",
                     outdated_manual: "Extension Hub is too old for this extension. Download the new version and run it once.",
                     updating: "Extension Hub is updating itself to {version}…",
@@ -5084,11 +5085,12 @@ export const locales = {
         },
         hub_prompt: {
             missing_title: 'Установите Extension Hub',
-            missing_text: 'Extension Hub не подключён. Он ставит обновления расширения в фоне и устанавливает медиаплеер. Скачайте его один раз и запустите.',
+            missing_text: 'Extension Hub не подключён. Он ставит обновления расширения в фоне, а на Windows и медиаплеер. Скачайте его один раз и откройте.',
             outdated_title: 'Обновите Extension Hub',
-            outdated_text: 'У вас старая версия Extension Hub: она не умеет устанавливать медиаплеер и обновляться сама. Скачайте новую версию и запустите её один раз.',
+            outdated_text: 'У вас старая версия Extension Hub, сама она не обновится. Скачайте новую и откройте её один раз.',
             download: 'Скачать Extension Hub', later: 'Позже', close: 'Закрыть',
-            after_download: 'Запустите скачанный ExtensionHubSetup.exe. Если Chrome был открыт во время подключения, перезапустите его.'
+            after_download: 'Запустите скачанный ExtensionHubSetup.exe. Если Chrome был открыт во время подключения, перезапустите его.',
+            after_download_mac: 'Распакуйте скачанный файл и откройте Extension Hub. Если macOS не даст, откройте «Системные настройки» → «Конфиденциальность и безопасность» и нажмите «Всё равно открыть». Потом нажмите «Установить хаб» в его окне.'
         },
         image_viewer: {
             title: 'Просмотр изображения', close: 'Закрыть (Esc)',
@@ -6819,9 +6821,9 @@ export const locales = {
                     release_without_hub: "Вышла версия {version}. Чтобы получить её, установите Extension Hub."
                 },
                 hub: {
-                    missing: "Extension Hub не установлен. Он обновляет расширение в фоне и устанавливает MediaPlayer. Скачайте его и запустите один раз.",
-                    forbidden: "Extension Hub установлен, но не обслуживает эту копию расширения. Один раз запустите последнюю ExtensionHubSetup.exe.",
-                    failing: "Extension Hub не отвечает. Перезагрузите компьютер; если не поможет, запустите ExtensionHubSetup.exe ещё раз.",
+                    missing: "Extension Hub не установлен. Он обновляет расширение в фоне, а на Windows ставит и MediaPlayer. Скачайте его и откройте один раз.",
+                    forbidden: "Extension Hub установлен, но не обслуживает эту копию расширения. Скачайте его последнюю версию и откройте один раз.",
+                    failing: "Extension Hub не отвечает. Перезагрузите компьютер; если не поможет, скачайте Extension Hub и откройте ещё раз.",
                     outdated: "Extension Hub {version} слишком старый для этого релиза и сейчас обновляет себя.",
                     outdated_manual: "Extension Hub слишком старый для этого расширения. Скачайте новую версию и запустите её один раз.",
                     updating: "Extension Hub обновляет себя до {version}…",

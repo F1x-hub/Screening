@@ -13,7 +13,7 @@ the extension follow the language chosen in its settings.
 
 <p>
   <img src="https://img.shields.io/badge/MANIFEST-V3-1687c9?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3">
-  <img src="https://img.shields.io/badge/VERSION-1.8.5-69b500?style=flat-square" alt="Version 1.8.5">
+  <img src="https://img.shields.io/badge/VERSION-1.8.6-69b500?style=flat-square" alt="Version 1.8.6">
   <img src="https://img.shields.io/badge/JAVASCRIPT-ES6%2B-f0d000?style=flat-square&logo=javascript&logoColor=111827" alt="JavaScript ES6+">
   <img src="https://img.shields.io/badge/VANILLA-ES6%2B-e2c400?style=flat-square" alt="Vanilla ES6+">
   <img src="https://img.shields.io/badge/AUTHOR-FIX-f47721?style=flat-square" alt="Author Fix">
@@ -164,31 +164,35 @@ seeking to prepared media; this is not full TorrServer/Lampa parity.
 - A Firebase project when authentication, ratings, profiles, or synchronization are
   used.
 
-## End-user installation on Windows
+## End-user installation
 
-The released extension is installed and serviced by Extension Hub
-(`ExtensionHubSetup.exe`), the only file a user downloads. The hub is a separate
+The released extension is installed and serviced by Extension Hub, the only file a user
+downloads: `ExtensionHubSetup.exe` on Windows,
+[`ExtensionHub-mac-arm64.zip`](https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHub-mac-arm64.zip)
+on a Mac with an Apple processor. The hub is a separate
 program ([F1x-hub/ExtensionHub](https://github.com/F1x-hub/ExtensionHub)) shared with
-other extensions. It installs the extension once, registers automatic updates and can
-install the optional MediaPlayer Suite. After that it has no window or startup entry:
+other extensions. It installs the extension once, registers automatic updates and, on
+Windows, can install the optional MediaPlayer Suite. After that it has no window or startup entry:
 the extension starts it in the background only when it needs to update something.
 
 ### First installation
 
 The same steps for users, with a picture for each: [in English](docs/install/README.en.md), [in Russian](docs/install/README.md).
+For a Mac: [in English](docs/install/mac.en.md), [in Russian](docs/install/mac.md). The Mac version was checked only on GitHub's
+machines. The steps below are for Windows.
 
 1. Download [`ExtensionHubSetup.exe`](https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe)
    from the [latest hub release](https://github.com/F1x-hub/ExtensionHub/releases/latest) and run it.
-2. In the MovieList block click **Установить**. The hub downloads the latest signed
-   extension, checks its signature, size and SHA-256 hash, installs it (by default into
-   `%LOCALAPPDATA%\MovieList\Extension`) and registers automatic updates.
-   To keep it elsewhere, first click **Выбрать другую папку…**: since hub 2.1.1
-   any place will do, the hub makes a `MovieList` folder there, shows its path and
-   waits for **Установить**.
-   **Подключить эту папку…** connects an existing unpacked folder instead.
+2. In the Screening row click **Install…**, then **Install**. The hub downloads the latest
+   signed extension, checks its signature, size and SHA-256 hash, installs it (by default
+   into `%LOCALAPPDATA%\MovieList\Extension`) and registers automatic updates.
+   To keep it elsewhere, click **Other folder…** before that: the hub makes a `MovieList`
+   folder in the chosen place and shows its path. **Connect its folder…** connects an
+   extension that is already loaded in the browser.
 3. Chrome does not let programs add unpacked extensions, so one manual step remains:
-   click **Открыть chrome://extensions**, enable **Developer mode**, choose
-   **Load unpacked** and paste the folder path (**Скопировать путь** copies it).
+   the hub shows the steps. **Copy** copies the folder path, **Open** opens the
+   extensions page; there enable **Developer mode**, choose **Load unpacked** and paste
+   the path.
 4. If the browser was open while the hub registered the host, completely restart the
    browser and open the extension once.
 
@@ -225,9 +229,9 @@ what the hub reports.
 4. If the settings page reports a connection or update error, click
    **Скачать журнал обновлений** and send the downloaded JSON file with the problem
    description.
-5. If the message asks for Setup or reports that Chrome loads another folder, run
-   the latest `ExtensionHubSetup.exe`, use **Сменить папку…** to select the folder
-   loaded in the browser, and restart the browser.
+5. If the message asks for Extension Hub or reports that Chrome loads another folder, open
+   the hub (download it again if it is missing), press **Change folder…** in the
+   Screening row, select the folder loaded in the browser, and restart the browser.
 
 Do not select the ZIP file itself, the repository source archive, or a parent folder
 that does not contain `manifest.json`. Only one hub window can be open at a time.
@@ -276,8 +280,8 @@ that does not contain `manifest.json`. Only one hub window can be open at a time
 
 ## Jackett indexer selection
 
-1. Install MediaPlayer Suite: **Установить плеер** in Extension Hub, or
-   **Settings → Updates → Компоненты Windows → Установить**. The hub downloads the
+1. Install MediaPlayer Suite (Windows only): **Install** in the Media player row of
+   Extension Hub, or **Settings → Updates → MediaPlayer Suite → Install**. The hub downloads the
    signed `MediaPlayerSuiteSetup.exe` from the component catalog and starts its
    wizard, which asks for Windows administrator permission once.
 2. Reload the extension, open Settings, and enable MediaPlayer. The registered Suite
@@ -307,8 +311,9 @@ disks and invalid paths are reported without silently changing the destination.
 
 **Settings → Updates → Extension Hub и MediaPlayer** shows the hub and the installed
 MediaPlayer versions with their actions. MediaPlayer has its own automatic-update switch
-(on by default); the hub updates itself while automatic updates are on. The extension
-decides when to update; the hub applies the update. Automatic Suite
+(on by default); the hub updates itself while automatic updates are on. Since hub 2.2.0 both
+switches of the extension and those in the hub's window are one choice, kept by the hub. The
+extension decides when to update; the hub applies the update. Automatic Suite
 updates run only through its protected maintenance service and never raise a
 Windows prompt. An installation without a version marker or maintenance service
 (for example one below a user-owned folder such as `D:\programs`) shows

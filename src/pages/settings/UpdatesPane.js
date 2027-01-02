@@ -1,7 +1,6 @@
 import { i18n } from '../../shared/i18n/I18n.js';
 import {
-    describe, extensionView, hubCardView, playerView, playbackOnly, resultView,
-    HUB_DOWNLOAD_URL, PLAYER_ID
+    describe, extensionView, hubCardView, hubDownload, playerView, playbackOnly, resultView, PLAYER_ID
 } from '../../shared/services/HubUpdateView.js';
 
 // The Updates pane of the settings page. It reads the state the Extension Hub
@@ -29,7 +28,8 @@ export function bindUpdatesPane({
     hub = hubClient(),
     locale = i18n,
     confirmPlayback = async () => false,
-    openUrl = url => globalThis.chrome?.tabs?.create({ url })
+    openUrl = url => globalThis.chrome?.tabs?.create({ url }),
+    platformInfo = async () => globalThis.chrome?.runtime?.getPlatformInfo?.()
 } = {}) {
     const byId = id => document.getElementById(id);
     const status = byId('extensionUpdateStatus');
@@ -51,6 +51,7 @@ export function bindUpdatesPane({
     let wantedAuto = null;
     let autoTurn = 0;
     let busy = false;
+    let download = hubDownload();
     let result = null;
     let componentMessage = null;
     let live = true;
@@ -115,10 +116,10 @@ export function bindUpdatesPane({
             if (line) line.textContent = describe(t, view.status);
             const apply = hubCard.querySelector('[data-component-apply]');
             if (apply) apply.disabled = busy || view.busy || !view.canUpdate;
-            const download = hubCard.querySelector('[data-component-setup]');
-            if (download) {
-                download.hidden = !view.download;
-                download.href = HUB_DOWNLOAD_URL;
+            const setup = hubCard.querySelector('[data-component-setup]');
+            if (setup) {
+                setup.hidden = !view.download;
+                setup.href = download.url;
             }
             hubCard.setAttribute('aria-busy', String(busy || view.busy));
         }
@@ -191,7 +192,15 @@ export function bindUpdatesPane({
         result = resultView(answer);
     }));
 
-    setupButton?.addEventListener('click', () => openUrl(HUB_DOWNLOAD_URL));
+    setupButton?.addEventListener('click', () => {
+        openUrl(download.url);
+        result = download.then;
+        render();
+    });
+    hubCard?.querySelector('[data-component-setup]')?.addEventListener('click', () => {
+        componentMessage = download.then;
+        render();
+    });
 
     autoToggle?.addEventListener('change', async () => {
         autoTurn += 1;
@@ -278,6 +287,10 @@ export function bindUpdatesPane({
     globalThis.addEventListener?.('pagehide', onPageHide);
     render();
     void refresh();
+    void platformInfo().then(info => {
+        download = hubDownload(info);
+        render();
+    }, () => {});
 
     return {
         render,

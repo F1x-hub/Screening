@@ -1,4 +1,4 @@
-# Windows updater and Hub
+# Updater and Extension Hub (Windows and macOS)
 
 > Part of the subsystem reference. The index, the project layout and the cross-cutting rules
 > are in `.agents/rules/agent.md`.
@@ -66,11 +66,18 @@
   `HubPrompt`. A command's reply older than the stored state (`updatedAt`) is ignored. A manual
   update refused as `BUSY` only for playback or a silent page asks the user and repeats with
   `force`; `starting` is never waved through. The popup's Close hides one version for a day
-  (`updateBannerSnooze`) and does not turn automatic updates off. The automatic update toggle is
-  saved with the settings page's Save (`setAutoUpdate`); the hub has no toggle of its own and
-  updates itself while automatic updates are on.
-- `ExtensionHubSetup.exe` from the hub's releases is the single download (`HUB_DOWNLOAD_URL` in
-  `HubUpdateView.js`, and `README.md`); interface texts call the program Extension Hub.
+  (`updateBannerSnooze`) and does not turn automatic updates off. The automatic update
+  toggles apply at once (`setAutoUpdate`, `setComponentAutoUpdate`). With a hub of 2.2.0 or newer
+  the hub keeps the choice: the client writes it there and reads it back into `autoUpdate`, so the
+  hub's window and every browser show the same switch. With an older hub, or while it does not
+  answer, the client keeps the choice itself and hands it over later. Pages know nothing of this.
+  The hub updates itself while automatic updates of the extension are on.
+- The download depends on the computer: `hubDownload(await chrome.runtime.getPlatformInfo())` in
+  `HubUpdateView.js` gives `ExtensionHubSetup.exe` on Windows, `ExtensionHub-mac-arm64.zip` on a Mac
+  with an Apple processor and the page of the release elsewhere, where no prompt appears either.
+  Interface texts call the program Extension Hub and name no file, except what to do after the
+  download. MediaPlayer is for Windows only: `data-windows-only` marks what the settings page drops
+  on a Mac, and the hub for macOS does not list it.
   `HubPrompt` loads from Navigation, never in the popup. Tests: `npm run test:hub-updates`
   (`HubUpdates.js`, `HubUpdateView.js`, `HubPrompt`) and `npm run test:component-updates` (the
   catalog, the Suite release and the Updates pane in Chromium, with the real client in an

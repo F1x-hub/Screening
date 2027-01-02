@@ -1,4 +1,4 @@
-/* Extension Hub client 2.1.1. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
+/* Extension Hub client 2.2.0. Built from client/ of F1x-hub/ExtensionHub; do not edit. */
 
 /** Why an update or a reload has to wait. The product gives the ids their texts. */
 export interface BusyReason {
@@ -68,7 +68,7 @@ export interface HubComponent {
     catalogError: string | null;
     /** When the hub last read the catalog, milliseconds since the epoch. */
     checkedAt: number | null;
-    /** The client installs newer versions on its own. A setting of this browser. */
+    /** The client installs newer versions on its own. The hub keeps this choice; a hub before 2.2 leaves it to this browser. */
     autoUpdate: boolean;
     /** Why the automatic update waits. Empty when nothing waits. */
     waitingFor: BusyReason[];
@@ -110,6 +110,7 @@ export interface HubState {
     runningVersion: string;
     /** False in builds that only read the hub state (development and local builds). */
     enabled: boolean;
+    /** The client installs newer releases on its own. Kept by the hub like `HubComponent.autoUpdate`. */
     autoUpdate: boolean;
     hub: HubInfo;
     /** The hub has a folder for this extension. */
@@ -191,7 +192,9 @@ export type HubCommand = {
     force?: boolean;
 } | {
     command: 'updateHub';
-} | {
+}
+/** Kept by the hub for every browser; sent later when the hub cannot be asked now. */
+ | {
     command: 'setAutoUpdate';
     value: boolean;
 }

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
     describe, reasonList, playbackOnly, ownState, hubProblem, hubPromptReason,
-    extensionView, playerView, hubCardView, bannerView, resultView, HUB_DOWNLOAD_URL, HUB_STATE_KEY, PLAYER_ID
+    extensionView, playerView, hubCardView, bannerView, resultView, hubDownload, HUB_STATE_KEY, PLAYER_ID
 } from '../src/shared/services/HubUpdateView.js';
 import { locales } from '../src/shared/i18n/locales.js';
 
@@ -35,7 +35,12 @@ const player = (fields, base = {}) => state({ ...base, components: { [PLAYER_ID]
 
 // ---- small helpers ----
 assert.equal(HUB_STATE_KEY, 'extensionHub.state');
-assert.equal(HUB_DOWNLOAD_URL, 'https://github.com/F1x-hub/ExtensionHub/releases/latest/download/ExtensionHubSetup.exe');
+const release = 'https://github.com/F1x-hub/ExtensionHub/releases/latest';
+assert.equal(hubDownload({ os: 'win', arch: 'x86-64' }).url, `${release}/download/ExtensionHubSetup.exe`);
+assert.equal(hubDownload({ os: 'mac', arch: 'arm64' }).url, `${release}/download/ExtensionHub-mac-arm64.zip`);
+assert.equal(hubDownload({ os: 'mac', arch: 'arm' }).system, 'mac', 'older Chrome calls Apple silicon arm');
+for (const other of [{ os: 'mac', arch: 'x86-64' }, { os: 'linux', arch: 'x86-64' }, undefined])
+    assert.deepEqual(hubDownload(other), { system: null, url: release, then: null }, 'no file of the hub runs there');
 assert.equal(reasonList(ru, [{ id: 'radio' }, { id: 'playback' }, { id: 'radio' }]), 'играет радио, идёт видео', 'each reason once');
 assert.equal(reasonList(en, [{ id: 'future', label: 'Something new' }]), 'Something new', 'an unknown reason keeps its label');
 assert.equal(describe(ru, { key: 'settings.updates.state.waiting', values: { version: '1.9.0', reasons: [{ id: 'playback' }] } }),
@@ -63,7 +68,7 @@ assert.equal(hubProblem(state({ hub: { status: 'ok', update: { status: 'download
 assert.equal(hubProblem(state({ connected: false })), 'not_connected');
 assert.equal(hubProblem(state({ folderMismatch: true })), 'folder_mismatch');
 assert.equal(hubProblem(state({ hub: { status: 'unknown' } })), null);
-assert.equal(hubPromptReason(state({ hub: { status: 'missing' } }), 'Win32'), 'missing');
+assert.equal(hubPromptReason(state({ hub: { status: 'missing' } }), 'win'), 'missing');
 
 // ---- the extension's own update ----
 const view = value => extensionView(value);

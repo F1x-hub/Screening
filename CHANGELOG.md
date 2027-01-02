@@ -4,15 +4,22 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
-<details open>
-<summary><strong>Unreleased</strong></summary>
+<details>
+<summary><strong>1.8.6</strong> — updates that are not missed, and Extension Hub for the Mac</summary>
+
+### Added
+
+- Extension Hub for the Mac (Apple processor, macOS 15 or later). The offer to install the hub, the settings page and the popup give the file for the computer they run on and say what macOS asks at the first start. MediaPlayer exists for Windows only, so the settings page does not offer it on a Mac.
+- Automatic updates can be switched in the window of Extension Hub 2.2.0 too: it is the same choice as in Settings → Updates.
 
 ### Fixes
 
+- A finished update is no longer missed. Extension Hub had already replaced the files, and Chrome loaded them only hours later; the extension now notices the new version at once. The updater is Extension Hub 2.2.0.
 - The announcement of a screening no longer waits without end when Chrome does not start the extension's service worker. «Проверка бота…» ends after 15 seconds and «Отправляем анонс в Telegram…» after 75; the window then says that the extension does not answer, and to look in the channel and restart Chrome before sending again.
 
 ### Docs
 
+- The installation guide shows the new window of Extension Hub, and the Mac has a guide of its own: [docs/install/mac.en.md](docs/install/mac.en.md).
 - The project page and the installation guide are in two languages, with «English | Русский» links at the top of each. [README.ru.md](README.ru.md) covers the features, installation, updates and data; the developer sections stay in the English README. The English guide ([docs/install/README.en.md](docs/install/README.en.md)) has its own pictures and explains the Russian buttons of Extension Hub.
 
 </details>

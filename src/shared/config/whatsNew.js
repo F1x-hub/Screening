@@ -1,5 +1,11 @@
 export const whatsNew = [
     {
+        id: '1.8.6', version: '1.8.6', date: '2027-01-02', skipAnnouncement: true,
+        highlights: [
+            { id: 'hub-2-2', title: { ru: 'Обновления без задержки и хаб для Mac', en: 'Updates without the wait, and a hub for the Mac' }, text: { ru: 'Готовая новая версия загружается сразу, а не через несколько часов. Автообновление можно выключить и в окне Extension Hub 2.2.0. Сам хаб теперь есть и для Mac с процессором Apple.', en: 'A new version that is ready loads at once, not hours later. Automatic updates can be switched off in the window of Extension Hub 2.2.0 too. The hub now exists for the Mac with an Apple processor.' } }
+        ]
+    },
+    {
         id: '1.8.5', version: '1.8.5', date: '2027-01-01',
         highlights: [
             { id: 'even-volume', title: { ru: 'Ровная громкость', en: 'Even volume' }, text: { ru: 'Так теперь называется «Ночной звук», и он наконец помогает: тихие голоса громче, взрывы и музыка тише, на любой громкости. Включается в настройках плеера и остаётся включённым на следующих сериях.', en: 'This is the new name of Night audio, and it now helps: quiet voices get louder, explosions and music quieter, at any volume. Switch it on in the player settings, and it stays on for the next episodes.' } },

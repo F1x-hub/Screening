@@ -1,5 +1,5 @@
 import { i18n } from '../shared/i18n/I18n.js';
-import { bannerView, describe, playbackOnly, HUB_DOWNLOAD_URL } from '../shared/services/HubUpdateView.js';
+import { bannerView, describe, hubDownload, playbackOnly } from '../shared/services/HubUpdateView.js';
 import { getRatingTheme } from '../shared/config/franchiseRatingThemes.js';
 import { getRatingIconMarkup } from '../shared/components/RatingIcons.js';
 
@@ -1180,7 +1180,8 @@ class PopupManager {
         updateBtn.onclick = async () => {
             if (this.updateActionInFlight || updateBtn.disabled) return;
             if (view.action === 'download') {
-                chrome.tabs.create({ url: HUB_DOWNLOAD_URL }, () => {
+                const { url } = hubDownload(await chrome.runtime.getPlatformInfo());
+                chrome.tabs.create({ url }, () => {
                     if (chrome.runtime.lastError) console.error('Could not open Extension Hub download:', chrome.runtime.lastError.message);
                 });
                 return;
