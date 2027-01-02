@@ -92,11 +92,11 @@ Done! Screening updates itself, there is nothing more to download.
 | Chrome does not let you download the file | Open the downloads list (Ctrl + J) and choose to keep the file. |
 | There is no Load unpacked button | Turn on Developer mode, step 5. |
 | Chrome says “Manifest file is missing or unreadable” | The wrong folder was chosen. Click Cancel and repeat steps 4, 6 and 7. Don't look for the folder by hand, paste the copied path. |
-| The installer says the folder has no `manifest.json` | You clicked Connect its folder…, or your installer is old. Download it again (step 1) and click Install…. |
+| The installer says the Screening extension is not in this folder | You clicked Connect its folder…. It is for those who already have Screening loaded in Chrome. Go back to step 3 and click Install. |
 | The installer says the folder is in OneDrive | Choose another place, for example drive D, or click Use the default folder. |
 | Some other text was pasted | Click Copy again and go straight back to step 7. |
 | The window does not show the steps | Click “…” in the Screening row, then How to load into the browser. |
 | The Extension Hub window was closed | Find Extension Hub in the Start menu. |
-| Screening disappeared from Chrome | Don't delete or move the folder the installer showed. Repeat steps 3–7. |
+| Screening disappeared from Chrome | Open Extension Hub. If the Screening row has a Reinstall button, click it. Then click “…” there, How to load into the browser, and repeat steps 4–7. Don't delete or move the Screening folder. |
 
 Pictures 1, 2, 7 and 9 are drawn: these windows may look a little different on your computer.

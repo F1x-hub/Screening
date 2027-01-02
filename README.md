@@ -230,8 +230,9 @@ what the hub reports.
    **Скачать журнал обновлений** and send the downloaded JSON file with the problem
    description.
 5. If the message asks for Extension Hub or reports that Chrome loads another folder, open
-   the hub (download it again if it is missing), press **Change folder…** in the
-   Screening row, select the folder loaded in the browser, and restart the browser.
+   the hub (download it again if it is missing), click **…** in the Screening row and
+   **Change folder…** (**Connect an existing folder…** in a hub that has just been
+   installed), select the folder loaded in the browser, and restart the browser.
 
 Do not select the ZIP file itself, the repository source archive, or a parent folder
 that does not contain `manifest.json`. Only one hub window can be open at a time.

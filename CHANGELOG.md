@@ -4,6 +4,15 @@ Pending work is in the open Unreleased block; each release below is collapsed.
 The extension manifest is the source of truth for the Chrome build version; `package.json`
 keeps npm-compatible three-component semver metadata.
 
+<details open>
+<summary><strong>Unreleased</strong></summary>
+
+### Docs
+
+- The installation guide says what the current Extension Hub says when a folder without Screening is connected, and how to bring Screening back when it has disappeared from Chrome: an installed extension has no «Установить…» button to repeat. Both READMEs name the menu item that connects a folder in a hub that has just been installed.
+
+</details>
+
 <details>
 <summary><strong>1.8.6</strong> — updates that are not missed, and Extension Hub for the Mac</summary>
 
